@@ -267,6 +267,7 @@ def cmd_watch(args: argparse.Namespace) -> int:
                 "client_name": alert.client_name or profile.name,
                 "issued_local": _issued(alert.timezone),
             }
+            entry["mail"], entry["mail_why"] = kinds.mail_decision(alert, profile)  # v0.29.1
             if alert.radar:  # published to the shared service once validated
                 event = state.radar["events"][alert.radar["id"]]
                 entry["radar"] = radar.payload(event, alert.level)
@@ -336,6 +337,9 @@ def cmd_watch(args: argparse.Namespace) -> int:
         if a["id"] in mailed:
             print(f"  analysts: {a['id']} already mailed by an earlier passage, not mailed again")
             continue
+        if a.get("mail") is False:  # v0.29.1: drafted, on the review page and in the chat, not mailed
+            print(f"  analysts: {a['id']} not mailed ({a.get('mail_why', '')})")
+            continue
         sheet_md = (out / f"{a['id']}.md").read_text(encoding="utf-8")
         to = (
             ", ".join(f"{c.label()} [{c.language}]" for c in recipients(a["level"], contacts, profile))
@@ -371,7 +375,7 @@ def cmd_watch(args: argparse.Namespace) -> int:
             errors.append(str(exc))
             record(journal.event("analysts", a, to=analysts, error=str(exc)))
     for number, a in enumerate(index, start=1):  # the analysts' Teams channel (v0.22.0), optional
-        if a["id"] in mailed:
+        if a["id"] in mailed or a.get("mail") is False:
             continue
         link = _review_url(a["id"]) or pipeline
         try:
