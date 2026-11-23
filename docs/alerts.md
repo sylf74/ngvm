@@ -148,6 +148,29 @@ square corners. The mail names no product: the sender is `NGVM_MAIL_FROM`, the f
 alert's reference and when it was issued. The text part of the mail is the Markdown. The analysts'
 mail carries the validation note above the sheet; it is never in the client's mail.
 
+### Which kinds are mailed (v0.29.1)
+
+Every drafted alert is mailed to the analysts (`NGVM_ANALYST_TO`) unless the profile chooses:
+
+```yaml
+alerts:
+  level: all
+  mail_kinds: [alerte, hot_topic]
+  information_mail:
+    watchlist: true
+    products: ["Microsoft Exchange Server", "VyOS"]
+```
+
+`mail_kinds` lists the kinds mailed (every kind without it). `information_mail` keeps mailing an
+Information alert on a product of the watchlist (`watchlist: true`) or naming a product of
+`products` (the publication, the records' affected products). An alert not mailed is drafted all the
+same: it is on the review page, in the chat (`list_alerts`) and in the journal, and the log of the
+passage says `analysts: <id> not mailed (kind information not in alerts.mail_kinds)`; the Teams
+channel follows the same choice. With `level: urgent` (the default) a Hot Topic that is not urgent for
+the watch (no KEV, no proof of concept, not a critical CVE on an exposed asset) is not drafted at
+all: `level: all` with `mail_kinds` drafts every alert and mails only the kinds chosen. The index of
+the passage keeps the choice (`mail`, `mail_why`).
+
 ## Validation and sending (v0.11.3)
 
 The analysts' mail gives the alert's number in its pipeline ("Alerte n° 2 sur 3") and its id. In

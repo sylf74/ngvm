@@ -102,3 +102,29 @@ def apply(alerts: list[Any], profile: Any, decisions: dict[tuple[str, str], str]
     for a in alerts:
         a.kind = classify(facts_of(a, decisions), profile.alerts)
         a.client_name, a.timezone, a.sla = profile.name or profile.id, timezone, sla
+
+
+def mail_decision(alert: Any, profile: Any) -> tuple[bool, str]:
+    """Whether the analysts are mailed about this alert (v0.29.1), and why: `alerts.mail_kinds` lists
+    the kinds mailed (every kind without it); an Information outside it is mailed still when
+    `alerts.information_mail` holds for it: a product of the watchlist (`watchlist: true`) or a
+    product of its list (`products`, named by the publication, the records or the matches). An alert
+    not mailed is drafted all the same: on the review page, in the chat (`list_alerts`), in the journal."""
+    from .watch import _found, item_texts
+
+    section = profile.alerts or {}
+    kind = alert.kind.kind if alert.kind is not None else "information"
+    wanted = section.get("mail_kinds")
+    if wanted is None or kind in wanted:
+        return True, f"kind {kind}"
+    info = section.get("information_mail") or {}
+    if kind == "information" and info:
+        if info.get("watchlist") and any(m.startswith("watchlist: ") for m in alert.product_matches):
+            hit = next(m for m in alert.product_matches if m.startswith("watchlist: "))
+            return True, f"information on the {hit}"
+        texts = item_texts(alert.item, alert.records)
+        texts += [f"{e.vendor} {e.product}" for r in alert.records for e in r.affected]
+        for product in info.get("products") or []:
+            if _found(str(product).lower(), texts):
+                return True, f"information on {product}"
+    return False, f"kind {kind} not in alerts.mail_kinds"

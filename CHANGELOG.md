@@ -5,6 +5,25 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.29.1 — 2026-11-21
+
+- **Which kinds are mailed**: `alerts.mail_kinds` in the profile lists the kinds of alert mailed to
+  the analysts (Alerte, Hot Topic, Information; every kind without it), and `alerts.information_mail`
+  keeps mailing an Information alert on a product of the watchlist (`watchlist: true`) or naming a
+  product of its list (`products`). An alert not mailed is drafted all the same — review page, chat,
+  journal — and the passage says so (`not mailed (…)`); the Teams channel follows the same choice.
+  With `level: all`, every alert is drafted and only the kinds chosen are mailed: the Hot Topics that
+  `level: urgent` never drafted, without the floods of information alerts.
+- **iTop: a ticket text cut below the field's limit**: a ticket grouping thousands of findings had a
+  description of 770 834 characters, refused by iTop (65 535 at most, `String too long`). The
+  description, the public log and the solution are cut at a row's end below `max_text` of the target
+  (60 000 by default) with a line saying how many rows were left out.
+
+**Upgrade**: in each tenant project, the `ref` of the include and `NGVM_REF` go to `v0.29.1`. To
+receive the Alertes and Hot Topics and some Information alerts, set in `client.yaml`:
+`alerts: {level: all, mail_kinds: [alerte, hot_topic], information_mail: {watchlist: true}}`, and
+`NGVM_ANALYST_TO`.
+
 ## v0.29.0 — 2026-11-21
 
 The corrections found on 20 and 21 November, before any Tenable work (moved to v0.30.0).

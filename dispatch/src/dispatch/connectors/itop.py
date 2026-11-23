@@ -33,6 +33,29 @@ from . import CLOSED, GONE, WORKING, ConnectorError, External
 # Level -> (impact, urgency) of iTop: impact 2 a service, 3 a person; urgency 1 critical .. 4 low.
 PRIORITY = {"ACT": ("2", "1"), "ATTEND": ("3", "2"), "TRACK": ("3", "3")}
 CLOSED_STATUSES = {"resolved", "closed", "rejected"}
+# v0.29.1: iTop refuses a text field longer than 65 535 characters ("String too long"): a ticket of a
+# few thousand findings had a description of 770 834. The text is cut below, on a row's end.
+MAX_TEXT = 60_000
+_ENDS = ("</tr>", "</li>", "</p>", "<br>", "<br/>", "\n")
+
+
+def fit(text: str, limit: int = MAX_TEXT, more: str = "") -> str:
+    """`text` (HTML) cut to `limit` characters at the end of a row, a list item or a paragraph, the
+    tables and lists left open closed, and a line saying how much was left out and where to read it."""
+    if len(text) <= limit:
+        return text
+    head = text[: max(0, limit - 400)]
+    cut = (
+        max(head.rfind(e) + len(e) for e in _ENDS if head.rfind(e) >= 0) if any(e in head for e in _ENDS) else len(head)
+    )
+    head = head[:cut]
+    left = text[cut:]
+    rows = left.count("</tr>") + left.count("</li>")
+    for tag in ("table", "ul", "ol"):
+        head += f"</{tag}>" * max(0, head.count(f"<{tag}") - head.count(f"</{tag}>"))
+    where = f" {more}" if more else ""
+    note = f"{rows} more rows" if rows else f"{len(left)} more characters"
+    return head + f"<p><b>Cut to fit iTop: {note} not shown.{where}</b></p>"
 
 
 class ItopConnector:
@@ -60,6 +83,7 @@ class ItopConnector:
         }
         # The ticket's field that receives NGVM's due date (v0.22.2); "" (default): not pushed.
         self.due_field = str(s.get("due_field") or "")
+        self.max_text = int(s.get("max_text") or MAX_TEXT)  # v0.29.1: iTop's text fields stop at 65 535
         self._password = password
         self.http = httpx.Client(
             timeout=httpx.Timeout(float(s.get("timeout_seconds", 60)), connect=10.0),
@@ -113,7 +137,7 @@ class ItopConnector:
             "org_id": {"name": self.organization},
             "caller_id": self.caller_criteria(),
             "title": title,
-            "description": text,
+            "description": fit(text, self.max_text, "The whole list is on the page of the requests for remediation."),
             "impact": impact,
             "urgency": urgency,
         }
@@ -177,7 +201,7 @@ class ItopConnector:
                 "class": self.cls,
                 "key": int(self._key(external)),
                 "output_fields": "id",
-                "fields": {"public_log": text},
+                "fields": {"public_log": fit(text, self.max_text)},
             }
         )
 
@@ -225,7 +249,9 @@ class ItopConnector:
         )
 
     def resolve(self, external: External, text: str) -> None:
-        self._stimulus(external, "ev_resolve", {"solution": text, "resolution_code": "software patch"})
+        self._stimulus(
+            external, "ev_resolve", {"solution": fit(text, self.max_text), "resolution_code": "software patch"}
+        )
 
     def reopen(self, external: External, text: str) -> None:
         self._stimulus(external, "ev_reopen", {})
