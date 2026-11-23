@@ -42,6 +42,9 @@ class SourceSettings:
     fetch_workers: int = 8  # parallel CVE record downloads (scanner runs request thousands)
     # Google Threat Intelligence (VirusTotal API v3): vulnerability objects. Only CVE ids are sent.
     gti_enabled: bool = False
+    # v0.29.2: what GTI is asked for. all: the facts of each CVE (lookups), the searches on the tenants'
+    # technologies and the radar's search; radar: the radar's search only (a few calls a day).
+    gti_scope: str = "all"
     gti_url: str = GTI_URL
     gti_api_key_env: str = "GTI_API_KEY"
     gti_cache_hours: float = 24
@@ -189,6 +192,7 @@ _ENV_OVERRIDES = {
     "CACHE_DIR": ("sources", "cache_dir"),
     "CVE_RECORD_URL": ("sources", "cve_record_url"),
     "GTI_ENABLED": ("sources", "gti_enabled"),
+    "GTI_SCOPE": ("sources", "gti_scope"),
     "GTI_MAX_CALLS": ("sources", "gti_max_calls"),
     "GTI_DAILY_CALLS": ("sources", "gti_daily_calls"),
     "GTI_CACHE_HOURS": ("sources", "gti_cache_hours"),
@@ -264,6 +268,8 @@ def load_settings(path: str | Path | None = None) -> Settings:
                 target = getattr(settings, section)
                 setattr(target, key, _coerce(getattr(target, key), os.environ[prefix + suffix]))
                 break
+    if settings.sources.gti_scope not in ("all", "radar"):  # v0.29.2
+        raise ValueError(f"NGVM_GTI_SCOPE / sources.gti_scope: all or radar, not {settings.sources.gti_scope!r}")
     return settings
 
 
@@ -300,6 +306,11 @@ def describe_relay(settings: Settings) -> str:
     return f"relay: {src.relay_url} for {', '.join(src.relay_hosts) or 'no host'}, token {token}"
 
 
+def gti_lookups(src: Any) -> bool:
+    """GTI is asked about CVEs and technologies (v0.29.2): enabled, and not for the radar alone."""
+    return bool(getattr(src, "gti_enabled", False)) and getattr(src, "gti_scope", "all") != "radar"
+
+
 def describe_gti(settings: Settings) -> str:
     """One log line on the Google Threat Intelligence configuration (never the key)."""
     src = settings.sources
@@ -307,6 +318,9 @@ def describe_gti(settings: Settings) -> str:
         return "GTI: disabled"
     key = "set" if src.gti_api_key else f"NOT SET ({src.gti_api_key_env})"
     daily = f"{src.gti_daily_calls} a day (UTC)" if src.gti_daily_calls > 0 else "no daily cap"
+    if src.gti_scope == "radar":
+        scope = "enabled for the radar's search only (NGVM_GTI_SCOPE=radar)"
+        return f"GTI: {scope}, url={src.gti_url}, api key {key}, {daily}"
     return (
         f"GTI: enabled, url={src.gti_url}, api key {key}, max {src.gti_max_calls} lookups per request, "
         f"{daily}, answers cached {src.gti_cache_hours:g} h, unknown CVEs {src.gti_missing_hours:g} h"

@@ -34,7 +34,7 @@ from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
 from ngvm import osvdb
-from ngvm.config import Settings
+from ngvm.config import Settings, gti_lookups
 from ngvm.service import JsonHandler, Problem, TokenSet, moment
 from ngvm.service import serve as _serve
 
@@ -446,6 +446,8 @@ class IntelService:
         src = self.settings.sources
         if not src.gti_enabled:
             return ["GTI: disabled, no search on the technologies"]
+        if not gti_lookups(src):
+            return ["GTI: for the radar only (NGVM_GTI_SCOPE=radar), no search on the technologies"]
         now = now or _now()
         since = (now - dt.timedelta(days=2)).date().isoformat()
         notes, added, calls = [], 0, 0

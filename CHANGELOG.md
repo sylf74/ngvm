@@ -5,6 +5,20 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.29.2 — 2026-11-23
+
+- **GTI for the radar only, twice a day**: `NGVM_GTI_SCOPE=radar` on the project `via` keeps GTI for
+  the radar's search alone — the shared service no longer asks GTI about the CVEs of the tenants'
+  records nor searches their technologies every 6 hours. A GTI source of the catalogue may space its
+  searches (`every_hours`) and read several pages (`pages`, GTI's cursor followed, one call each);
+  `gti-radar` is read every 12 hours on the last 24 hours at least, up to three pages of 40: two to six
+  calls a day for the vulnerabilities exploited, zero-day or critical. What goes beyond the 40 new
+  items of a passage is no longer marked seen: the next search gives it.
+
+**Upgrade**: in each tenant project, the `ref` of the include and `NGVM_REF` go to `v0.29.2`. For GTI on
+the radar only, set on `via`: `NGVM_GTI_ENABLED=true`, `GTI_API_KEY`, `NGVM_GTI_SCOPE=radar` and
+`NGVM_GTI_DAILY_CALLS=20`.
+
 ## v0.29.1 — 2026-11-21
 
 - **Which kinds are mailed**: `alerts.mail_kinds` in the profile lists the kinds of alert mailed to

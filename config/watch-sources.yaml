@@ -113,7 +113,7 @@ sources:
   # -- Shared intelligence service and radar (v0.22.0, docs/radar.md) ----------------------------
   - {id: ngvm-intel, category: radar, kind: intel,
      name: "NGVM — radar and shared intelligence"}
-  - {id: gti-radar, category: research, kind: gti, radar_only: true,
+  - {id: gti-radar, category: research, kind: gti, radar_only: true, every_hours: 12, pages: 3,
      name: "Google Threat Intelligence — exploited, zero-day or critical"}
   # Research and news read by the radar only; to check from the runner before enabling them.
   - {id: oss-security, category: research, kind: rss, radar_only: true, enabled: false,

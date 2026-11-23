@@ -81,6 +81,9 @@ again at every request. A spent budget is said once per request
 (`GTI: daily budget of N calls spent (YYYY-MM-DD UTC), k CVE not looked up today`); cached answers
 are still read. The shared service's `GET /v1/status` gives `gti: {day, calls, daily}`.
 
+`NGVM_GTI_SCOPE=radar` (v0.29.2) keeps GTI for the radar's search alone: no lookup of the CVEs of the
+records, no search on the technologies (`docs/radar.md` §4).
+
 The key goes to `www.virustotal.com` directly (or through the corporate proxy), never through the
 relay of the public sources.
 

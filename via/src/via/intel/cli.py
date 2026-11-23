@@ -9,7 +9,7 @@ import datetime as dt
 import sys
 from pathlib import Path
 
-from ngvm.config import describe_gti, describe_intel, describe_relay, load_settings
+from ngvm.config import describe_gti, describe_intel, describe_relay, gti_lookups, load_settings
 from ngvm.io import detection_files, read_detection, write_records
 
 from .collect import collect, select_cve_ids
@@ -141,7 +141,7 @@ def serve(args: argparse.Namespace) -> int:
                 print(f"intel: {line}", flush=True)
             wait = args.gti_every_hours * 3600
 
-    if settings.sources.gti_enabled:
+    if gti_lookups(settings.sources):  # v0.29.2: not with NGVM_GTI_SCOPE=radar
         threading.Thread(target=search_loop, daemon=True).start()
 
     def osv_loop() -> None:  # v0.23.12: the copy of OSV the tenants match their libraries against

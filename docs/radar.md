@@ -164,6 +164,19 @@ With `NGVM_GTI_ENABLED=true` and `GTI_API_KEY` in the project `via` (an Enterpri
   each technology the tenants watch; a new one enters the feed with GTI's facts only (exploitation
   state, exploit availability, risk rating) and a link. Only the technology's name leaves the network.
 
+Since v0.29.2 a GTI source of the catalogue may space its searches: `every_hours: 12` reads it twice
+a day, each time on the last 24 hours at least (`every_hours` if more), up to `pages` pages of 40
+(one call each, GTI's cursor followed); what goes beyond the 40 new items of a passage comes with the
+next search. The catalogue sets `gti-radar` to `every_hours: 12, pages: 3`: two to six calls a day.
+`NGVM_GTI_SCOPE=radar` on the project `via` keeps GTI for this search alone: the shared service then
+asks GTI nothing about the CVEs of the tenants' records nor about their technologies (no lookups, no
+searches every 6 hours); the radar still reads GTI's facts on what it found (exploitation state,
+exploit availability, risk rating). With it, `NGVM_GTI_DAILY_CALLS: 20` leaves room for a heavy day.
+
+| Variable | Values | Default |
+| --- | --- | --- |
+| `NGVM_GTI_SCOPE` | `all` (lookups, technologies, radar) or `radar` (the radar's search only) | `all` |
+
 GTI's prose never reaches a client. Check the filter syntax against the GTI documentation of
 `GET /collections` and that your contract allows these facts to be passed on (MSSP use).
 
