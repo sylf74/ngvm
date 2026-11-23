@@ -334,20 +334,39 @@ def _read_intel(sources: Sources, src: Source, state: State) -> list[Item]:
 
 def _read_gti(sources: Sources, src: Source, state: State, now: dt.datetime) -> list[Item]:
     """A GTI search (the radar's, by default): the vulnerabilities changed since the last mark, each
-    one once per exploitation state. Nothing when GTI is not enabled."""
+    one once per exploitation state. Nothing when GTI is not enabled. v0.29.2: `every_hours` spaces
+    the searches (the last one's moment kept in the state) and widens the window to as many hours,
+    24 at least; `pages` pages of 40."""
     if not sources.settings.gti_enabled:
         return []
     mark = state.marks.get(src.id)
+    at_key = f"{src.id}:at"
+    if src.every_hours and mark is not None and not state.new:
+        last = state.marks.get(at_key)
+        try:
+            due = last is None or now - dt.datetime.fromisoformat(last) >= dt.timedelta(hours=src.every_hours)
+        except ValueError:
+            due = True
+        if not due:
+            return []
     state.marks[src.id] = now.date().isoformat()
+    state.marks[at_key] = now.isoformat(timespec="seconds")
     if state.new or mark is None:
         return []
-    query = f"{src.query or RADAR_FILTER} AND last_modification_date:{mark}+"
+    since = mark
+    if src.every_hours:
+        window = (now - dt.timedelta(hours=max(24.0, src.every_hours))).date().isoformat()
+        since = min(mark, window)
+    query = f"{src.query or RADAR_FILTER} AND last_modification_date:{since}+"
     seen = set(state.seen.get(src.id, []))
     out = []
-    for view in discovered(sources, query):
+    for view in discovered(sources, query, pages=max(1, src.pages)):
         key = f"{view['id']}:{view.get('exploitation_state', '')}"
         if key in seen:
             continue
+        if len(out) >= MAX_NEW_PER_RUN:  # v0.29.2: the rest is not marked seen: the next search gives it
+            break
+        seen.add(key)
         state.seen[src.id] = state.seen.get(src.id, []) + [key]
         cves = [view["cve"]] if view.get("cve") else []
         pub = Publication(ref=view["id"], kind="gti", title=view["title"], link=view["url"],
@@ -357,7 +376,7 @@ def _read_gti(sources: Sources, src: Source, state: State, now: dt.datetime) -> 
             Item(f"{src.id}:{view['id']}", src.id, view["title"], cves, pub.published, publication=pub,
                  source=src.name, category=src.category, facts=facts)
         )  # fmt: skip
-    return out[:MAX_NEW_PER_RUN]
+    return out
 
 
 # -- relevance ----------------------------------------------------------------------------------

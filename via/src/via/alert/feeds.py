@@ -42,6 +42,10 @@ class Source:
     notes: str = ""
     query: str = ""  # gti: the search filter (default: the radar's, via.intel.gti.RADAR_FILTER)
     radar_only: bool = False  # read by the radar of the watch team only (v0.22.0)
+    # gti (v0.29.2): read every so many hours (0: every passage), on the window of the last
+    # max(24, every_hours) hours, up to `pages` pages of 40 (one call each).
+    every_hours: float = 0
+    pages: int = 1
 
 
 def load_catalogue(path: str | Path) -> list[Source]:

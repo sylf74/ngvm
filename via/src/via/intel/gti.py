@@ -145,11 +145,11 @@ RADAR_FILTER = (
 )
 
 
-def discovered(sources: Sources, query: str, limit: int = 40) -> list[dict[str, Any]]:
+def discovered(sources: Sources, query: str, limit: int = 40, pages: int = 1) -> list[dict[str, Any]]:
     """The facts of the vulnerabilities a GTI search finds: `parse_gti` views with `cve` (None when
     GTI has no CVE id for it yet) and `title`. Raises SourceError."""
     out = []
-    for obj in sources.gti_search(query, limit):
+    for obj in sources.gti_search(query, limit, pages=pages):
         try:
             view = parse_gti(obj)
         except (AttributeError, TypeError):

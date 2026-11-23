@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
+from ngvm.config import gti_lookups
 from ngvm.models import REJECTED, VulnRecord
 
 from .gti import enrich
@@ -175,7 +176,7 @@ def collect_direct(sources: Sources, cve_ids: list[str], packages: bool = False,
         out.records.append(record)
     # gti=False (v0.29.0): the list of new CVEs reads every record of a period; it needs no GTI fact,
     # and asking GTI for each of them spent the budget of the day.
-    if gti and getattr(sources.settings, "gti_enabled", False):
+    if gti and gti_lookups(sources.settings):  # v0.29.2: not with NGVM_GTI_SCOPE=radar
         out.notes = enrich(sources, out.records)
     if packages:
         out.notes += add_packages(sources, out.records)

@@ -499,10 +499,10 @@ class Sources:
             self._keep(self._gti_missing(url), "")
         return data
 
-    def gti_search(self, query: str, limit: int = 40, max_age_hours: float = 1) -> list[dict[str, Any]]:
+    def gti_search(self, query: str, limit: int = 40, max_age_hours: float = 1, pages: int = 1) -> list[dict[str, Any]]:
         """GTI vulnerability objects matching a search filter (v0.22.0): GET {gti_url}/collections
         ?filter=<query>. Only the filter leaves the network: a technology name or the radar's criteria,
-        never a client. Counts as one call."""
+        never a client. One call per page; v0.29.2: up to `pages` pages, following GTI's cursor."""
         if self.fixtures:
             name = hashlib.sha256(query.encode()).hexdigest()[:16]
             data = self._fixture(f"gti/search/{name}.json") or {}
@@ -511,14 +511,23 @@ class Sources:
         if not key:
             raise SourceAuthError(f"GTI API key missing: set the variable {self.settings.gti_api_key_env}")
         url = f"{self.settings.gti_url.rstrip('/')}/collections"
-        params = {"filter": query, "limit": str(limit), "order": "last_modification_date-"}
-        if not self._cached(url + "?" + json.dumps(params, sort_keys=True), max_age_hours):
-            if not self.gti_budget.take():
-                self.gti_over_budget += 1
-                raise GtiBudgetError(f"GTI: daily budget of {self.settings.gti_daily_calls} calls spent")
-            self.gti_calls += 1
-        data = self._get_json(url, max_age_hours, params=params, headers={"x-apikey": key}, retries_429=3)
-        return list((data or {}).get("data") or [])
+        out: list[dict[str, Any]] = []
+        cursor = ""
+        for _ in range(max(1, pages)):
+            params = {"filter": query, "limit": str(limit), "order": "last_modification_date-"}
+            if cursor:
+                params["cursor"] = cursor
+            if not self._cached(url + "?" + json.dumps(params, sort_keys=True), max_age_hours):
+                if not self.gti_budget.take():
+                    self.gti_over_budget += 1
+                    raise GtiBudgetError(f"GTI: daily budget of {self.settings.gti_daily_calls} calls spent")
+                self.gti_calls += 1
+            data = self._get_json(url, max_age_hours, params=params, headers={"x-apikey": key}, retries_429=3) or {}
+            out += list(data.get("data") or [])
+            cursor = str((data.get("meta") or {}).get("cursor") or "")
+            if not cursor:
+                break
+        return out
 
     def close(self) -> None:
         self._client.close()
