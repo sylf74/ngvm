@@ -1,0 +1,14 @@
+tenant: {id: srv-fleet, name: Server fleet, language: fr, timezone: Europe/Paris}
+gitlab: {host: gitlab.example.org, code_project: acme/ngvm/ngvm, tenants_group: acme/ngvm/clients, project: acme/ngvm/clients/srv-fleet, ref: v0.29.4, agent: "acme/ngvm/k8s:ngvm"}
+cluster: {domain: ngvm.lan, ingress_controller: nginx, ingress_class: "", cluster_issuer: ngvm-dev-ca, private_ca: true, database: true, storage_class: "", other_registry: true, image_registry: harbor.example.org/ngvm, registry_user: "robot$ngvm-pull", proxy: true, https_proxy: "http://proxy.example.org:8080", no_proxy: [llm.example.org], proxy_tls_inspection: true, relay: true, relay_url: "https://relay.example.org", relay_hosts: [cve.circl.lu, www.cert.ssi.gouv.fr], watch_schedule: "*/10 7-18 * * 1-5", daily_schedule: "45 5 * * *"}
+intel: {url: "http://ngvm-via-intel.ngvm-via.svc:8080"}
+hosts: {alerts: alerts-srv.ngvm.lan, idp: idp-srv.ngvm.lan, chat: chat-srv.ngvm.lan, intake: detect-srv.ngvm.lan}
+signin: {mode: dev, dev_users: ["ana@example.org:admins", "bob@example.org:validators"]}
+llm: {enabled: true, base_url: "https://llm.example.org/v1", model: gpt-oss-120b, api_key: false, chat: true}
+watch: {level: all, mail_kinds: [alerte, hot_topic], max_mails: 20, analysts: [soc@example.org], recipients: [], watchlist: [], share_technologies: false, teams: true, gti: false}
+mail: {transport: smtp, smtp_host: smtp.example.org, smtp_port: 25, smtp_tls: none, smtp_user: "", from: "Veille <noreply@example.org>"}
+priority: {sla: client, hot_topic_epss: 0.8, default_exposure: controlled, default_mission: support, default_owner: srv-team, rules: [{match_on: tag, match: "cyberwatch:Exposés Internet", exposure: open, description: exposed in Cyberwatch}, {match_on: hostname, match: "*", exposure: controlled, description: every host}]}
+collectors: [{name: cbw, vm: collector04.example.org, instance: true, schedule: "*-*-* 06:30:00", connectors: [cyberwatch, sentinelone], cyberwatch: {url: "https://cyberwatch.example.org", groups: [], private_ca: true}, sentinelone: {url: "https://s1.example.org", site_ids: []}}]
+intake: {allow: [192.0.2.14/32]}
+dispatch: {enabled: false}
+reporting: {enabled: false}

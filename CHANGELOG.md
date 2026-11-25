@@ -5,6 +5,32 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.29.4 — 2026-11-25
+
+- **Create a tenant with a questionnaire**: `ngvm tenant new` asks, block by block and with defaults,
+  what a tenant needs — identity, GitLab and the cluster, sign-in, LLM, watch and mail,
+  prioritisation, collectors and their connectors, dispatch, reporting — and writes the project to
+  push (`.gitlab-ci.yml`, `client.yaml`, `contacts.yaml`, `collectors.yaml`, `dispatch.yaml`,
+  checked as `validate` does), `variables.sh` (the CI/CD variables with glab; each secret read with
+  `read -rs` and piped, never shown nor written; each collector's token read from its VM), the
+  agent's `ci_access` line, each collector's files and install command, and `SETUP.md`, the steps
+  in order. The answers (`tenant-answers.yaml`, no secret) change a tenant (`--answers`) or clone
+  one (`--no-input`). `docs/tenants.md`.
+- **Check a tenant**: `ngvm tenant check <folder> --project <path> --glab` reads the project's files
+  and the names of its CI/CD variables and of its groups' (never a value), and says what is
+  missing: a collector's token, a sign-in for the review page, the LLM of the chat, GTI's key, the
+  relay's token…, a client id other than the project's name, an include and `NGVM_PROJECT` that
+  differ, the variables of the former name.
+- **Several tenants on one collector VM**: `install-collector.sh --instance <tenant>` gives each
+  tenant its own configuration, data and units (`ngvm-collector-<tenant>@…`); `--connectors`
+  installs the Cyberwatch, SentinelOne, Wazuh and iTop connectors, kept for the next run, and a
+  collector with these only needs no targets file. Running the script again no longer drops a
+  connector added by hand: it stops and names it.
+
+**Upgrade**: in each tenant project, the `ref` of the include and `NGVM_REF` go to `v0.29.4`. A
+collector installed with connectors added by hand to `collector.yaml`: before running the script
+again, put their lines in a connectors file given with `--connectors`.
+
 ## v0.29.3 — 2026-11-25
 
 The improvements of v0.29 found while testing it at home and at work, and those planned for v0.30.0

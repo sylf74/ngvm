@@ -110,7 +110,8 @@ check that setting before the first deployment.
 
 ## 2. Per tenant
 
-CI/CD variables of the tenant project (or of a subgroup):
+Since v0.29.4, `ngvm tenant new` asks for what follows and writes it, and `ngvm tenant check` says
+what is missing (`docs/tenants.md`). CI/CD variables of the tenant project (or of a subgroup):
 
 | Key | Value | Options |
 | --- | --- | --- |

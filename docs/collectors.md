@@ -136,6 +136,27 @@ It starts no scan: it ends with the commands of the first runs. Without `--openv
 collector does SSH scans only. The script runs `docker`; where `docker` is Podman's alias, the
 registry login goes to `/root/.config/containers/auth.json` (v0.29.0, §4).
 
+**Other connectors, and several tenants on one VM (v0.29.4).** `--connectors connectors.yaml`
+adds the connectors besides SSH and OpenVAS — Cyberwatch, SentinelOne, Wazuh, iTop — one line each,
+`  - {name: …, type: …, …}`, as `ngvm tenant new` writes them (`docs/tenants.md`); the file is kept
+in the configuration folder and read again when the script runs again, and a collector with these
+only needs no targets file. The script no longer drops a connector silently: when `collector.yaml`
+holds one that neither the targets nor the connectors file gives (added by hand before v0.29.4),
+it stops and names it; put its line in the connectors file. The former `collector.yaml` is kept as
+`collector.yaml.bak-<date>`.
+
+`--instance <tenant>` lets one VM serve several tenants, each its own instance:
+
+| | Without `--instance` | `--instance srv-fleet` |
+| --- | --- | --- |
+| Configuration, token, CA, secrets | `/etc/ngvm/collector` | `/etc/ngvm/collector-srv-fleet` |
+| Work and spool | `/var/lib/ngvm` | `/var/lib/ngvm-srv-fleet` |
+| Units | `ngvm-collector@<connector>`, `ngvm-collector-poll` | `ngvm-collector-srv-fleet@<connector>`, `ngvm-collector-srv-fleet-poll` |
+
+An installation without `--instance` stays as it is; a second tenant on the same VM takes an
+instance. Each instance has its own token, pushes to its own tenant and is upgraded on its own:
+`systemctl restart 'ngvm-collector-srv-fleet@*'`.
+
 ### By hand
 
 The scan key of the read-only account goes to `/etc/ngvm/collector/ssh/scan_key` (owner 10001,
