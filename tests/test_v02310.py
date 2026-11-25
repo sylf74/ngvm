@@ -320,4 +320,6 @@ def test_wiring() -> None:
     intake = (charts / "intake.yaml").read_text()
     assert '"/v1/tenants/%s/poll"' in intake and '"component" "tools"' in intake
     script = (ROOT / "deploy" / "collector" / "install-collector.sh").read_text()
-    assert "ngvm-collector-poll.timer" in script and "detect agent poll" in script and "list-timers" in script
+    # v0.29.4: the units are named after the instance, ngvm-collector without one
+    assert '"$UNIT-poll.timer"' in script and "UNIT=ngvm-collector RUN=" in script
+    assert "detect agent poll" in script and "list-timers" in script

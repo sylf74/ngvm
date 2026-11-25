@@ -2,7 +2,9 @@
 """`ngvm validate client.yaml ...`: check client profiles against their schema, and the client
 project's pipeline file: the template included and the code fetched must be the same version.
 `ngvm db check` / `ngvm db repair` (v0.27.3): the tenant isolation of the tenant's database, read
-from NGVM_DB_DSN_FILE or NGVM_DB_DSN as the services read it (docs/kubernetes.md §5.1)."""
+from NGVM_DB_DSN_FILE or NGVM_DB_DSN as the services read it (docs/kubernetes.md §5.1).
+`ngvm tenant new` / `ngvm tenant check` (v0.29.4): create a tenant with a questionnaire, audit one
+(docs/tenants.md)."""
 
 from __future__ import annotations
 
@@ -98,9 +100,30 @@ def main(argv: list[str] | None = None) -> int:
     d = sub.add_parser("db", help="the tenant isolation of the tenant's database (check, or repair it)")
     d.add_argument("action", choices=["check", "repair"])
     d.add_argument("--sql", action="store_true", help="repair: print the SQL instead of running it (psql)")
+    t = sub.add_parser("tenant", help="create a tenant with a questionnaire, or check one (v0.29.4)")
+    tsub = t.add_subparsers(dest="action", required=True)
+    tn = tsub.add_parser("new", help="ask the questions and write the tenant's project, variables and setup")
+    tn.add_argument("--answers", help="answers of an earlier run (tenant-answers.yaml): the defaults")
+    tn.add_argument("--out", default=".", help="folder where <tenant id>/ is written (default: here)")
+    tn.add_argument("--no-input", action="store_true", help="ask nothing: write from --answers alone")
+    tc = tsub.add_parser("check", help="audit a tenant project: its files and its CI/CD variables (names only)")
+    tc.add_argument("project", help="the tenant project's folder")
+    tc.add_argument("--project", dest="project_path", default="", help="its GitLab path, e.g. acme/ngvm/clients/lab")
+    tc.add_argument("--host", default="", help="the GitLab host, for glab (GITLAB_HOST)")
+    tc.add_argument("--glab", action="store_true", help="read the variable names of the project and its groups")
+    tc.add_argument("--variables", action="append", default=[], help="a file of variable names (glab variable list)")
     args = parser.parse_args(argv)
     if args.command == "db":
         return db_command(args.action, args.sql)
+    if args.command == "tenant":
+        from . import tenant
+
+        if args.action == "new":
+            if args.no_input and not args.answers:
+                print("--no-input needs --answers", file=sys.stderr)
+                return 2
+            return tenant.cmd_new(args.answers, args.out, args.no_input)
+        return tenant.cmd_check(args.project, args.project_path, args.host, args.glab, args.variables)
 
     failed = 0
     if args.ci and Path(args.ci).exists():

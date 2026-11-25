@@ -191,6 +191,7 @@ docs/alerts.md                             watch mode, sources, alert sheets, ma
 docs/gti.md                                Google Threat Intelligence connector
 docs/kubernetes.md                         daily run, detection and decision services on Kubernetes
 docs/collectors.md                         collectors near the networks and the detection service
+docs/tenants.md                            create a tenant with a questionnaire, check a tenant (v0.29.4)
 docs/chat.md                               analysts' conversational search (Open WebUI) in the tenant's namespace
 docs/chat-questions.md                     the questions to ask the chat, by theme (generated from tests/chat-questions.yaml)
 docs/llm.md                                choosing the tenant's LLM, its family and level of reasoning (v0.23.8)

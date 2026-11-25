@@ -1,0 +1,1208 @@
+# SPDX-License-Identifier: LicenseRef-ngvm-proprietary
+"""Create a tenant with a questionnaire, and check one (v0.29.4).
+
+`ngvm tenant new` asks, block by block, what a tenant needs — identity, cluster, sign-in, LLM, watch,
+prioritisation, collectors, dispatch, reporting — with defaults, and writes the whole tenant project,
+ready to push: `client.yaml`, `contacts.yaml`, `collectors.yaml`, `dispatch.yaml`, `.gitlab-ci.yml`;
+for each collector its `collector.yaml`, its connectors and the install command; `variables.sh`,
+which sets the GitLab CI/CD variables with glab (a secret is read with `read -rs` and piped, never
+shown nor written); the line of the agent's `ci_access`; and `SETUP.md`, the steps in order.
+
+The questionnaire never asks the value of a secret: only that there is one, and the scripts read
+it when they run. The answers are kept in `tenant-answers.yaml`: `ngvm tenant new --answers` asks
+again with them as defaults (to change a tenant), `--no-input` writes from them alone (to clone one).
+
+`ngvm tenant check <project folder>` audits a tenant project: its files, and its CI/CD variables
+(names only) read with glab for the project and its parent groups, or from lists given.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import ipaddress
+import json
+import os
+import re
+import shlex
+import subprocess
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from .profile import ProfileError, load_profile
+
+ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+KEY = re.compile(r"^[A-Z][A-Z0-9_]{1,254}$")
+EMAIL = re.compile(r"^[^@\s]+@[^@\s]+$")
+ANSWERS = "tenant-answers.yaml"
+SCHEMAS = Path(__file__).parent / "schemas"
+
+# The sources each kind of connector pushes (collectors.yaml) and the files of its secrets on the
+# collector (written by the SETUP's commands, owner 10001, mode 0600).
+CONNECTORS: dict[str, dict[str, Any]] = {
+    "ssh": {"sources": ["trivy", "dnf-updateinfo"], "secrets": {}},
+    "openvas": {"sources": ["openvas"], "secrets": {}},
+    "cyberwatch": {
+        "sources": ["cyberwatch"],
+        "secrets": {"access_key_file": "cyberwatch-access-key", "secret_key_file": "cyberwatch-secret-key"},
+    },
+    "sentinelone": {"sources": ["sentinelone"], "secrets": {"token_file": "sentinelone-token"}},
+    "wazuh": {"sources": ["wazuh"], "secrets": {"password_file": "wazuh-password"}},
+    "itop": {"sources": ["cmdb"], "secrets": {"password_file": "itop-password"}},
+}
+
+
+class TenantError(ValueError):
+    pass
+
+
+# -- the questionnaire ---------------------------------------------------------------------------------
+def _get(data: Any, path: str) -> Any:
+    for part in path.split("."):
+        if isinstance(data, list):
+            try:
+                data = data[int(part)]
+            except (ValueError, IndexError):
+                return None
+        elif isinstance(data, dict):
+            data = data.get(part)
+        else:
+            return None
+    return data
+
+
+def _set(data: dict[str, Any], path: str, value: Any) -> None:
+    parts = path.split(".")
+    node: Any = data
+    for i, part in enumerate(parts[:-1]):
+        nxt = parts[i + 1]
+        if isinstance(node, list):
+            idx = int(part)
+            while len(node) <= idx:
+                node.append({} if not nxt.isdigit() else [])
+            node = node[idx]
+        else:
+            if part not in node or node[part] is None:
+                node[part] = [] if nxt.isdigit() else {}
+            node = node[part]
+    last = parts[-1]
+    if isinstance(node, list):
+        idx = int(last)
+        while len(node) <= idx:
+            node.append(None)
+        node[idx] = value
+    else:
+        node[last] = value
+
+
+@dataclass
+class Prompter:
+    """Asks a question, or answers it from the answers given (`interactive=False`). Every answer
+    goes into `out`, at the path of its question."""
+
+    given: dict[str, Any] = field(default_factory=dict)
+    interactive: bool = True
+    read: Callable[[str], str] = input
+    write: Callable[[str], None] = print
+    out: dict[str, Any] = field(default_factory=dict)
+
+    def section(self, title: str, note: str = "") -> None:
+        if self.interactive:
+            self.write(f"\n== {title}" + (f" — {note}" if note else ""))
+
+    def ask(
+        self,
+        path: str,
+        question: str,
+        default: Any = None,
+        kind: str = "text",
+        choices: Iterable[str] | None = None,
+        required: bool = True,
+        check: Callable[[Any], str] | None = None,
+        store: bool = True,
+    ) -> Any:
+        known = _get(self.given, path)
+        default = known if known is not None else default
+        options = list(choices or [])
+        while True:
+            if self.interactive:
+                shown = _show(default, kind)
+                hint = f" [{'/'.join(options)}]" if options else ""
+                raw = self.read(f"{question}{hint}{f' ({shown})' if shown else ''}: ").strip()
+                value = _parse(raw, kind) if raw else default
+            else:
+                value = default
+            problem = _problem(value, kind, options, required, check)
+            if not problem:
+                break
+            if not self.interactive:
+                raise TenantError(f"{path}: {problem}")
+            self.write(f"   {problem}")
+        if value is not None and store:
+            _set(self.out, path, value)
+        return value
+
+    def count(self, path: str, question: str) -> int:
+        known = _get(self.given, path)
+        n = len(known) if isinstance(known, list) else 0
+        if self.interactive:
+            n = self.ask(path + "_count", question, n, "int", store=False)
+        return int(n or 0)
+
+
+def _show(value: Any, kind: str) -> str:
+    if value is None or value == "":
+        return ""
+    if kind == "bool":
+        return "y" if value else "n"
+    if kind == "list":
+        return ", ".join(map(str, value))
+    return str(value)
+
+
+def _parse(raw: str, kind: str) -> Any:
+    if raw == "-":  # an empty answer, where a default would be taken
+        return [] if kind == "list" else None
+    if kind == "bool":
+        return raw.lower() in ("y", "yes", "o", "oui", "true", "1")
+    if kind == "int":
+        try:
+            return int(raw)
+        except ValueError:
+            return raw
+    if kind == "float":
+        try:
+            return float(raw.replace(",", "."))
+        except ValueError:
+            return raw
+    if kind == "list":
+        return [x.strip() for x in raw.split(",") if x.strip()]
+    return raw
+
+
+def _problem(value: Any, kind: str, options: list[str], required: bool, check: Any) -> str:
+    if value is None or value == "" or value == []:
+        return "an answer is required" if required else ""
+    if kind == "int" and not isinstance(value, int):
+        return "a whole number is expected"
+    if kind == "float" and not isinstance(value, (int, float)):
+        return "a number is expected"
+    if kind == "bool" and not isinstance(value, bool):
+        return "y or n"
+    if options and value not in options:
+        return f"one of {', '.join(options)}"
+    return check(value) if check else ""
+
+
+def is_id(value: Any) -> str:
+    return "" if ID.match(str(value)) else "lower-case letters, digits and dashes"
+
+
+def is_url(value: Any) -> str:
+    return "" if str(value).startswith(("https://", "http://")) else "an http(s) URL"
+
+
+def is_https(value: Any) -> str:
+    return "" if str(value).startswith("https://") else "an https URL"
+
+
+def is_host(value: Any) -> str:
+    return "" if re.match(r"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$", str(value)) else "a host name, without https://"
+
+
+def are_emails(value: Any) -> str:
+    bad = [v for v in value if not EMAIL.match(str(v))]
+    return f"not an e-mail address: {', '.join(bad)}" if bad else ""
+
+
+def are_cidrs(value: Any) -> str:
+    for v in value:
+        try:
+            ipaddress.ip_network(str(v), strict=False)
+        except ValueError:
+            return f"not an address or network: {v}"
+    return ""
+
+
+def are_dev_users(value: Any) -> str:
+    for v in value:
+        mail, _, group = str(v).partition(":")
+        if not EMAIL.match(mail) or group not in ("readers", "validators", "admins"):
+            return f"{v}: expected e-mail:readers|validators|admins"
+    return ""
+
+
+def questionnaire(p: Prompter) -> dict[str, Any]:
+    """Every question, in order; the answers in `p.out`."""
+    p.section("1. Identity", "the tenant's id is the name of its GitLab project, in lower case")
+    tid = p.ask("tenant.id", "Tenant id (= GitLab project name)", None, check=is_id)
+    p.ask("tenant.name", "Name shown (client or perimeter)", tid.replace("-", " ").title())
+    p.ask("tenant.language", "Language of the client's deliverables", "fr", choices=["fr", "en"])
+    p.ask("tenant.timezone", "Time zone", "Europe/Paris")
+
+    p.section("2. GitLab and the cluster")
+    p.ask("gitlab.host", "GitLab host", "gitlab.example.org", check=is_host)
+    p.ask("gitlab.code_project", "Path of the NGVM code project", "vulnops/ngvm")
+    group = p.ask("gitlab.tenants_group", "Group of the tenant projects", "vulnops/clients")
+    p.ask("gitlab.project", "Path of this tenant's project", f"{group}/{tid}")
+    p.ask("gitlab.ref", "NGVM version (tag)", "v" + _version())
+    p.ask("gitlab.agent", "Kubernetes agent (<agent project>:<agent name>)", None)
+    p.ask("cluster.domain", "Domain of the tenant's hosts", "apps.example.org", check=is_host)
+    p.ask("cluster.ingress_controller", "Ingress controller", "nginx", choices=["nginx", "traefik", "other"])
+    p.ask("cluster.ingress_class", "Ingress class (empty: the default)", "", required=False)
+    p.ask("cluster.cluster_issuer", "cert-manager ClusterIssuer (empty: certificates given)", "", required=False)
+    p.ask("cluster.private_ca", "Are the certificates of the cluster from a private CA?", True, "bool")
+    p.ask("cluster.database", "A PostgreSQL of the tenant (CloudNativePG)?", True, "bool")
+    p.ask("cluster.storage_class", "Storage class (empty: the cluster's default)", "", required=False)
+    if p.ask("cluster.other_registry", "Images from another registry than GitLab's (Harbor)?", False, "bool"):
+        p.ask("cluster.image_registry", "Images path, e.g. harbor.example.org/ngvm", None)
+        p.ask("cluster.registry_user", "Robot account allowed to pull", None)
+    if p.ask("cluster.proxy", "A corporate proxy for the pods?", False, "bool"):
+        p.ask("cluster.https_proxy", "Proxy URL", None, check=is_url)
+        p.ask("cluster.no_proxy", "Hosts reached directly (comma-separated)", [], "list", required=False)
+        p.ask("cluster.proxy_tls_inspection", "Does the proxy inspect TLS (its CA to add)?", False, "bool")
+    if p.ask("cluster.relay", "Public sources through a relay?", False, "bool"):
+        p.ask("cluster.relay_url", "Relay URL", None, check=is_https)
+        p.ask("cluster.relay_hosts", "Hosts behind the relay (comma-separated)", None, "list")
+        p.ask("cluster.watch_schedule", "Watch schedule while the relay is up", "*/10 7-18 * * 1-5")
+    p.ask("cluster.daily_schedule", "Daily run (cron, Europe/Paris)", "45 5 * * *")
+    p.ask("intel.url", "Shared intelligence service URL (empty: none)", "", required=False)
+
+    p.section("3. Analysts' sign-in")
+    domain = p.out["cluster"]["domain"]
+    p.ask("hosts.alerts", "Host of the review page", f"alerts-{tid}.{domain}", check=is_host)
+    mode = p.ask("signin.mode", "Identity provider", "dev", choices=["dev", "oidc"])
+    if mode == "dev":
+        p.ask("hosts.idp", "Host of the dev Keycloak", f"idp-{tid}.{domain}", check=is_host)
+        p.ask("signin.dev_users", "Accounts, e-mail:readers|validators|admins", None, "list", check=are_dev_users)
+    else:
+        p.ask("signin.issuer", "Issuer (realm URL)", None, check=is_https)
+        p.ask("signin.client_id", "Client id", f"ngvm-{tid}")
+        p.ask("signin.readers", "Readers' groups", ["NGVM-Analysts"], "list")
+        p.ask("signin.validators", "Validators' groups", ["NGVM-Validators"], "list")
+        p.ask("signin.admins", "Chat admins' groups (empty: the local admin)", [], "list", required=False)
+        p.ask("signin.private_ca", "Is the provider's certificate from a private CA?", False, "bool")
+
+    p.section("4. LLM")
+    if p.ask("llm.enabled", "An LLM (prose, triage help, chat)?", True, "bool"):
+        p.ask("llm.base_url", "Endpoint(s), comma-separated", None, check=is_url)
+        p.ask("llm.model", "Model, as the server names it", None)
+        p.ask("llm.api_key", "Does the server need an API key?", False, "bool")
+        if p.ask("llm.chat", "The analysts' chat?", True, "bool"):
+            p.ask("hosts.chat", "Host of the chat", f"chat-{tid}.{domain}", check=is_host)
+
+    p.section("5. Watch")
+    p.ask("watch.level", "Alerts drafted", "all", choices=["urgent", "all"])
+    p.ask(
+        "watch.mail_kinds", "Kinds mailed to the analysts", ["alerte", "hot_topic"], "list",
+        check=lambda v: "" if set(v) <= {"alerte", "hot_topic", "information"} else "alerte, hot_topic, information",
+    )  # fmt: skip
+    p.ask("watch.max_mails", "Mails per passage at most (0: no cap)", 20, "int")
+    p.ask("watch.analysts", "Analysts who validate (e-mails)", None, "list", check=are_emails)
+    p.ask("watch.recipients", "Client recipients (e-mails, empty: contacts.yaml only)", [], "list", required=False)
+    p.ask("watch.watchlist", "Products watched without being assets ('vendor product')", [], "list", required=False)
+    p.ask("watch.share_technologies", "Share the declared technologies with the shared service?", False, "bool")
+    p.ask("watch.teams", "Post the alerts to a Teams channel?", False, "bool")
+    p.ask("watch.gti", "GTI for this tenant?", False, "bool")
+    transport = p.ask("mail.transport", "Mail transport", "smtp", choices=["smtp", "graph", "none"])
+    if transport == "smtp":
+        p.ask("mail.smtp_host", "SMTP host", None, check=is_host)
+        p.ask("mail.smtp_port", "SMTP port", 587, "int")
+        p.ask("mail.smtp_tls", "SMTP TLS", "starttls", choices=["starttls", "ssl", "none"])
+        p.ask("mail.smtp_user", "SMTP user (empty: none)", "", required=False)
+    elif transport == "graph":
+        p.ask("mail.graph_tenant_id", "Entra tenant id", None)
+        p.ask("mail.graph_client_id", "Application (client) id", None)
+        p.ask("mail.graph_sender", "Mailbox that sends", None, check=lambda v: are_emails([v]))
+    if transport != "none":
+        p.ask("mail.from", "Sender shown", "Veille vulnérabilités <noreply@example.org>")
+
+    p.section("6. Prioritisation")
+    p.ask("priority.sla", "Delays", "bod", choices=["bod", "client"])
+    p.ask("priority.hot_topic_epss", "EPSS from which an untriaged alert is a Hot Topic", 0.8, "float")
+    p.ask("priority.default_exposure", "Exposure of an asset nothing describes", "controlled",
+          choices=["open", "controlled", "small"])  # fmt: skip
+    p.ask("priority.default_mission", "Mission prevalence by default", "support",
+          choices=["minimal", "support", "essential"])  # fmt: skip
+    p.ask("priority.default_owner", "Owner by default", f"{tid}-admin")
+    rules = p.count("priority.rules", "How many attribute rules (hostname or tag)?")
+    for i in range(rules):
+        base = f"priority.rules.{i}"
+        on = p.ask(f"{base}.match_on", f"Rule {i + 1}: matched on", "hostname", choices=["hostname", "tag"])
+        p.ask(f"{base}.match", f"Rule {i + 1}: {on} glob (e.g. 'web*' or 'cyberwatch:Exposés Internet')", None)
+        p.ask(f"{base}.exposure", f"Rule {i + 1}: exposure", "controlled", choices=["open", "controlled", "small"])
+        p.ask(f"{base}.description", f"Rule {i + 1}: description", f"rule {i + 1}")
+
+    p.section("7. Collectors", "one per network or VM; a VM may serve several tenants (--instance)")
+    n = p.count("collectors", "How many collectors?")
+    if n:
+        p.ask("hosts.intake", "Host of the push endpoint", f"detect-{tid}.{domain}", check=is_host)
+        p.ask("intake.allow", "Addresses of the collectors (CIDR, comma-separated)", None, "list", check=are_cidrs)
+    for i in range(n):
+        base = f"collectors.{i}"
+        name = p.ask(f"{base}.name", f"Collector {i + 1}: short name", "lan" if i == 0 else f"net{i + 1}", check=is_id)
+        p.ask(f"{base}.vm", f"Collector {i + 1}: its VM (ssh host)", None)
+        p.ask(f"{base}.instance", f"Collector {i + 1}: several tenants on this VM (an instance per tenant)?",
+              False, "bool")  # fmt: skip
+        p.ask(f"{base}.schedule", f"Collector {i + 1}: daily time", "*-*-* 07:30:00")
+        kinds = p.ask(
+            f"{base}.connectors", f"Collector {i + 1} ({name}): connectors", ["ssh"], "list",
+            check=lambda v: "" if set(v) <= set(CONNECTORS) else "among " + ", ".join(CONNECTORS),
+        )  # fmt: skip
+        if "openvas" in kinds:
+            p.ask(f"{base}.openvas.hosts", "OpenVAS: networks scanned (CIDR)", None, "list", check=are_cidrs)
+            p.ask(f"{base}.openvas.socket_volume", "OpenVAS: volume of gvmd's socket",
+                  "greenbone-community-edition_gvmd_socket_vol")  # fmt: skip
+        if "cyberwatch" in kinds:
+            p.ask(f"{base}.cyberwatch.url", "Cyberwatch: URL of the master", None, check=is_https)
+            p.ask(f"{base}.cyberwatch.groups", "Cyberwatch: groups read (empty: all)", [], "list", required=False)
+            p.ask(f"{base}.cyberwatch.private_ca", "Cyberwatch: certificate from a private CA?", True, "bool")
+        if "sentinelone" in kinds:
+            p.ask(f"{base}.sentinelone.url", "SentinelOne: console URL", None, check=is_https)
+            p.ask(f"{base}.sentinelone.site_ids", "SentinelOne: site ids (empty: the token's scope)", [], "list",
+                  required=False)  # fmt: skip
+        if "wazuh" in kinds:
+            p.ask(f"{base}.wazuh.url", "Wazuh: URL (indexer :9200 or manager :55000)", None, check=is_https)
+            p.ask(f"{base}.wazuh.api", "Wazuh: API", "indexer", choices=["indexer", "manager"])
+            p.ask(f"{base}.wazuh.user", "Wazuh: read-only user", "ngvm-read")
+        if "itop" in kinds:
+            p.ask(f"{base}.itop.url", "iTop: URL", None, check=is_https)
+            p.ask(f"{base}.itop.user", "iTop: read-only user", "ngvm-cmdb")
+            p.ask(f"{base}.itop.organization", "iTop: organisation (empty: all)", "", required=False)
+
+    p.section("8. Dispatch")
+    if p.ask("dispatch.enabled", "Remediation tickets in an iTop?", False, "bool"):
+        p.ask("dispatch.url", "iTop URL", None, check=is_https)
+        p.ask("dispatch.user", "iTop user that writes tickets", "ngvm-itsm")
+        p.ask("dispatch.organization", "iTop organisation", p.out["tenant"]["name"])
+        p.ask("dispatch.caller", "iTop Person the tickets come from (name or e-mail)", "NGVM")
+        p.ask("dispatch.automatic", "Tickets sent by themselves", "none", choices=["none", "act", "act-attend"])
+        p.ask("dispatch.private_ca", "iTop certificate from a private CA?", False, "bool")
+        if p.ask("dispatch.page", "Requests for remediation from the dashboards (a page)?", False, "bool"):
+            p.ask("hosts.dispatch", "Host of that page", f"dispatch-{tid}.{domain}", check=is_host)
+            p.ask("dispatch.remediators", "Groups that may ask", ["NGVM-Remediation"], "list")
+
+    p.section("9. Reporting")
+    if p.ask("reporting.enabled", "Publish to a reporting portal (Grafana)?", False, "bool"):
+        p.ask("reporting.grafana_url", "Grafana URL (a card of /home, empty: none)", "", required=False)
+    return p.out
+
+
+def _version() -> str:
+    from . import __version__
+
+    return __version__
+
+
+# -- what is written ----------------------------------------------------------------------------------
+def _dump(data: Any) -> str:
+    return yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=110)
+
+
+def collector_id(a: dict[str, Any], c: dict[str, Any]) -> str:
+    return f"{a['tenant']['id']}-{c['name']}"
+
+
+def collector_dir(a: dict[str, Any], c: dict[str, Any]) -> str:
+    return f"/etc/ngvm/collector-{a['tenant']['id']}" if c.get("instance") else "/etc/ngvm/collector"
+
+
+def token_variable(cid: str) -> str:
+    return "NGVM_COLLECTOR_TOKEN_" + cid.upper().replace("-", "_")
+
+
+def client_yaml(a: dict[str, Any]) -> str:
+    t, w, pr = a["tenant"], a["watch"], a["priority"]
+    alerts: dict[str, Any] = {
+        "level": w["level"],
+        "mail_kinds": list(w["mail_kinds"]),
+        "max_mails_per_passage": int(w["max_mails"]),
+        "kinds": {
+            "triaged": [
+                {"kind": "alerte", "when": {"decision": "ACT"}},
+                {"kind": "hot_topic", "when": {"decision": "ATTEND", "kev": True}},
+                {"kind": "hot_topic", "when": {"decision": "ATTEND", "epss_min": 0.1}},
+            ],
+            "untriaged": [
+                {"kind": "alerte", "when": {"kev": True}},
+                {"kind": "hot_topic", "when": {"kev": False, "epss_min": float(pr["hot_topic_epss"])}},
+            ],
+        },
+    }
+    if w.get("recipients"):
+        alerts["recipients"] = list(w["recipients"])
+    if w.get("watchlist"):
+        alerts["watchlist"] = list(w["watchlist"])
+    if w.get("share_technologies"):
+        alerts["share_technologies"] = True
+    doc: dict[str, Any] = {
+        "schema_version": 2,
+        "client": {"id": t["id"], "name": t["name"], "updated": dt.date.today().isoformat(), "language": t["language"]},
+        "defaults": {
+            "exposure": pr["default_exposure"],
+            "mission_prevalence": pr["default_mission"],
+            "public_wellbeing_impact": "minimal",
+            "owner": pr["default_owner"],
+        },
+        "alerts": alerts,
+    }
+    rules = []
+    for r in pr.get("rules") or []:
+        rule = {"description": r["description"], r["match_on"]: r["match"], "set": {"exposure": r["exposure"]}}
+        rules.append(rule)
+    rules.sort(key=lambda r: "tag" not in r)  # a tag rule before a hostname rule: the first match wins
+    if rules:
+        doc["rules"] = rules
+    if pr["sla"] == "client":
+        doc["sla"] = {
+            "calendar": "business",
+            "holidays": "FR",
+            "timezone": t["timezone"],
+            "rules": [
+                {"priority": "P0", "days": 2, "calendar": "calendar", "when": {"kev": True}},
+                {"priority": "P1", "days": 5, "when": {"level": "ACT", "exposure": "open"}},
+                {"priority": "P2", "days": 15, "when": {"level": "ACT"}},
+                {"priority": "P3", "days": 90, "when": {"level": "ATTEND"}},
+            ],
+        }
+    head = (
+        f"# Profile of the tenant {t['id']} ({t['name']}), written by `ngvm tenant new` on "
+        f"{dt.date.today().isoformat()}.\n# Rules, assets and SLA: docs/lld/triage-prioritization.md, docs/sla.md.\n"
+    )
+    return head + _dump(doc)
+
+
+def contacts_yaml(a: dict[str, Any]) -> str:
+    lang = a["tenant"]["language"]
+    contacts = [{"email": e, "language": lang} for e in a["watch"].get("recipients") or []]
+    if not contacts:
+        contacts = [{"name": "To fill in", "email": f"security@{a['tenant']['id']}.example", "active": False}]
+    return "# Who receives the alerts once validated (docs/alerts.md).\n" + _dump(
+        {"schema_version": 1, "contacts": contacts}
+    )
+
+
+def collectors_yaml(a: dict[str, Any]) -> str:
+    out = []
+    for c in a.get("collectors") or []:
+        sources: list[str] = []
+        for kind in c["connectors"]:
+            sources += [s for s in CONNECTORS[kind]["sources"] if s not in sources]
+        out.append(
+            {
+                "id": collector_id(a, c),
+                "description": f"{c['name']} collector ({c['vm']})",
+                "sources": sources,
+                "max_age_hours": 30,
+            }
+        )
+    return "# The collectors that push to this tenant (docs/collectors.md §1).\n" + _dump({"collectors": out})
+
+
+def dispatch_yaml(a: dict[str, Any]) -> str:
+    d = a["dispatch"]
+    target: dict[str, Any] = {"type": "itop", "url": d["url"], "user": d["user"], "organization": d["organization"],
+                              "caller": d["caller"]}  # fmt: skip
+    doc: dict[str, Any] = {
+        "schema_version": 1,
+        "mode": "dry-run",
+        "targets": {"itsm": target},
+        "tickets": {
+            "target": "itsm",
+            "automatic": d["automatic"],
+            "resolve_when_fixed": True,
+            "reopen_when_still_seen": True,
+        },
+    }
+    if d.get("page"):
+        doc["requests"] = {"targets": ["itsm"], "levels": ["ACT", "ATTEND", "TRACK"], "max_tickets": 50}
+    return (
+        "# Where the decisions go (docs/dispatch.md). dry-run first: the tickets are proposed and logged;\n"
+        "# set mode: live once they look right. The password: NGVM_DISPATCH_ITSM_PASSWORD.\n" + _dump(doc)
+    )
+
+
+def gitlab_ci(a: dict[str, Any]) -> str:
+    g = a["gitlab"]
+    lines = [
+        f"# Tenant {a['tenant']['id']}: everything comes from the NGVM code project, at a fixed version.",
+        "include:",
+        f"  - project: {g['code_project']}",
+        f"    ref: {g['ref']}",
+        "    file: templates/client-pipeline.yml",
+        "",
+        "variables:",
+        f"  NGVM_REF: {g['ref']}  # keep equal to the include ref",
+        "  NGVM_RUN_MODE: kubernetes",
+    ]
+    if g["code_project"] != "vulnops/ngvm":
+        lines.append(f"  NGVM_PROJECT: {g['code_project']}")
+    return "\n".join(lines) + "\n"
+
+
+def targets_yaml(a: dict[str, Any], c: dict[str, Any]) -> str:
+    doc: dict[str, Any] = {"client": a["tenant"]["id"]}
+    if "ssh" in c["connectors"]:
+        doc["ssh"] = {"user": "ngvm-scan", "identity_file": f"{collector_dir(a, c)}/ssh/scan_key"}
+        doc["targets"] = [{"host": "server01.example.org", "methods": ["trivy"]}]
+    return (
+        "# The hosts this collector scans over SSH (docs/scanning.md). Replace the example target;\n"
+        "# install-collector.sh adds the openvas section from --openvas-hosts.\n" + _dump(doc)
+    )
+
+
+def connectors_yaml(a: dict[str, Any], c: dict[str, Any]) -> str:
+    """The connectors other than SSH and OpenVAS (which install-collector.sh writes itself)."""
+    d = collector_dir(a, c)
+    items: list[dict[str, Any]] = []
+    for kind in c["connectors"]:
+        if kind in ("ssh", "openvas"):
+            continue
+        conf = dict(c.get(kind) or {})
+        entry: dict[str, Any] = {"name": f"{c['name']}-{kind}", "type": kind, "url": conf.get("url")}
+        if kind == "cyberwatch":
+            if conf.get("groups"):
+                entry["groups"] = list(conf["groups"])
+            if conf.get("private_ca"):
+                entry["ca_file"] = f"{d}/cyberwatch-ca.pem"
+        elif kind == "sentinelone" and conf.get("site_ids"):
+            entry["site_ids"] = list(conf["site_ids"])
+        elif kind == "wazuh":
+            entry.update(api=conf.get("api", "indexer"), user=conf.get("user"))
+        elif kind == "itop":
+            entry["user"] = conf.get("user")
+            if conf.get("organization"):
+                entry["organization"] = conf["organization"]
+        for key, name in CONNECTORS[kind]["secrets"].items():
+            entry[key] = f"{d}/{name}"
+        items.append(entry)
+    if not items:
+        return ""
+    return "# Connectors of this collector besides SSH and OpenVAS (install-collector.sh --connectors).\n" + "".join(
+        "  - " + json.dumps(i, ensure_ascii=False) + "\n" for i in items
+    )
+
+
+def install_command(a: dict[str, Any], c: dict[str, Any]) -> str:
+    image = f"{_image_registry(a)}/detect:{a['gitlab']['ref']}"
+    parts = [
+        "sudo bash install-collector.sh",
+        f"--tenant {a['tenant']['id']}",
+        f"--collector {collector_id(a, c)}",
+        f"--service https://{a['hosts']['intake']}",
+        f"--image {image}",
+        f"--schedule {shlex.quote(c['schedule'])}",
+    ]
+    if c.get("instance"):
+        parts.append(f"--instance {a['tenant']['id']}")
+    if connectors_yaml(a, c):
+        parts.append("--connectors connectors.yaml")
+    if "openvas" in c["connectors"]:
+        o = c["openvas"]
+        parts += [f"--openvas-hosts {shlex.quote(', '.join(o['hosts']))}", f"--gvm-socket-volume {o['socket_volume']}"]
+    return " ".join(parts)
+
+
+def _image_registry(a: dict[str, Any]) -> str:
+    cl = a["cluster"]
+    if cl.get("other_registry"):
+        return cl["image_registry"]
+    return f"{a['gitlab']['host']}:5050/{a['gitlab']['code_project']}"
+
+
+@dataclass(frozen=True)
+class Var:
+    key: str
+    value: str | None  # None: a secret, read when the script runs
+    kind: str = "visible"  # visible | secret | file
+    note: str = ""
+    masked: bool = True  # a secret: masked when GitLab accepts its characters
+
+
+def variables(a: dict[str, Any]) -> list[Var]:
+    """The CI/CD variables of the tenant project, visible ones with their value, secrets without."""
+    g, cl, h = a["gitlab"], a["cluster"], a.get("hosts") or {}
+    out = [Var("NGVM_K8S_CONTEXT", g["agent"])]
+    if cl["daily_schedule"] != "45 5 * * *":
+        out.append(Var("NGVM_K8S_SCHEDULE", cl["daily_schedule"]))
+    if cl.get("watch_schedule"):
+        out.append(Var("NGVM_WATCH_SCHEDULE", cl["watch_schedule"]))
+    if cl.get("database"):
+        out.append(Var("NGVM_DATABASE", "true"))
+        if cl.get("storage_class"):
+            out.append(Var("NGVM_DATABASE_STORAGE_CLASS", cl["storage_class"]))
+    if cl.get("other_registry"):
+        registry = cl["image_registry"].split("/", 1)[0]
+        out += [
+            Var("NGVM_IMAGE_REGISTRY", cl["image_registry"]),
+            Var("NGVM_REGISTRY", registry),
+            Var("NGVM_REGISTRY_USER", cl["registry_user"]),
+            Var("NGVM_REGISTRY_PASSWORD", None, "secret", "the robot account's secret", masked=False),
+        ]
+    if cl.get("proxy"):
+        out.append(Var("NGVM_HTTPS_PROXY", cl["https_proxy"]))
+        if cl.get("no_proxy"):
+            out.append(Var("NGVM_NO_PROXY", ",".join(cl["no_proxy"])))
+        if cl.get("proxy_tls_inspection"):
+            out.append(Var("NGVM_PROXY_CA", None, "file", "the CA of the proxy's TLS inspection (PEM)"))
+    if cl.get("relay"):
+        out += [
+            Var("NGVM_RELAY_URL", cl["relay_url"]),
+            Var("NGVM_RELAY_HOSTS", ",".join(cl["relay_hosts"])),
+            Var("NGVM_RELAY_TOKEN", None, "secret", "the relay's token"),
+        ]
+    if a.get("intel", {}).get("url"):
+        out += [
+            Var("NGVM_INTEL_URL", a["intel"]["url"]),
+            Var("NGVM_INTEL_TOKEN", None, "secret", "the shared service's token (from its tenant's variables)"),
+        ]
+    ingress = [Var("NGVM_INTAKE_INGRESS_CONTROLLER", cl["ingress_controller"])]
+    if cl.get("ingress_class"):
+        ingress.append(Var("NGVM_INTAKE_INGRESS_CLASS", cl["ingress_class"]))
+    if cl.get("cluster_issuer"):
+        ingress.append(Var("NGVM_INTAKE_CLUSTER_ISSUER", cl["cluster_issuer"]))
+    out += ingress
+    out.append(Var("NGVM_ALERTS_HOST", h["alerts"]))
+    s = a["signin"]
+    if s["mode"] == "dev":
+        out += [Var("NGVM_DEV_IDP_HOST", h["idp"]), Var("NGVM_DEV_IDP_USERS", ",".join(s["dev_users"]))]
+        if cl.get("private_ca"):
+            out.append(Var("NGVM_OIDC_CA", None, "file", "the CA of the cluster's certificates (PEM)"))
+    else:
+        out += [
+            Var("NGVM_OIDC_ISSUER", s["issuer"]),
+            Var("NGVM_OIDC_CLIENT_ID", s["client_id"]),
+            Var("NGVM_OIDC_CLIENT_SECRET", None, "secret", "the OIDC client's secret"),
+            Var("NGVM_OIDC_READERS", ",".join(s["readers"])),
+            Var("NGVM_OIDC_VALIDATORS", ",".join(s["validators"])),
+        ]
+        if s.get("admins"):
+            out.append(Var("NGVM_OIDC_ADMINS", ",".join(s["admins"])))
+        if s.get("private_ca"):
+            out.append(Var("NGVM_OIDC_CA", None, "file", "the CA of the provider's certificate (PEM)"))
+    llm = a["llm"]
+    if llm.get("enabled"):
+        out += [
+            Var("NGVM_LLM_ENABLED", "true"),
+            Var("NGVM_LLM_BASE_URL", llm["base_url"]),
+            Var("NGVM_LLM_MODEL", llm["model"]),
+        ]
+        if llm.get("api_key"):
+            out.append(Var("LLM_API_KEY", None, "secret", "the LLM's API key"))
+        if llm.get("chat"):
+            out.append(Var("NGVM_CHAT_HOST", h["chat"]))
+    w, m = a["watch"], a["mail"]
+    out.append(Var("NGVM_ANALYST_TO", ",".join(w["analysts"])))
+    if m["transport"] == "smtp":
+        out += [
+            Var("NGVM_SMTP_HOST", m["smtp_host"]),
+            Var("NGVM_SMTP_PORT", str(m["smtp_port"])),
+            Var("NGVM_SMTP_TLS", m["smtp_tls"]),
+        ]
+        if m.get("smtp_user"):
+            out += [Var("NGVM_SMTP_USER", m["smtp_user"]), Var("NGVM_SMTP_PASSWORD", None, "secret", "SMTP password")]
+    elif m["transport"] == "graph":
+        out += [
+            Var("NGVM_MAIL_TRANSPORT", "graph"),
+            Var("NGVM_GRAPH_TENANT_ID", m["graph_tenant_id"]),
+            Var("NGVM_GRAPH_CLIENT_ID", m["graph_client_id"]),
+            Var("NGVM_GRAPH_SENDER", m["graph_sender"]),
+            Var("NGVM_GRAPH_CLIENT_SECRET", None, "secret", "the application's client secret"),
+        ]
+    if m.get("from"):
+        out.append(Var("NGVM_MAIL_FROM", m["from"]))
+    if w.get("teams"):
+        out.append(Var("NGVM_TEAMS_WEBHOOK", None, "secret", "the Teams Workflows webhook URL", masked=False))
+    if w.get("gti"):
+        out += [Var("NGVM_GTI_ENABLED", "true"), Var("GTI_API_KEY", None, "secret", "the GTI API key")]
+    if a.get("collectors"):
+        out += [Var("NGVM_INTAKE_HOST", h["intake"]), Var("NGVM_INTAKE_ALLOW", ",".join(a["intake"]["allow"]))]
+        for c in a["collectors"]:
+            out.append(Var(token_variable(collector_id(a, c)), None, "collector", f"token of {collector_id(a, c)}"))
+    d = a.get("dispatch") or {}
+    if d.get("enabled"):
+        out.append(Var("NGVM_DISPATCH_ITSM_PASSWORD", None, "secret", "password of the iTop account"))
+        if d.get("private_ca"):
+            out.append(Var("NGVM_DISPATCH_ITSM_CA", None, "file", "the CA of iTop's certificate (PEM)"))
+        if d.get("page"):
+            out += [Var("NGVM_DISPATCH_HOST", h["dispatch"]), Var("NGVM_OIDC_REMEDIATORS", ",".join(d["remediators"]))]
+    r = a.get("reporting") or {}
+    if r.get("enabled"):
+        out += [
+            Var("NGVM_REPORTING_DSN", None, "secret", "the portal database's DSN, writer role"),
+            Var("NGVM_REPORTING_CA", None, "file", "the CA of the portal database (PEM)"),
+        ]
+        if r.get("grafana_url"):
+            out.append(Var("NGVM_GRAFANA_URL", r["grafana_url"]))
+    return out
+
+
+SCRIPT_HEAD = """#!/bin/bash
+# The CI/CD variables of the tenant {tid}, set with glab (written by `ngvm tenant new`).
+# Visible variables carry their value here; a secret is read with read -rs and piped to glab, never
+# shown nor written; a File variable is read from the path you give. Run it again: each variable is
+# set or updated. Requires glab logged in to {host} (glab auth login --hostname {host}).
+set -u
+export GITLAB_HOST={host}
+REPO={repo}
+
+put() {{
+  key=$1; value=$2; shift 2
+  if printf '%s' "$value" | glab variable set "$key" "$@" --repo "$REPO" > /dev/null 2>&1 \\
+    || printf '%s' "$value" | glab variable update "$key" "$@" --repo "$REPO" > /dev/null 2>&1; then
+    echo "set     $key"
+  else
+    echo "FAILED  $key (glab variable set $key --repo $REPO)" >&2
+  fi
+}}
+secret() {{
+  key=$1; what=$2; shift 2
+  printf '%s, %s (empty: skip): ' "$key" "$what"
+  IFS= read -rs v; echo
+  if [ -z "$v" ]; then echo "skipped $key"; return; fi
+  put "$key" "$v" "$@"
+  unset v
+}}
+file_var() {{
+  key=$1; what=$2; shift 2
+  printf '%s, path of the file of %s (empty: skip): ' "$key" "$what"
+  IFS= read -r path
+  if [ -z "$path" ]; then echo "skipped $key"; return; fi
+  if [ ! -s "$path" ]; then echo "FAILED  $key: $path is empty or missing" >&2; return; fi
+  put "$key" "$(cat "$path")" --type file "$@"
+}}
+collector_token() {{
+  key=$1; vm=$2; dir=$3
+  if ssh "$vm" "sudo test -s $dir/token"; then
+    ssh "$vm" "sudo cat $dir/token" | {{ IFS= read -r v; put "$key" "$v" --masked --protected; unset v; }}
+  else
+    echo "WAIT    $key: no $dir/token on $vm yet (SETUP.md, the collector)" >&2
+  fi
+}}
+
+"""
+
+
+def variables_sh(a: dict[str, Any]) -> str:
+    lines = [SCRIPT_HEAD.format(tid=a["tenant"]["id"], host=a["gitlab"]["host"], repo=a["gitlab"]["project"])]
+    collectors = {token_variable(collector_id(a, c)): c for c in a.get("collectors") or []}
+    for v in variables(a):
+        if v.kind == "visible":
+            raw = " --raw" if "$" in (v.value or "") else ""  # a robot$name is not a variable to expand
+            lines.append(f"put {v.key} {shlex.quote(v.value or '')}{raw}")
+        elif v.kind == "secret":
+            flags = "--masked --protected" if v.masked else "--protected"
+            lines.append(f"secret {v.key} {shlex.quote(v.note)} {flags}")
+        elif v.kind == "file":
+            lines.append(f"file_var {v.key} {shlex.quote(v.note)} --protected")
+        elif v.kind == "collector":
+            c = collectors[v.key]
+            lines.append(f"collector_token {v.key} {shlex.quote(c['vm'])} {collector_dir(a, c)}")
+    return "\n".join(lines) + "\n"
+
+
+def agent_snippet(a: dict[str, Any]) -> str:
+    agent = a["gitlab"]["agent"]
+    project, _, name = agent.partition(":")
+    return (
+        f"# In the agent's project {project}, file .gitlab/agents/{name}/config.yaml: the tenant's project\n"
+        "# may deploy with the agent (merge with the ci_access already there).\n"
+        + _dump({"ci_access": {"projects": [{"id": a["gitlab"]["project"]}]}})
+    )
+
+
+def collector_files_commands(a: dict[str, Any], c: dict[str, Any]) -> list[str]:
+    """The commands that put the collector's token and secrets in place, from the workstation."""
+    d, vm = collector_dir(a, c), c["vm"]
+    owner = "sudo chown 10001:10001"
+    cmds = [
+        f'ssh {vm} "sudo install -d -m 0750 -o 10001 -g 10001 {d} && sudo test -s {d}/token || '
+        f'(openssl rand -hex 32 | sudo tee {d}/token > /dev/null && {owner} {d}/token && sudo chmod 0600 {d}/token)"',
+    ]
+    for kind in c["connectors"]:
+        for name in CONNECTORS[kind]["secrets"].values():
+            cmds.append(
+                f"printf '{name}: ' && IFS= read -rs v && echo && printf '%s' \"$v\" | ssh {vm} "
+                f'"sudo tee {d}/{name} > /dev/null && {owner} {d}/{name} && sudo chmod 0600 {d}/{name}" && unset v'
+            )
+    return cmds
+
+
+def setup_md(a: dict[str, Any]) -> str:
+    t, g = a["tenant"], a["gitlab"]
+    tid, host = t["id"], g["host"]
+    ns = f"ngvm-{tid}"
+    lines = [
+        f"# Tenant `{tid}` — setup",
+        "",
+        f"Written by `ngvm tenant new` on {dt.date.today().isoformat()} for NGVM {g['ref']}. The steps in order;",
+        "each command is ready to copy. No secret is in these files: the scripts read them when they run.",
+        "",
+        "## 1. The GitLab project",
+        "",
+        "```bash",
+        f"GITLAB_HOST={host} glab repo create {g['project']} --private --defaultBranch main 2>&1",
+        "```",
+        "",
+        f"Then the agent: in `{g['agent'].partition(':')[0]}`, merge `agent-ci-access.yaml` into the agent's",
+        "`config.yaml` (its `ci_access`), and push it.",
+        "",
+    ]
+    collectors = a.get("collectors") or []
+    if collectors:
+        lines += ["## 2. Each collector's token and secrets (from this workstation)", ""]
+        for c in collectors:
+            lines += [f"Collector `{collector_id(a, c)}` on `{c['vm']}`:", "", "```bash"]
+            lines += collector_files_commands(a, c)
+            lines += ["```", ""]
+            if any(c.get(k, {}).get("private_ca") for k in ("cyberwatch",)):
+                lines += [
+                    f"Copy the CA of the Cyberwatch master to `{collector_dir(a, c)}/cyberwatch-ca.pem` on the VM.",
+                    "",
+                ]
+    lines += [
+        f"## {3 if collectors else 2}. The CI/CD variables",
+        "",
+        "```bash",
+        "bash variables.sh",
+        "```",
+        "",
+        "It asks each secret (empty: skipped, run it again later) and each file's path, and reads the",
+        "collectors' tokens from their VMs. Check what is set:",
+        "",
+        "```bash",
+        f"ngvm tenant check project --project {g['project']} --host {host} --glab",
+        "```",
+        "",
+        f"## {4 if collectors else 3}. The project's files",
+        "",
+        "```bash",
+        "cd project",
+        "git init -b main",
+        "git add -A",
+        f'git commit -m "Tenant {tid}: profile and pipeline (ngvm tenant new)"',
+        f"git remote add origin https://{host}/{g['project']}.git",
+        "git push -u origin main",
+        "```",
+        "",
+        f"The pipeline runs `validate` then `deploy-k8s` into the namespace `{ns}`. Then:",
+        "",
+        "```bash",
+        f"kubectl -n {ns} get pods",
+        "```",
+        "",
+    ]
+    if collectors:
+        lines += ["## 5. Install each collector", ""]
+        for c in collectors:
+            files = ["install-collector.sh (from the code project, deploy/collector)"]
+            if "ssh" in c["connectors"] or "openvas" in c["connectors"]:
+                files.append("targets.yaml")
+            if connectors_yaml(a, c):
+                files.append("connectors.yaml")
+            if "ssh" in c["connectors"]:
+                files.append("scan_key (the scan account's private key)")
+            lines += [
+                f"On `{c['vm']}`, in a folder holding {', '.join(files)} — the files of",
+                f"`collectors/{c['name']}/` — and the CA of the push endpoint in `{collector_dir(a, c)}/ca.pem`:",
+                "",
+                "```bash",
+                install_command(a, c),
+                "```",
+                "",
+            ]
+    lines += [
+        "## Checks",
+        "",
+        f"- The review page: https://{a['hosts']['alerts']} (sign-in, then the banner of the last passage).",
+        "- The run page: `/run` on the same host, after the first daily run.",
+        "- `ngvm tenant check` again after any change of variables.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def generate(a: dict[str, Any], out: Path) -> list[Path]:
+    """Write the tenant's files under `out`; the project's files are checked before."""
+    out.mkdir(parents=True, exist_ok=True)
+    project = out / "project"
+    project.mkdir(exist_ok=True)
+    files: dict[Path, str] = {
+        project / ".gitlab-ci.yml": gitlab_ci(a),
+        project / "client.yaml": client_yaml(a),
+        project / "contacts.yaml": contacts_yaml(a),
+        out / "variables.sh": variables_sh(a),
+        out / "agent-ci-access.yaml": agent_snippet(a),
+        out / "SETUP.md": setup_md(a),
+        out / ANSWERS: "# The answers of `ngvm tenant new` (no secret): --answers to change, --no-input to clone.\n"
+        + _dump(a),
+    }
+    if a.get("collectors"):
+        files[project / "collectors.yaml"] = collectors_yaml(a)
+        for c in a["collectors"]:
+            base = out / "collectors" / c["name"]
+            base.mkdir(parents=True, exist_ok=True)
+            if "ssh" in c["connectors"] or "openvas" in c["connectors"]:
+                files[base / "targets.yaml"] = targets_yaml(a, c)
+            extra = connectors_yaml(a, c)
+            if extra:
+                files[base / "connectors.yaml"] = extra
+            files[base / "install.txt"] = install_command(a, c) + "\n"
+    if (a.get("dispatch") or {}).get("enabled"):
+        files[project / "dispatch.yaml"] = dispatch_yaml(a)
+    for path, text in files.items():
+        path.write_text(text, encoding="utf-8")
+    (out / "variables.sh").chmod(0o755)
+    problems = check_files(project, a["tenant"]["id"])
+    errors = [p for p in problems if p.level == "ERROR"]
+    if errors:
+        raise TenantError("; ".join(p.text for p in errors))
+    return sorted(files)
+
+
+# -- the check ----------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Problem:
+    level: str  # ERROR | WARN | OK
+    text: str
+
+
+def _schema_errors(doc: Any, schema_name: str) -> list[str]:
+    import jsonschema
+
+    schema = json.loads((SCHEMAS / schema_name).read_text(encoding="utf-8"))
+    validator = jsonschema.Draft202012Validator(schema)
+    return [f"{'/'.join(map(str, e.path)) or '(root)'}: {e.message}" for e in validator.iter_errors(doc)][:5]
+
+
+def check_files(project: Path, name: str = "") -> list[Problem]:
+    """The tenant project's files: present, valid, consistent with each other."""
+    from .cli import check_ci
+
+    out: list[Problem] = []
+    name = (name or project.resolve().name).lower()
+    client = project / "client.yaml"
+    tid = ""
+    if not client.exists():
+        out.append(Problem("ERROR", "client.yaml missing"))
+    else:
+        try:
+            profile = load_profile(client)
+            tid = profile.id
+            out.append(Problem("OK", f"client.yaml valid (tenant {tid})"))
+            if tid != name:
+                out.append(Problem("ERROR", f"client.yaml: id {tid!r} but the project is {name!r}: deploy-k8s "
+                                            "names the tenant after the project"))  # fmt: skip
+        except ProfileError as exc:
+            out.append(Problem("ERROR", f"client.yaml: {exc}"))
+    ci = project / ".gitlab-ci.yml"
+    if not ci.exists():
+        out.append(Problem("ERROR", ".gitlab-ci.yml missing"))
+    else:
+        text = ci.read_text(encoding="utf-8")
+        data = yaml.safe_load(re.sub(r"!\w+", "", text)) or {}
+        include = data.get("include") or []
+        include = [include] if isinstance(include, dict) else include
+        project_var = (data.get("variables") or {}).get("NGVM_PROJECT", "vulnops/ngvm")
+        projects = [i.get("project") for i in include if isinstance(i, dict) and i.get("project")]
+        if not projects:
+            out.append(Problem("ERROR", ".gitlab-ci.yml: no include of the NGVM code project"))
+        for p in projects:
+            for problem in check_ci(ci, {"NGVM_PROJECT": p}):
+                out.append(Problem("ERROR", problem))
+            if p != project_var:
+                out.append(Problem("ERROR", f".gitlab-ci.yml: include of {p} but NGVM_PROJECT {project_var}: the "
+                                            "job clones the code from NGVM_PROJECT"))  # fmt: skip
+        mode = (data.get("variables") or {}).get("NGVM_RUN_MODE", "gitlab")
+        out.append(Problem("OK", f".gitlab-ci.yml: NGVM_RUN_MODE {mode}"))
+    contacts = project / "contacts.yaml"
+    if contacts.exists():
+        errors = _schema_errors(yaml.safe_load(contacts.read_text(encoding="utf-8")), "contacts.schema.json")
+        out += [Problem("ERROR", f"contacts.yaml: {e}") for e in errors] or [Problem("OK", "contacts.yaml valid")]
+    else:
+        out.append(Problem("WARN", "contacts.yaml missing: the alerts go to alerts.recipients only"))
+    dispatch = project / "dispatch.yaml"
+    if dispatch.exists():
+        errors = _schema_errors(yaml.safe_load(dispatch.read_text(encoding="utf-8")), "dispatch.schema.json")
+        out += [Problem("ERROR", f"dispatch.yaml: {e}") for e in errors] or [Problem("OK", "dispatch.yaml valid")]
+    collectors = project / "collectors.yaml"
+    if collectors.exists():
+        data = yaml.safe_load(collectors.read_text(encoding="utf-8")) or {}
+        ids = [str(c.get("id", "")) for c in data.get("collectors") or [] if isinstance(c, dict)]
+        bad = [i for i in ids if not ID.match(i)]
+        if bad or not ids:
+            out.append(Problem("ERROR", f"collectors.yaml: invalid or no collector ids {bad}"))
+        else:
+            out.append(Problem("OK", f"collectors.yaml: {', '.join(ids)}"))
+    return out
+
+
+def project_files_need(project: Path) -> dict[str, list[str]]:
+    """What the files of the project ask of the variables: collector tokens, dispatch passwords."""
+    need: dict[str, list[str]] = {"collectors": [], "targets": []}
+    collectors = project / "collectors.yaml"
+    if collectors.exists():
+        data = yaml.safe_load(collectors.read_text(encoding="utf-8")) or {}
+        need["collectors"] = [str(c.get("id")) for c in data.get("collectors") or [] if isinstance(c, dict)]
+    dispatch = project / "dispatch.yaml"
+    if dispatch.exists():
+        data = yaml.safe_load(dispatch.read_text(encoding="utf-8")) or {}
+        need["targets"] = list((data.get("targets") or {}).keys())
+    return need
+
+
+def check_variables(keys: set[str], project: Path, mode: str = "kubernetes") -> list[Problem]:
+    """The CI/CD variables (their names only) against what the tenant needs."""
+    out: list[Problem] = []
+    need = project_files_need(project)
+
+    def require(cond: bool, wanted: Iterable[str], why: str, level: str = "ERROR") -> None:
+        if not cond:
+            return
+        missing = [k for k in wanted if k not in keys]
+        if missing:
+            out.append(Problem(level, f"{', '.join(missing)} missing: {why}"))
+
+    require(mode == "kubernetes", ["NGVM_K8S_CONTEXT"], "deploy-k8s needs the agent's context")
+    for cid in need["collectors"]:
+        require(True, [token_variable(cid)], f"the collector {cid} cannot push without its token")
+    require(bool(need["collectors"]), ["NGVM_INTAKE_HOST"], "no push endpoint for the collectors")
+    require(bool(need["collectors"]), ["NGVM_INTAKE_ALLOW"], "every address may reach the push endpoint", "WARN")
+    for target in need["targets"]:
+        require(True, [f"NGVM_DISPATCH_{target.upper().replace('-', '_')}_PASSWORD"], f"dispatch target {target}")
+    pages = {"NGVM_ALERTS_HOST", "NGVM_CHAT_HOST", "NGVM_DISPATCH_HOST"} & keys
+    if pages:
+        oidc = ["NGVM_OIDC_ISSUER", "NGVM_OIDC_CLIENT_ID", "NGVM_OIDC_CLIENT_SECRET", "NGVM_OIDC_READERS",
+                "NGVM_OIDC_VALIDATORS"]  # fmt: skip
+        dev = ["NGVM_DEV_IDP_HOST", "NGVM_DEV_IDP_USERS"]
+        if "NGVM_OIDC_ISSUER" in keys:
+            require(True, oidc, "the analysts' sign-in (docs/sign-in.md)")
+        elif not all(k in keys for k in dev):
+            missing = [k for k in dev if k not in keys]
+            out.append(Problem("ERROR", f"{', '.join(sorted(pages))} set but no sign-in: NGVM_OIDC_* or "
+                                        f"{', '.join(missing)} (docs/dev-idp.md)"))  # fmt: skip
+    require(
+        "NGVM_CHAT_HOST" in keys, ["NGVM_LLM_ENABLED", "NGVM_LLM_BASE_URL", "NGVM_LLM_MODEL"], "the chat needs an LLM"
+    )
+    require("NGVM_LLM_ENABLED" in keys, ["NGVM_LLM_BASE_URL", "NGVM_LLM_MODEL"], "the LLM's endpoint and model")
+    require("NGVM_GTI_ENABLED" in keys, ["GTI_API_KEY"], "GTI enabled without its key")
+    require("NGVM_RELAY_URL" in keys, ["NGVM_RELAY_TOKEN", "NGVM_RELAY_HOSTS"], "the relay of the sources")
+    require("NGVM_INTEL_URL" in keys, ["NGVM_INTEL_TOKEN"], "the shared intelligence service")
+    require("NGVM_SMTP_USER" in keys, ["NGVM_SMTP_PASSWORD"], "an SMTP user without its password")
+    require("NGVM_MAIL_TRANSPORT" in keys, ["NGVM_GRAPH_TENANT_ID", "NGVM_GRAPH_CLIENT_ID", "NGVM_GRAPH_CLIENT_SECRET",
+                                            "NGVM_GRAPH_SENDER"], "mail through Microsoft Graph")  # fmt: skip
+    if "NGVM_ANALYST_TO" in keys and not ({"NGVM_SMTP_HOST", "NGVM_MAIL_TRANSPORT"} & keys):
+        out.append(Problem("WARN", "NGVM_ANALYST_TO set but no NGVM_SMTP_HOST nor NGVM_MAIL_TRANSPORT: the mails "
+                                   "are only written to the outbox"))  # fmt: skip
+    require("NGVM_REPORTING_DSN" in keys, ["NGVM_REPORTING_CA"], "the portal database's CA", "WARN")
+    require("NGVM_IMAGE_REGISTRY" in keys, ["NGVM_REGISTRY", "NGVM_REGISTRY_USER", "NGVM_REGISTRY_PASSWORD"],
+            "images from another registry")  # fmt: skip
+    old = sorted(k for k in keys if k.startswith("A2VM_"))
+    if old:
+        out.append(Problem("WARN", f"{len(old)} variables of the former name, read no more: {', '.join(old[:8])}"
+                                   + (" …" if len(old) > 8 else "")))  # fmt: skip
+    if not [p for p in out if p.level == "ERROR"]:
+        out.append(Problem("OK", f"{len(keys)} variables, none missing for what the project declares"))
+    return out
+
+
+def parse_keys(text: str) -> set[str]:
+    """Variable names from `glab variable list` (its first column) or a plain list: never a value."""
+    keys = set()
+    for line in text.splitlines():
+        first = line.strip().split()[0] if line.strip() else ""
+        if KEY.match(first) and first not in ("KEY",):
+            keys.add(first)
+    return keys
+
+
+def glab_keys(project: str, host: str, run: Callable[..., Any] = subprocess.run) -> tuple[set[str], list[str]]:
+    """The variable names of the project and of its parent groups, read with glab."""
+    env = {"GITLAB_HOST": host} if host else {}
+    keys: set[str] = set()
+    notes: list[str] = []
+    parts = project.split("/")
+    scopes = [("--repo", project)] + [("--group", "/".join(parts[:i])) for i in range(len(parts) - 1, 0, -1)]
+    for flag, path in scopes:
+        done = None
+        for extra in (["--per-page", "100"], []):  # an older glab has no --per-page
+            try:
+                done = run(["glab", "variable", "list", flag, path, *extra], capture_output=True, text=True,
+                           env={**os.environ, **env}, timeout=60, check=False)  # fmt: skip
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                notes.append(f"glab for {path}: {exc}")
+                done = None
+                break
+            if done.returncode == 0 or "per-page" not in (done.stderr or ""):
+                break
+        if done is None:
+            continue
+        found = parse_keys(done.stdout or "")
+        if done.returncode != 0 and not found:
+            notes.append(f"{path}: not read ({(done.stderr or '').strip().splitlines()[-1:] or ['no access']})")
+            continue
+        keys |= found
+        notes.append(f"{path}: {len(found)} variables")
+    return keys, notes
+
+
+def check(project: Path, keys: set[str] | None, name: str = "") -> list[Problem]:
+    out = check_files(project, name)
+    ci = project / ".gitlab-ci.yml"
+    mode = "gitlab"
+    if ci.exists():
+        data = yaml.safe_load(re.sub(r"!\w+", "", ci.read_text(encoding="utf-8"))) or {}
+        mode = str((data.get("variables") or {}).get("NGVM_RUN_MODE", "gitlab"))
+    if keys is None:
+        out.append(Problem("WARN", "variables not checked: give --glab, or --variables with their names"))
+    else:
+        out += check_variables(keys, project, mode)
+    return out
+
+
+# -- the commands -------------------------------------------------------------------------------------
+def cmd_new(answers: str | None, out: str, no_input: bool, read: Callable[[str], str] = input,
+            write: Callable[[str], None] = print) -> int:  # fmt: skip
+    given: dict[str, Any] = {}
+    if answers:
+        given = yaml.safe_load(Path(answers).read_text(encoding="utf-8")) or {}
+    p = Prompter(given=given, interactive=not no_input, read=read, write=write)
+    if p.interactive:
+        write("NGVM — a new tenant. Enter keeps the value in brackets; '-' empties it. No secret is asked.")
+    try:
+        a = questionnaire(p)
+        target = Path(out) / a["tenant"]["id"]
+        files = generate(a, target)
+    except TenantError as exc:
+        write(f"ERROR {exc}")
+        return 2
+    write(f"\nWritten in {target}:")
+    for f in files:
+        write(f"  {f.relative_to(target)}")
+    write(f"Next: {target / 'SETUP.md'}")
+    return 0
+
+
+def cmd_check(project: str, project_path: str, host: str, use_glab: bool, lists: list[str],
+              write: Callable[[str], None] = print) -> int:  # fmt: skip
+    keys: set[str] | None = None
+    if lists or use_glab:
+        keys = set()
+        for path in lists:
+            keys |= parse_keys(Path(path).read_text(encoding="utf-8"))
+        if use_glab:
+            if not project_path:
+                write("ERROR --glab needs --project <group/…/project>")
+                return 2
+            found, notes = glab_keys(project_path, host)
+            keys |= found
+            for n in notes:
+                write(f"      {n}")
+    name = project_path.rsplit("/", 1)[-1] if project_path else ""
+    problems = check(Path(project), keys, name)
+    for p in problems:
+        write(f"{p.level:<5} {p.text}")
+    return 1 if any(p.level == "ERROR" for p in problems) else 0
