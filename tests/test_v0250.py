@@ -44,6 +44,9 @@ A2VM_ALLOWED = {
     "docs/lld/vulnerability-detection.md",
     "detect/src/detect/cmdb.py",
     "ngvm/src/ngvm/__init__.py",
+    "ngvm/src/ngvm/tenant.py",  # v0.29.4: `ngvm tenant check` names the variables of the former name
+    "tests/test_v0294.py",
+    "docs/tenants.md",
     "ngvm/src/ngvm/cli.py",
     "ngvm/src/ngvm/config.py",
     "ngvm/src/ngvm/db.py",
