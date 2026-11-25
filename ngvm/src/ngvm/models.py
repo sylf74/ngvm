@@ -123,7 +123,7 @@ class DeclaredAsset:
 @dataclass
 class AttributeRule:
     """Set asset attributes for hosts matching a hostname/FQDN glob or an address range, or for
-    images matching an image glob (v0.23.13)."""
+    images matching an image glob (v0.23.13), or for assets a source tags (v0.29.3)."""
 
     set: dict[str, str]
     hostname: str | None = None
@@ -131,6 +131,7 @@ class AttributeRule:
     ip: str | None = None  # CIDR
     image: str | None = None  # glob on the image reference, e.g. 'vllm/*' (v0.23.13)
     description: str = ""
+    tag: str | None = None  # glob on the sources' tags, '<source>:<label>' (v0.29.3)
 
 
 @dataclass

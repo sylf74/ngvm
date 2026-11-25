@@ -25,6 +25,7 @@ import datetime as dt
 import hashlib
 import hmac
 import html
+import json
 import logging
 import re
 from http import HTTPStatus
@@ -101,6 +102,8 @@ textarea{width:100%;min-height:480px;font-family:ui-monospace,Menlo,Consolas,mon
 .note{color:#555;font-size:13px}.error{color:#8a1c14;font-weight:600}
 nav a{margin-right:12px}
 label{display:block;margin:4px 0}
+.banner{background:#eef4fb;border:1px solid #cfdff0;border-radius:8px;padding:10px 14px;font-size:14px;color:#1f3b57}
+.banner.warn{background:#fdf6e3;border-color:#ecd9a3;color:#5c4813}
 """
 
 
@@ -453,7 +456,44 @@ class Review:
             if rows
             else '<p class="note">No alert.</p>'
         )
-        return self.page("Alerts", f"<nav>{nav}</nav><p></p>{table}", user)
+        return self.page("Alerts", f"{self.banner()}<nav>{nav}</nav><p></p>{table}", user)
+
+    def banner(self, now: dt.datetime | None = None) -> str:
+        """v0.29.3: the last passage of the watch, at the top of the list: when, what it read and drafted,
+        or that it was skipped and why; a warning when the watch has not passed for an hour."""
+        try:
+            raw = self.store.state(self.tenant)
+            state = json.loads(raw) if raw else None
+        except (OSError, ValueError):
+            state = None
+        if not state:
+            return '<p class="banner warn">The watch has not run yet for this tenant.</p>'
+        last = state.get("last") or {}
+        at = str(last.get("at") or state.get("saved_at") or "")
+        when = at[:16].replace("T", " ") + " UTC" if at else "unknown"
+        if last.get("outcome") == "skipped":
+            text, cls = f"Last passage of the watch: {when}, skipped — {last.get('why', '')}.", "warn"
+        elif last:
+            text = (
+                f"Last passage of the watch: {when} — {last.get('items', 0)} new item(s) read, "
+                f"{last.get('alerts', 0)} alert(s) drafted"
+                + (f", {last['errors']} source error(s)" if last.get("errors") else "")
+                + "."
+            )
+            cls = "warn" if last.get("errors") else ""
+        else:
+            text, cls = f"Last passage of the watch: {when}.", ""
+        try:
+            moment = dt.datetime.fromisoformat(at)
+            if moment.tzinfo is None:
+                moment = moment.replace(tzinfo=dt.UTC)
+            late = (now or dt.datetime.now(dt.UTC)) - moment
+            if late > dt.timedelta(hours=1):
+                text += f" No passage for {int(late.total_seconds() // 3600)} h: check the watch's CronJob."
+                cls = "warn"
+        except ValueError:
+            pass
+        return f'<p class="banner {cls}">{html.escape(text)}</p>'
 
     def _form(self, action: str, tok: str, label: str, primary: bool = False, extra: str = "") -> str:
         cls = ' class="primary"' if primary else ""
@@ -481,6 +521,12 @@ class Review:
             f'<p><span class="badge {a["status"]}">{STATUS_TEXT[a["status"]]}</span> '
             f"level {html.escape(a.get('level', ''))} · {html.escape(', '.join(a.get('cves') or []))}"
             f"{' · reference enriched' if a.get('edited') else ''}</p>{err}"
+            + (  # v0.29.3: for the analysts only; the bulletin never says it
+                f'<p class="note">Draft written by: {html.escape(written_by(a["prose"]))} '
+                "(for the analysts, not in the bulletin)</p>"
+                if a.get("prose")
+                else ""
+            )
         )
         if not validator:
             steps = '<p class="note">Read only: enrichment, translation and validation are for the validators.</p>'
@@ -582,6 +628,13 @@ class Review:
             f'<p><button class="primary">Save</button> <a href="/alerts/{q}">Cancel</a></p></form>'
         )
         return self.page("Edit", body, user)
+
+
+def written_by(prose: str) -> str:
+    """v0.29.3: "llm (qwen3-14b)" -> "the LLM (qwen3-14b)"; "template (…)" -> "the template (…)"."""
+    head, _, rest = str(prose).partition(" ")
+    name = {"llm": "the LLM", "template": "the template", "given": "the reference"}.get(head, head)
+    return f"{name} {rest}".strip()
 
 
 def _run_date(run: str) -> str:

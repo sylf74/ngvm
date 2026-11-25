@@ -19,7 +19,11 @@ import re
 from typing import Any
 
 from .fiche import _inline, kind_reason
-from .i18n import heading_key, t
+from .i18n import LABELS, heading_key, t
+
+# v0.29.3: the last pill of a CVE line of an item that mixes, in every language of the catalogue
+_ON = {v["cve.on_assets"] for v in LABELS.values() if "cve.on_assets" in v}
+_OFF = {v["cve.off_assets"] for v in LABELS.values() if "cve.off_assets" in v}
 
 WIDTH = 680
 FONT = "'Segoe UI',Helvetica,Arial,sans-serif"
@@ -141,14 +145,18 @@ def _sources(heading: str, lines: list[str]) -> str:
         line = _bullet(raw)
         parts = line.split(" · ")
         if re.match(r"^CVE-\d{4}-\d+", line) and len(parts) > 1:
+            off = parts[-1].strip() in _OFF  # v0.29.3: a CVE of the publication on none of the assets, greyed
+            on = parts[-1].strip() in _ON
+            pill_bg, ink = ("#5f7489", "#c3cfdb") if off else ("#4d6b88", "#ffffff")
             pills = "".join(
-                '<span style="display:inline-block;background:#4d6b88;border-radius:999px;padding:3px 10px;'
-                f'margin:0 6px 4px 0;font-size:13px;color:#ffffff">{html.escape(p)}</span>'
-                for p in parts[1:]
+                f'<span style="display:inline-block;background:{"#1e7a4c" if on and i == len(parts) - 2 else pill_bg};'
+                "border-radius:999px;padding:3px 10px;"
+                f'margin:0 6px 4px 0;font-size:13px;color:{ink}">{html.escape(p)}</span>'
+                for i, p in enumerate(parts[1:])
             )
             cves.append(
-                f'<tr><td style="padding:0 0 10px 0"><span style="font-size:20px;font-weight:700;color:#ffffff;'
-                f'margin-right:10px">{html.escape(parts[0])}</span>{pills}</td></tr>'
+                f'<tr><td style="padding:0 0 10px 0"><span style="font-size:{16 if off else 20}px;font-weight:700;'
+                f'color:{ink};margin-right:10px">{html.escape(parts[0])}</span>{pills}</td></tr>'
             )
             continue
         when, _, rest = line.partition(" — ")
@@ -324,3 +332,34 @@ def render(text: str, entry: dict[str, Any], lang: str = "en", note: str = "") -
         f'style="width:{WIDTH}px;max-width:100%;background:{PAPER};border:1px solid {LINE};border-radius:12px;'
         f'color:{INK};font-family:{FONT}">{"".join(rows)}</table></td></tr></table>'
     )
+
+
+def digest(entries: list[dict[str, Any]], links: dict[str, str], client: str, why: str) -> tuple[str, str]:
+    """v0.29.3: one mail to the analysts for the alerts of a passage beyond its cap: a line each, its
+    kind, title, CVEs and the link to review it. (HTML, text)."""
+    rows, lines = [], []
+    for a in entries:
+        kind = kind_of_entry(a)
+        _, _, tag = KIND_COLOURS.get(kind, KIND_COLOURS["information"])
+        title = headline(str(a.get("title", a["id"])))
+        cves = ", ".join((a.get("cves") or [])[:4]) + (" …" if len(a.get("cves") or []) > 4 else "")
+        link = links.get(a["id"]) or ""
+        shown = f'<a href="{html.escape(link)}">{html.escape(title)}</a>' if link else html.escape(title)
+        rows.append(
+            f'<tr><td style="padding:8px 10px;border-top:1px solid {LINE}"><span style="display:inline-block;'
+            f'background:{tag};color:#ffffff;border-radius:999px;padding:2px 10px;font-size:12px">'
+            f"{html.escape(t('en', 'kind.subject.' + kind))}</span></td>"
+            f'<td style="padding:8px 10px;border-top:1px solid {LINE};font-size:14px;color:{INK}">{shown}</td>'
+            f'<td style="padding:8px 10px;border-top:1px solid {LINE};font-size:13px;color:{MUTED}">'
+            f"{html.escape(cves)}</td></tr>"
+        )
+        lines.append(f"- [{t('en', 'kind.subject.' + kind)}] {title} ({cves}) {link}".rstrip())
+    head = (
+        f"{len(entries)} alerts of this passage for {client}, in one mail: {why}. "
+        "Each is drafted as usual: review and validate it on the review page."
+    )
+    page = (
+        f'<div style="font-family:{FONT};max-width:760px"><p style="font-size:14px;color:{INK}">{html.escape(head)}</p>'
+        f'<table width="100%" cellpadding="0" cellspacing="0" role="presentation">{"".join(rows)}</table></div>'
+    )
+    return page, head + "\n\n" + "\n".join(lines) + "\n"

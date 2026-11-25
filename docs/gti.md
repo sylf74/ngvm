@@ -75,7 +75,15 @@ Since v0.29.0 the calls of a day are capped as well, whatever the number of requ
 | `gti_max_calls` | `NGVM_GTI_MAX_CALLS` | 2000 | Network lookups of one request |
 
 The day's count is a file of the cache volume, `gti-budget.state`, updated under a lock: the shared
-service answers its batches (`POST /v1/records`, one request each) from one budget. Before
+service answers its batches (`POST /v1/records`, one request each) from one budget.
+
+**The radar's calls (v0.29.3).** With `NGVM_GTI_SCOPE=radar` the calls are made by the watch job of
+`via`, whose cache is an `emptyDir`: the file began at 0 at every passage, so the daily cap capped
+nothing and the shared service's status said 0. The day's count is now kept in the watch's state
+(kept by `via serve`) and seeds the budget of each passage. Each passage logs one line, e.g.
+`GTI: 2 calls this passage, 4 today of 20; gti-radar next at 2026-11-25 20:20 UTC (pages: 3)`; the
+watch's status gives it (`gti`: `calls_today`, `daily_cap`, `next`) and the run page shows "GTI
+calls today" in the watch's card. Before
 v0.29.0 the cap was per request, so a run asked in 29 batches was not capped, and a 404 was asked
 again at every request. A spent budget is said once per request
 (`GTI: daily budget of N calls spent (YYYY-MM-DD UTC), k CVE not looked up today`); cached answers

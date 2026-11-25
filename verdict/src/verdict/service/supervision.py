@@ -80,6 +80,7 @@ def _watch(p: dict[str, Any]) -> str:
         ("Alerts waiting for translation", (p.get("alerts_by_status") or {}).get("translating")),
         ("Last passage of the watch", moment(p.get("last_passage")) if p.get("last_passage") else None),
         ("Sources failing", warn(len(failing)) if failing else 0),
+        _gti_row(p.get("gti") or {}),
     ]
     extra = ""
     if failing:
@@ -87,7 +88,42 @@ def _watch(p: dict[str, Any]) -> str:
         extra = f"<p class='note warn'>{html.escape(names)}</p>"
     if p.get("state"):
         extra += f"<p class='note'>{esc(p['state'])}</p>"
-    return kpi(rows) + extra
+    when = []
+    if p.get("new_cves_since"):
+        when.append(f"new CVEs since {moment(p['new_cves_since'])} (24 h before this page)")
+    when.append(f"last passage {moment(p.get('last_passage'))}" if p.get("last_passage") else "no passage yet")
+    return _when(" · ".join(when)) + kpi(rows) + extra
+
+
+def _when(text: str) -> str:
+    """v0.29.3: when the figures of a pillar were taken, at the top of its card."""
+    return f"<p class='note when'>{text}</p>"
+
+
+def _ago(hours: Any) -> str:
+    if not isinstance(hours, (int, float)):
+        return "?"
+    return f"{hours / 24:.0f} d" if hours >= 48 else f"{hours:.0f} h"
+
+
+def _step_when(step: dict[str, Any], what: str) -> str:
+    if not step:
+        return f"{what}: not in this run"
+    if step.get("ended_at"):
+        return f"{what}: ended {moment(step['ended_at'])}"
+    if step.get("state") == "waiting":
+        return f"{what}: not reached yet (the figures are the run before's)"
+    return f"{what}: running since {moment(step.get('started_at'))}" if step.get("started_at") else f"{what}: —"
+
+
+def _gti_row(gti: dict[str, Any]) -> tuple[str, Any] | None:
+    """v0.29.3: the GTI calls of the watch today, against its cap (the radar of the watch team)."""
+    if not gti:
+        return None
+    cap = gti.get("daily_cap") or 0
+    calls = gti.get("calls_today") or 0
+    text = f"{calls} / {cap}" if cap else str(calls)
+    return ("GTI calls today", warn(text) if cap and calls >= cap else text)
 
 
 def _detection(p: dict[str, Any]) -> str:
@@ -103,9 +139,17 @@ def _detection(p: dict[str, Any]) -> str:
     ]
     extra = ""
     if late:
-        names = ", ".join(f"{x.get('collector')}/{x.get('source')}" for x in late[:8])
+        names = ", ".join(
+            f"{x.get('collector')}/{x.get('source')}: last push {_ago(x.get('age_hours'))} ago" for x in late[:8]
+        )
         extra = f"<p class='note warn'>{html.escape(names)}</p>"
-    return kpi(rows) + extra
+    as_of = p.get("as_of") or {}
+    when = [f"figures of the run of {moment(as_of['run_started_at'])}"] if as_of.get("run_started_at") else []
+    if as_of.get("newest_push"):
+        when.append(f"collectors pushed from {moment(as_of['oldest_push'])} to {moment(as_of['newest_push'])}")
+    if as_of.get("pushed_after_run"):
+        when.append(f"{as_of['pushed_after_run']} push(es) after the run start: in the next run")
+    return (_when(" · ".join(when)) if when else "") + kpi(rows) + extra
 
 
 def _triage(p: dict[str, Any]) -> str:
@@ -129,7 +173,8 @@ def _triage(p: dict[str, Any]) -> str:
     overdue = sla.get("overdue") if isinstance(sla, dict) else None
     if overdue:
         rows.append(("Past the client's SLA", warn(overdue)))
-    return kpi(rows)
+    as_of = p.get("as_of")
+    return (_when(_step_when(as_of.get("step") or {}, "triage")) if as_of is not None else "") + kpi(rows)
 
 
 def _tokens(llm: dict[str, Any]) -> int | None:
@@ -148,7 +193,12 @@ def _dispatch(p: dict[str, Any]) -> str:
         ("Waiting for a validator", p.get("pending_requests")),
     ]
     extra = f"<p class='note'>{esc(p['state'])}</p>" if p.get("state") else ""
-    return kpi(rows) + extra
+    as_of = p.get("as_of")
+    when = ""
+    if as_of is not None:
+        run = f" of the run <code>{esc(as_of['run'])}</code>" if as_of.get("run") else ""
+        when = _when(_step_when(as_of.get("step") or {}, "dispatch") + run)
+    return when + kpi(rows) + extra
 
 
 BLOCKS = {"watch": _watch, "detection": _detection, "triage": _triage, "dispatch": _dispatch}

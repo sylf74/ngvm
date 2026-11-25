@@ -219,6 +219,9 @@ def observation(agent: dict[str, Any], apps: list[dict[str, Any]], observed_at: 
     parts = (str(agent.get("osName") or "").strip(), str(agent.get("osRevision") or "").strip())
     os_name = " ".join(x for x in parts if x)
     seen = observed_at if agent.get("isActive", True) else str(agent.get("lastActiveDate") or observed_at)
+    tags = [f"sentinelone:{k}:{agent[f]}" for k, f in (("site", "siteName"), ("group", "groupName")) if agent.get(f)]
+    if tags:  # v0.29.3: the console's site and group, for the profile's tag: rules
+        identifiers = {**identifiers, "tags": tags}
     return AssetObservation(
         ref=f"agent:{agent.get('id')}",
         kind="host",

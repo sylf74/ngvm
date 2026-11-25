@@ -423,7 +423,11 @@ class RunIndex:
         row = self.by_id.get(rid)
         if row is None:
             return None
-        return {"run": self.run, "id": rid, "due_date": due_date(row), **row}
+        out = {"run": self.run, "id": rid, "due_date": due_date(row), **row}
+        found = self._find_asset(str(row.get("asset_id") or ""))
+        if found is not None and self.inventory.get(found):  # v0.29.3: where each attribute came from
+            out["asset_attributes"] = attributes_of(self.inventory[found])
+        return out
 
     def not_affected(self, cve: str) -> list[dict[str, Any]]:
         return [
@@ -760,3 +764,48 @@ def changes(older: RunIndex, newer: RunIndex, query: dict[str, str]) -> dict[str
         "counts": {k: counts.get(k, 0) for k in ("new", "gone", "changed")},
         **_paged(items, limit, offset),
     }
+
+
+ATTRIBUTE_NAMES = ("exposure", "zone", "owner", "mission_prevalence", "public_wellbeing_impact")
+
+
+def provenance(origin: str) -> tuple[str, str]:
+    """v0.29.3: an attribute's origin ('rule (every host)', 'cmdb (CI-42)', 'default (worst case)') as
+    (kind, words): declared, rule, cmdb, host, client default, worst case, external scan, or a source."""
+    source, _, note = str(origin).partition(" (")
+    note = note[:-1] if note.endswith(")") else note
+    if source == "declared":
+        return "declared", "declared in the profile"
+    if source == "rule":
+        return "rule", f"profile rule: {note}" if note else "profile rule"
+    if source == "cmdb":
+        return "cmdb", f"CMDB: {note}" if note else "CMDB"
+    if source == "host":
+        return "host", f"inherited from its host: {note}" if note else "inherited from its host"
+    if source == "default":
+        return (
+            ("client default", "client default (profile defaults)")
+            if note == "client default"
+            else ("worst case", "worst case: nothing says it")
+        )
+    if source in ("external-scan", "published"):
+        return "observed", "external scan" if source == "external-scan" else "published endpoint of the profile"
+    if source == "networks":
+        return "observed", f"its address is in the networks of the zone ({note})" if note else "networks of a zone"
+    return "source", f"source {source}" + (f": {note}" if note else "")
+
+
+def attributes_of(asset: dict[str, Any]) -> list[dict[str, str]]:
+    """The asset's attributes with their value and where each came from."""
+    origins = asset.get("origins") or {}
+    out = []
+    for name in ATTRIBUTE_NAMES:
+        value = asset.get(name)
+        if value in (None, "") and name not in origins:
+            continue
+        kind, words = provenance(origins.get(name, "")) if origins.get(name) else ("", "")
+        if name == "exposure" and not words and asset.get("exposure_source"):
+            kind, words = "observed", str(asset["exposure_source"])
+        out.append({"name": name, "value": str(value or ""), "origin": origins.get(name, ""), "kind": kind,
+                    "from": words or "not recorded (a run before v0.23.13)"})  # fmt: skip
+    return out

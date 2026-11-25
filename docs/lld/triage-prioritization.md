@@ -469,6 +469,31 @@ Every asset of the triage document says where each attribute comes from (`origin
 (CI-42)`, `rule (vLLM images)`, `host (gpu01, cmdb)`, `default (worst case)`) and an image the host
 it runs on (`runs_on`); the chat's `list_assets` and `get_asset` give both.
 
+**Tags of the sources (v0.29.3).** A connector reports the labels its source puts on an asset as
+tags, `<source>:<label>`, in the observation's `identifiers.tags`: Cyberwatch its groups
+(`cyberwatch:Exposés Internet`), SentinelOne its site and group (`sentinelone:site:Paris`,
+`sentinelone:group:Laptops`), Wazuh the agent's groups (`wazuh:dmz`); Tenable One and ShadowMap
+will do the same. The asset keeps the tags of all its observations. A rule of the profile may match
+`tag:`, a glob, case ignored, alone or with the other keys (all must hold):
+
+```yaml
+rules:
+  - {tag: "cyberwatch:Exposés Internet", set: {exposure: open, zone: dmz}, description: Exposed in Cyberwatch}
+  - {hostname: "*", set: {exposure: controlled, owner: it-ops}, description: every host}
+```
+
+The first matching rule wins per attribute, so a tag rule goes before a `hostname: "*"` rule. A
+collector never sets the exposure itself: what a source says ranks below the rules of the profile,
+and the client's choices stay in its profile.
+
+**Where each attribute came from, on `/decision` (v0.29.3).** A decision of the decision service
+(`decisions/{id}`) carries `asset_attributes`: the exposure, zone, owner, mission prevalence and
+public well-being impact of its asset, each with its value, its origin as recorded and its kind
+(declared, rule by its description, cmdb, host, client default, worst case, observed, source). The
+page shows them under the decision, the worst case marked, and what Mission & well-being is made of
+(mission prevalence × public well-being impact, CISA's table). The triage document's assets carry
+the two ingredients since v0.29.3 (`mission_prevalence`, `public_wellbeing_impact`).
+
 ### 5.3 External detection and published endpoints (v0.11.2)
 
 The external scan runs in the client's `<client>-external` project, collection only (DAT,

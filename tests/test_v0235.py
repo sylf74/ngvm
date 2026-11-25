@@ -105,7 +105,12 @@ def test_every_asset_with_its_components_and_open_cves(tmp_path) -> None:
     assert d.source == "cyberwatch" and d.skipped == {"asset without a name": 1}
     by = {o.ref: o for o in d.observations}
     web = by["server:1"]
-    assert web.identifiers == {"fqdn": "web01.lab.example", "hostname": "web01", "ips": ["192.0.2.10"]}
+    assert web.identifiers == {
+        "fqdn": "web01.lab.example",
+        "hostname": "web01",
+        "ips": ["192.0.2.10"],
+        "tags": ["cyberwatch:Prod"],
+    }  # v0.29.3: its groups as tags; fmt: skip
     assert web.os == "Rocky Linux 9.4" and web.attributes == {"cyberwatch_groups": "Prod"}
     assert [c["name"] for c in web.components] == ["openssh-server"] and web.components[0]["type"] == "rpm"
     found = {(f.asset_ref, f.cve_id): f for f in d.findings}

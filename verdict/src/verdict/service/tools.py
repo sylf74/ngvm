@@ -593,7 +593,8 @@ OPERATIONS: list[tuple[str, str, str, list[dict[str, Any]], str]] = [
         "get_alert",
         "One alert of the watch: its sheet for the client (as corrected by a validator, if so: edited), its "
         "status and its events (drafted, mailed to the analysts, edited, validated or dismissed and by whom, "
-        "sent).",
+        "sent), and who wrote the draft's prose (written_by: the LLM and its model, or the template) — for "
+        "the analysts: never put it in a text for the client.",
         [_p("alert", "Alert id from list_alerts")],
         "via:alerts/{alert}",
     ),
@@ -745,6 +746,19 @@ def _with_waiting(steps: list[dict[str, Any]], before: list[dict[str, Any]]) -> 
         if s.get("step") not in seen
     ]
     return sorted([*steps, *waiting], key=lambda s: (s.get("order", 99), str(s.get("step", ""))))
+
+
+def _step_times(steps: list[dict[str, Any]], names: tuple[str, ...]) -> dict[str, Any]:
+    """v0.29.3: when the steps of a pillar ran in the run: the first start, the last end, their state."""
+    mine = [s for s in steps if s.get("step") in names]
+    if not mine:
+        return {}
+    ends = [str(s.get("ended_at") or "") for s in mine if s.get("ended_at")]
+    return {
+        "started_at": min((str(s.get("started_at") or "") for s in mine if s.get("started_at")), default=""),
+        "ended_at": max(ends, default="") if len(ends) == len(mine) else "",
+        "state": _chain_state(mine),
+    }
 
 
 def _chain_state(steps: list[dict[str, Any]]) -> str:
@@ -1411,6 +1425,8 @@ class Tools:
             )
             if isinstance(answer.get("total"), int):
                 out[name] = answer["total"]
+        if out:
+            out["new_cves_since"] = since  # v0.29.3: the window the run page states
         return out
 
     def _progress_data(self, max_age: float = PROGRESS_CACHE) -> dict[str, Any]:
@@ -1474,6 +1490,10 @@ class Tools:
         ]  # fmt: skip
         counts = tickets.get("counts") or {}
         volume = intel.get("volume") if isinstance(intel, dict) else None
+        steps = run.get("steps") or []
+        started = run.get("run_started_at") or (steps[0].get("started_at") if steps else "")
+        after = [c for c in collectors if started and str(c["last_push"]) > str(started)]
+        pushes = sorted(str(c["last_push"]) for c in collectors if c["last_push"])
         data: dict[str, Any] = {
             "tenant": self.tenant,
             "run": run,
@@ -1485,6 +1505,7 @@ class Tools:
                     "alerts_last_24h": via.get("alerts_last_24h"),
                     "alerts_by_status": got["alerts"],
                     "failing_sources": via.get("failing_sources") or [],
+                    "gti": via.get("gti") or {},
                     "state": via.get("state", ""),
                 },
                 "detection": {
@@ -1494,6 +1515,14 @@ class Tools:
                     "collectors": len(detect.get("collectors", [])),
                     "late_or_refused": [c for c in collectors if c["stale"] or c["last_error"]],
                     "state": detect.get("state", ""),
+                    # v0.29.3: when the figures were taken: the run's, and the collectors' pushes
+                    "as_of": {
+                        "run_started_at": started,
+                        "newest_push": pushes[-1] if pushes else "",
+                        "oldest_push": pushes[0] if pushes else "",
+                        "pushed_after_run": len(after),
+                        "step": _step_times(steps, ("collect", "detect", "assets")),
+                    },
                 },
                 "triage": {
                     "findings": summary.get("findings") or {},
@@ -1504,6 +1533,7 @@ class Tools:
                     "llm_usage": summary.get("llm_usage") or {},
                     "sla": summary.get("sla") or {},
                     "state": summary.get("state", ""),
+                    "as_of": {"run_started_at": started, "step": _step_times(steps, ("triage",))},  # v0.29.3
                 },
                 "dispatch": {
                     "tickets": tickets.get("total"),
@@ -1512,6 +1542,7 @@ class Tools:
                     "with_itsm_ref": counts.get("with_itsm_ref"),
                     "pending_requests": got["requests"],
                     "state": tickets.get("state", ""),
+                    "as_of": {"run": run.get("run", ""), "step": _step_times(steps, ("dispatch",))},  # v0.29.3
                 },
             },
             "agents": {

@@ -247,6 +247,29 @@ paths:
                   last_passage: {type: string}
                   failing_sources: {type: array, items: {type: object}}
                   alerts_last_24h: {type: integer}
+                  gti:
+                    type: object
+                    description: >-
+                      Since v0.29.3, when the watch asks GTI: the calls of the UTC day across
+                      passages, the cap (0: none), the calls of the last passage, when each GTI
+                      search is due next
+                    properties:
+                      day: {type: string}
+                      calls_today: {type: integer}
+                      daily_cap: {type: integer}
+                      last_passage_calls: {type: integer}
+                      next: {type: object, additionalProperties: {type: string}}
+                  last:
+                    type: object
+                    description: >-
+                      Since v0.29.3, the last passage: at, outcome (done, or skipped when the relay of
+                      the sources could not be reached, with why), items read, alerts drafted
+                    properties:
+                      at: {type: string}
+                      outcome: {enum: [done, skipped]}
+                      why: {type: string}
+                      items: {type: integer}
+                      alerts: {type: integer}
         "401": {$ref: "#/components/responses/Problem"}
   /v1/tenants/{tenant}/applications/proposals:
     post:
@@ -311,7 +334,8 @@ paths:
       summary: >-
         One alert, its status, its last events, its English reference (Markdown; as enriched, when edited)
         and, since v0.17.1, the hash of the reference, the last choice of recipients and the state of each
-        translation (waiting, fresh, outdated, failed)
+        translation (waiting, fresh, outdated, failed); since v0.29.3, written_by: who wrote the draft's
+        prose (llm (<model>) or template (<why>)), for the analysts only, never in the bulletin
       security:
         - readToken: []
         - runToken: []

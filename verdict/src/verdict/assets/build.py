@@ -157,7 +157,14 @@ def _rule_matches(rule: AttributeRule, ids: dict) -> bool:
         checks.append(any(ipaddress.ip_address(ip) in net for ip in ids.get("ips", [])))
     if rule.image:  # v0.23.13
         checks.append(any(fnmatch.fnmatch(i.lower(), rule.image.lower()) for i in ids.get("images", [])))
+    if rule.tag:  # v0.29.3: a label of a source (a Cyberwatch group, a Tenable tag)
+        checks.append(any(fnmatch.fnmatch(str(t).lower(), rule.tag.lower()) for t in ids.get("tags", [])))
     return bool(checks) and all(checks)
+
+
+def rule_where(rule: AttributeRule) -> str:
+    """What a rule matches on, when it has no description (shown as the attribute's origin)."""
+    return rule.hostname or rule.fqdn or rule.ip or rule.image or (f"tag {rule.tag}" if rule.tag else "")
 
 
 def _host_lookup(assets: list[Asset]) -> dict[str, Asset]:
@@ -201,6 +208,7 @@ def _merge_identifiers(group: list[AssetObservation]) -> dict:
     hostnames = sorted({str(o.identifiers["hostname"]).lower() for o in group if o.identifiers.get("hostname")})
     ips = sorted({ip for o in group for ip in o.identifiers.get("ips", [])})
     images = sorted({str(o.identifiers["image"]) for o in group if o.identifiers.get("image")})
+    tags = sorted({str(t) for o in group for t in o.identifiers.get("tags") or [] if t})  # v0.29.3
     items = sorted(
         (dict(o.identifiers["cmdb"]) for o in group if isinstance(o.identifiers.get("cmdb"), dict)),
         key=lambda c: (c.get("class", ""), c.get("key", "")),
@@ -214,6 +222,8 @@ def _merge_identifiers(group: list[AssetObservation]) -> dict:
         out["ips"] = ips
     if images:
         out["images"] = images
+    if tags:
+        out["tags"] = tags
     if items:
         out["cmdb"] = items  # the configuration items of this asset (usually one)
     return out
@@ -252,8 +262,7 @@ def _attributes(
             out[name] = Attribute(cmdb.attributes[name], CMDB, cmdb.ref)
             continue
         if rule:
-            where = rule.hostname or rule.fqdn or rule.ip or ""
-            out[name] = Attribute(rule.set[name], "rule", rule.description or where)
+            out[name] = Attribute(rule.set[name], "rule", rule.description or rule_where(rule))
             continue
         seen = next((o for o in group if name in o.attributes), None)
         if seen:
@@ -282,7 +291,7 @@ def _zone(profile: ClientProfile, group: list[AssetObservation], ids: dict, kind
     if kind != "declared":
         rule = next((r for r in profile.rules if "zone" in r.set and _rule_matches(r, ids)), None)
         if rule:
-            return Attribute(rule.set["zone"], "rule", rule.description or rule.hostname or rule.fqdn or rule.ip or "")
+            return Attribute(rule.set["zone"], "rule", rule.description or rule_where(rule))
     return None
 
 

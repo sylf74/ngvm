@@ -187,6 +187,11 @@ Teams channel: create a webhook (Teams, the channel, *Workflows*, "Send webhook 
 channel"), and give its address as the masked variable `NGVM_TEAMS_WEBHOOK` of the project (the
 deployment puts it in the Secret `ngvm-tenant`, key `teams-webhook`). The card says the level, the
 title, the CVE ids, the tenant and, for the radar, the magnitude, with a button to the review page.
+The address carries its signature: a protected variable, or masked when GitLab accepts its
+characters. Since v0.29.3 the card's header is the kind and its colour, with the publication date,
+the first sources and their links, and the moment posted (`docs/alerts.md`, Teams).
+
+The radar's GTI calls of the day are counted across passages since v0.29.3 (`docs/gti.md`, Quota).
 
 ## 6. Upgrading to v0.22.0
 

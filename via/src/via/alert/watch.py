@@ -43,9 +43,11 @@ import dataclasses
 import datetime as dt
 import json
 import re
+import socket
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from ngvm import applications
 from ngvm.config import Settings
@@ -80,6 +82,9 @@ class State:
     alerted: dict[str, str] = field(default_factory=dict)  # CVE -> date of the last alert
     failures: dict[str, int] = field(default_factory=dict)  # source -> consecutive failed runs
     radar: dict[str, Any] = field(default_factory=dict)  # the radar's events (v0.22.0, alert.radar)
+    gti: dict[str, Any] = field(default_factory=dict)  # v0.29.3: the GTI calls of the day, across passages
+    alerted_about: dict[str, str] = field(default_factory=dict)  # v0.29.3: CVE -> title of its last alert
+    last: dict[str, Any] = field(default_factory=dict)  # v0.29.3: the last passage: at, outcome, items, alerts
 
     @classmethod
     def load(cls, path: str | Path) -> State:
@@ -97,6 +102,9 @@ class State:
             alerted=data.get("alerted", {}),
             failures=data.get("failures", {}),
             radar=data.get("radar", {}),
+            gti=data.get("gti", {}),
+            alerted_about=data.get("alerted_about", {}),
+            last=data.get("last", {}),
         )
 
     def save(self) -> None:
@@ -111,8 +119,11 @@ class State:
             "seen": {k: v[-SEEN_KEEP:] for k, v in self.seen.items()},
             "marks": self.marks,
             "alerted": {c: d for c, d in self.alerted.items() if d >= cutoff},
+            "alerted_about": {c: v for c, v in self.alerted_about.items() if self.alerted.get(c, "") >= cutoff},
             "failures": self.failures,
             "radar": self.radar,
+            "gti": self.gti,
+            "last": self.last,
             "saved_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),  # v0.23.4: get_watch_status
         }
         self.path.write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -184,6 +195,23 @@ class Alert:
     client_name: str = ""
     timezone: str = "UTC"
     sla: Any = None
+    # v0.29.3: the CVEs of the item that touch the client's assets (scan, inventory, packages, declared
+    # product), and those already alerted ({cve: {"on": date, "title": ...}}).
+    on_assets: list[str] = field(default_factory=list)
+    already: dict[str, dict[str, str]] = field(default_factory=dict)
+
+    @property
+    def marked(self) -> bool:
+        """Some CVEs of the item touch the assets and others none (an advisory on several products):
+        the sheet says which, and its title, kind and why follow the CVEs on the assets."""
+        ids = {r.cve_id for r in self.records}
+        return bool(self.on_assets) and bool(ids - set(self.on_assets))
+
+    def focus(self) -> list[VulnRecord]:
+        """The records the alert is about: those on the assets when the item mixes, else all."""
+        if not self.marked:
+            return self.records
+        return [r for r in self.records if r.cve_id in self.on_assets] or self.records
 
 
 # Levels of proof of an asset named by an alert (D20), strongest first.
@@ -379,6 +407,55 @@ def _read_gti(sources: Sources, src: Source, state: State, now: dt.datetime) -> 
     return out
 
 
+def relay_down(settings: Any, timeout: float = 5.0) -> str:
+    """v0.29.3: why the relay of the sources cannot be reached ("" when it can, or when there is none).
+    A TCP connection only: any answer of the relay, even an error, means it is up. With the relay off
+    (the work's relay VM stops at night) every source failed, the job failed and the failures counted
+    towards the sources' errors; the passage is now skipped, said once, and the job succeeds."""
+    url = getattr(getattr(settings, "sources", settings), "relay_url", "") or ""
+    if not url:
+        return ""
+    parts = urlsplit(url)
+    host, port = parts.hostname or "", parts.port or (443 if parts.scheme == "https" else 80)
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return ""
+    except OSError as exc:
+        return f"relay {host}:{port} unreachable ({type(exc).__name__}: {exc.strerror or exc})"
+
+
+def gti_passage(sources: Sources, state: State, catalogue: list[Source] | None, now: dt.datetime | None = None) -> str:
+    """v0.29.3: the GTI calls of this passage and of the day, kept in the state (the watch's cache does
+    not outlive the passage), and when each GTI search is due next. Empty when GTI is not enabled."""
+    if not sources.settings.gti_enabled:
+        return ""
+    now = now or dt.datetime.now(dt.UTC)
+    used = sources.gti_budget.used()
+    state.gti = {
+        "day": used["day"],
+        "calls": int(used.get("calls") or 0),
+        "daily": int(used.get("daily") or 0),
+        "last_passage_calls": sources.gti_calls,
+        "over_budget": sources.gti_over_budget,
+        "at": now.isoformat(timespec="seconds"),
+    }
+    cap = f" of {state.gti['daily']}" if state.gti["daily"] > 0 else " (no daily cap)"
+    line = f"GTI: {sources.gti_calls} calls this passage, {state.gti['calls']} today{cap}"
+    if sources.gti_over_budget:
+        line += f", {sources.gti_over_budget} not made (daily budget spent, NGVM_GTI_DAILY_CALLS)"
+    for src in [s for s in (catalogue or []) if s.kind == "gti" and s.enabled]:
+        last = state.marks.get(f"{src.id}:at")
+        if not src.every_hours or not last:
+            continue
+        try:
+            nxt = dt.datetime.fromisoformat(last) + dt.timedelta(hours=src.every_hours)
+        except ValueError:
+            continue
+        state.gti.setdefault("next", {})[src.id] = nxt.isoformat(timespec="minutes")
+        line += f"; {src.id} next at {nxt.strftime('%Y-%m-%d %H:%M')} UTC (pages: {max(1, src.pages)})"
+    return line
+
+
 # -- relevance ----------------------------------------------------------------------------------
 def _specific(name: str, vendor: str = "") -> bool:
     """Names precise enough to look for in free text: several words, or one long word ('core' is not)."""
@@ -454,6 +531,7 @@ def inventory_matches(
     inventory: Inventory,
     confirmed: set[tuple[str, str]],
     table: dict[str, applications.Row] | None = None,
+    touched: set[str] | None = None,
 ) -> tuple[list[tuple[Asset, Exposure]], list[tuple[Asset, str]]]:
     """The hosts of the inventory exposed by their listed packages (D20), and those where the product
     is possibly there; an asset already confirmed by a scan for the CVE is left to that proof. The
@@ -462,6 +540,7 @@ def inventory_matches(
     exposed: list[tuple[Asset, Exposure]] = []
     possible: list[tuple[Asset, str]] = []
     for record in records:
+        before = (len(exposed), len(possible))
         products = sorted({e.product for e in record.affected if e.product and e.product.lower() != "n/a"})
         for asset in sorted(inventory.assets.values(), key=lambda a: a.id):
             if not asset.components or (asset.id, record.cve_id) in confirmed:
@@ -491,6 +570,8 @@ def inventory_matches(
             named = sorted({f"{c['name']} {c['version']}" for p in products for c in present(p, asset.components)})
             if named:
                 possible.append((asset, ", ".join(named)))
+        if touched is not None and (len(exposed), len(possible)) != before:
+            touched.add(record.cve_id)
     return exposed, possible
 
 
@@ -547,28 +628,47 @@ def relevant(
                         detected.append((asset, f))
         exposed_by_packages: list[tuple[Asset, Exposure]] = []
         possible: list[tuple[Asset, str]] = []
+        touched = {f.cve_id for f in findings} | {f.cve_id for _, f in detected}
         if listed:
             confirmed = {(a.id, f.cve_id) for a, f in detected}
-            exposed_by_packages, possible = inventory_matches(recs, inventory, confirmed, inventory.applications)
+            exposed_by_packages, possible = inventory_matches(
+                recs, inventory, confirmed, inventory.applications, touched
+            )
         if not findings and not by_name and not detected and not exposed_by_packages and not possible:
             continue
+        for r in recs:  # a declared asset named by the record's own products
+            named = product_matches([f"{e.vendor} {e.product}".lower() for e in r.affected], profile)
+            if any(not m.startswith("watchlist:") for m in named):
+                touched.add(r.cve_id)
+        on_assets = [c for c in it.cves if c in touched]
+        if state and it.origin != "kev" and on_assets and all(state.recently_alerted(c) for c in on_assets):
+            continue  # v0.29.3: what touches the assets was alerted already; the rest touches none
+        already = {
+            c: {"on": state.alerted[c], "title": state.alerted_about.get(c, "")}
+            for c in on_assets
+            if state and c in state.alerted
+        }
         if it.origin == "cve":
             label = cna_label(recs, catalogue or [])
             if label:
                 it.source, it.category = label, "vendor"
+        # v0.29.3: when the item mixes CVEs on the assets and CVEs on none, its reasons are those of the
+        # former (an advisory on several products is not urgent for the client by a CVE it does not run).
+        mixed = bool(on_assets) and any(r.cve_id not in on_assets for r in recs)
+        rel = [r for r in recs if r.cve_id in on_assets] if mixed else recs
         reasons = []
-        if it.origin == "kev" or any(r.in_kev for r in recs):
+        if it.origin == "kev" or any(r.in_kev for r in rel):
             reasons.append("kev")
-        elif any(ssvc_exploitation(r.gti)[0] == "active" for r in recs):  # often before KEV
+        elif any(ssvc_exploitation(r.gti)[0] == "active" for r in rel):  # often before KEV
             reasons.append("gti_active")
         if it.urgent_source and it.origin != "kev":
             reasons.append(f"source:{it.source}")
-        if any((r.adp_ssvc or {}).get("exploitation") in {"poc", "active"} for r in recs):
+        if any((r.adp_ssvc or {}).get("exploitation") in {"poc", "active"} for r in rel):
             reasons.append("cisa_poc")
         exposed = [f.asset_ref for f in findings if exposure(profile, assets.get(f.asset_ref)) == "open"]
         exposed += [a.id for a, _ in detected if "exposure" in a.attributes and _open(a)]
         exposed += [a.id for a, _ in exposed_by_packages if "exposure" in a.attributes and _open(a)]
-        if exposed and any(_critical(r) for r in recs):
+        if exposed and any(_critical(r) for r in rel):
             reasons.append("exposed_critical")
         level = "urgent" if reasons else "info"
         if level == "info" and level_wanted != "all":
@@ -588,14 +688,19 @@ def relevant(
                 inventory_as_of=inventory.as_of if inventory else "",
                 exposed=exposed_by_packages,
                 possible=possible,
+                on_assets=on_assets,
+                already=already,
             )
         )
     alerts = gather_bursts(alerts, profile.id)
     if state:
         today = dt.date.today().isoformat()
         for a in alerts:
-            for c in a.item.cves:
+            # v0.29.3: an advisory's CVEs that touch no asset are not taken as alerted: a later alert
+            # that concerns them is not held back.
+            for c in a.on_assets if a.marked else a.item.cves:
                 state.alerted[c] = today
+                state.alerted_about[c] = a.item.title[:200]
     return alerts
 
 
@@ -658,6 +763,8 @@ def gather_bursts(alerts: list[Alert], client_id: str) -> list[Alert]:
                 product_matches=sorted({m for a in group for m in a.product_matches}),
                 reasons=[f"burst:{len(cves)}"],
                 possible=list(possible.values()),
+                on_assets=sorted({c for a in group for c in a.on_assets}),
+                already={c: v for a in group for c, v in a.already.items()},
             )
         )
     return out

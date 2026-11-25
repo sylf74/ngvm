@@ -24,6 +24,7 @@ import sys
 import tempfile
 from collections import Counter
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 from ngvm import applications as apps
@@ -37,10 +38,10 @@ from via.intel.sources import Sources
 from . import journal, kinds, mailhtml, radar, teams, word
 from .contacts import ContactsError, load_contacts, recipients
 from .feeds import load_catalogue
-from .fiche import build, kind_of
+from .fiche import _when, build, kind_of
 from .inventory import Inventory, describe, fetch, load
 from .mail import MailError, message, send
-from .watch import State, discover, relevant
+from .watch import State, discover, gti_passage, relay_down, relevant
 
 
 def _recipients(value: str) -> list[str]:
@@ -101,6 +102,16 @@ def _issued(timezone: str) -> str:
     except (ZoneInfoNotFoundError, ValueError):
         now = dt.datetime.now(dt.UTC)
     return now.strftime("%Y-%m-%d %H:%M") + ("" if now.utcoffset() else " UTC")
+
+
+def _now_iso() -> str:
+    return dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
+
+
+def _published(alert: Any) -> str:
+    """When the publication that brought the alert came out (v0.29.3, the Teams card)."""
+    pub = alert.item.publication
+    return (pub.published if pub is not None and pub.published else "") or alert.item.published or ""
 
 
 def _today() -> str:
@@ -206,8 +217,16 @@ def cmd_watch(args: argparse.Namespace) -> int:
     sheet_errors: list[str] = []  # errors of this run, not of a source: reported at once
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
+    down = "" if args.fixtures else relay_down(settings)
+    if down:  # v0.29.3: the sources are behind a relay that is off: no passage, said once, the job succeeds
+        print(f"{profile.id}: {down}, passage skipped (the sources are read through the relay)")
+        state.last = {"at": _now_iso(), "outcome": "skipped", "why": down}
+        state.save()
+        (out / "index.json").write_text("[]", encoding="utf-8")
+        return 0
     llm = LlmClient(settings.llm) if settings.llm.enabled else None
     sources = Sources(settings.sources, fixtures_dir=args.fixtures)
+    sources.gti_budget.seed(state.gti)  # v0.29.3: the day's count survives the passage's cache
     try:
         catalogue = load_catalogue(args.sources) if args.sources and Path(args.sources).exists() else None
         if catalogue:
@@ -266,7 +285,13 @@ def cmd_watch(args: argparse.Namespace) -> int:
                 "kind": alert.kind.to_dict() if alert.kind is not None else {"kind": kind_of(alert)},
                 "client_name": alert.client_name or profile.name,
                 "issued_local": _issued(alert.timezone),
-            }
+                # v0.29.3: for the Teams card: the publication's moment, the sources (oldest first), the
+                # client's time zone
+                "published": _when(_published(alert), alert.timezone, "en") if _published(alert) else "",
+                "events": [{k: str(e.get(k) or "") for k in ("when", "text", "title", "url")}
+                           for e in fiche.facts.get("sources") or []],
+                "timezone": alert.timezone,
+            }  # fmt: skip
             entry["mail"], entry["mail_why"] = kinds.mail_decision(alert, profile)  # v0.29.1
             if alert.radar:  # published to the shared service once validated
                 event = state.radar["events"][alert.radar["id"]]
@@ -290,12 +315,17 @@ def cmd_watch(args: argparse.Namespace) -> int:
             index.append(entry)
         (out / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")
         phases.stop("sheets")
+        note = gti_passage(sources, state, catalogue)  # v0.29.3: after the match, which may ask GTI too
+        if note:
+            print(note)
     finally:
         sources.close()
         if llm:
             llm.close()
     errors, warnings = state.count_failures(errors, int(env("SOURCE_FAILURES", "3") or 3))
     errors += sheet_errors
+    state.last = {"at": _now_iso(), "outcome": "done", "items": len(items), "alerts": len(index),
+                  "errors": len(errors), "warnings": len(warnings)}  # fmt: skip
     state.save()
     print(f"{profile.id}: {len(items)} new items, {len(index)} alerts -> {out}")
     for w in warnings:
@@ -331,9 +361,14 @@ def cmd_watch(args: argparse.Namespace) -> int:
     pipeline = os.environ.get("CI_PIPELINE_URL", "")
     log_path = Path(args.journal) if args.journal else Path(args.state).parent / "alerts-log.jsonl"
     events = [journal.event("drafted", a, cves=a.get("cves")) for a in index]
+    digest, digest_why = kinds.split_for_mail(index, profile, mailed)  # v0.29.3: the cap of a passage
+    if digest:
+        print(f"  analysts: {len(digest)} alerts in one digest ({digest_why})")
     for number, a in enumerate(index, start=1):
         if not analysts:
             break
+        if a["id"] in digest:
+            continue
         if a["id"] in mailed:
             print(f"  analysts: {a['id']} already mailed by an earlier passage, not mailed again")
             continue
@@ -374,8 +409,24 @@ def cmd_watch(args: argparse.Namespace) -> int:
             print(f"  ERROR mail to analysts: {exc}", file=sys.stderr)
             errors.append(str(exc))
             record(journal.event("analysts", a, to=analysts, error=str(exc)))
+    gathered = [a for a in index if a["id"] in digest]
+    if gathered and analysts:
+        links = {a["id"]: _review_url(a["id"]) for a in gathered}
+        html_part, text_part = mailhtml.digest(gathered, links, profile.name or profile.id, digest_why)
+        msg = message(f"[To validate][{profile.id}] {len(gathered)} alerts in one digest", html_part, text_part,
+                      analysts)  # fmt: skip
+        try:
+            result = send(msg, out / "outbox")
+            print(f"  analysts: digest of {len(gathered)} alerts, {result}")
+            for a in gathered:
+                record(journal.event("analysts", a, to=analysts, result=f"in a digest: {result}"))
+        except MailError as exc:
+            print(f"  ERROR digest to analysts: {exc}", file=sys.stderr)
+            errors.append(str(exc))
+            for a in gathered:
+                record(journal.event("analysts", a, to=analysts, error=str(exc)))
     for number, a in enumerate(index, start=1):  # the analysts' Teams channel (v0.22.0), optional
-        if a["id"] in mailed or a.get("mail") is False:
+        if a["id"] in mailed or a.get("mail") is False or a["id"] in digest:
             continue
         link = _review_url(a["id"]) or pipeline
         try:
@@ -388,6 +439,14 @@ def cmd_watch(args: argparse.Namespace) -> int:
         if result:
             print(f"  analysts: {result}")
             record(journal.event("analysts", a, to=["teams"], result=result))
+    if gathered:  # v0.29.3: one card for the digest
+        try:
+            result = teams.notify_digest(profile, gathered, env("REVIEW_URL").rstrip("/") or pipeline, digest_why)
+            if result:
+                print(f"  analysts: digest {result}")
+        except teams.TeamsError as exc:
+            print(f"  ERROR Teams: {exc}", file=sys.stderr)
+            errors.append(str(exc))
     journal.append(log_path, events)  # the drafted alerts; the mails were recorded as they were sent
     journal.publish(log_path, out)
     print(f"  {phases.line()}")  # v0.26.0: which phase took the time, and the memory it needed

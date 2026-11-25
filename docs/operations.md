@@ -117,6 +117,13 @@ read it, both without a terminal:
 - **the chat**, `get_run_progress`: « où en est le run ? », « quelle étape a échoué ? », « le run de
   ce matin est-il fini ? » (`docs/chat.md`).
 
+Since v0.29.3 each pillar's card opens on when its figures were taken: the watch, the window of the
+new CVEs and its last passage (and "GTI calls today" on `via`); the detection, the run's start and
+the collectors' pushes from the oldest to the newest, a late source with its age (`lab-lan/trivy:
+last push 3 d ago`), and the pushes made after the run started, which come with the next run; the
+triage and the dispatch, when their step of the run ended (or since when it runs, or that the run
+has not reached it yet).
+
 A step is never stopped by this: a push the decision service refuses prints a `WARN  progress:` line
 in the step's log and the step goes on. So a step missing from the page is not a step that failed —
 read its log. `daily.progress: false` in the tenant's values switches the records off; without a

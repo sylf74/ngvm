@@ -85,7 +85,8 @@ def facts_of(alert: Any, decisions: dict[tuple[str, str], str] | None) -> dict[s
     pairs |= {(a.id, c) for a, _ in getattr(alert, "exposed", []) for c in alert.item.cves}
     pairs |= {(f.asset_ref, f.cve_id) for f in getattr(alert, "findings", [])}
     decided = [decisions[p] for p in pairs if p in (decisions or {})]
-    recs = alert.records
+    focus = getattr(alert, "focus", None)
+    recs = focus() if callable(focus) else alert.records  # v0.29.3: the CVEs on the assets, when it mixes
     scores = [m.score for r in recs if (m := r.best_cvss()) is not None and m.score is not None]
     return {
         "decision": strongest_decision(decided),
@@ -128,3 +129,36 @@ def mail_decision(alert: Any, profile: Any) -> tuple[bool, str]:
             if _found(str(product).lower(), texts):
                 return True, f"information on {product}"
     return False, f"kind {kind} not in alerts.mail_kinds"
+
+
+DEFAULT_MAX_MAILS = 20  # v0.29.3: mails to the analysts per passage, beyond which one digest
+
+
+def split_for_mail(index: list[dict[str, Any]], profile: Any, mailed: set[str] | None = None) -> tuple[list[str], str]:
+    """v0.29.3: the alerts of a passage that go to the analysts in one digest rather than one mail
+    each, and why. `alerts.max_mails_per_passage` (20 by default, 0: no cap) bounds the mails of a
+    passage: an Alerte always goes alone; the Hot Topic, then the Information alerts, go alone while
+    the cap allows, the rest in one digest. A safety net for the bursts `gather_bursts` does not
+    recognise (several products, assets that differ)."""
+    section = getattr(profile, "alerts", None) or {}
+    try:
+        cap = int(section.get("max_mails_per_passage", DEFAULT_MAX_MAILS))
+    except (TypeError, ValueError):
+        cap = DEFAULT_MAX_MAILS
+    mailed = mailed or set()
+    todo = [a for a in index if a["id"] not in mailed and a.get("mail") is not False]
+    if cap <= 0 or len(todo) <= cap:
+        return [], ""
+
+    def kind(a: dict[str, Any]) -> str:
+        k = a.get("kind") or {}
+        return str(k.get("kind") if isinstance(k, dict) else k or "information")
+
+    alone = sum(1 for a in todo if kind(a) == "alerte")
+    room = max(0, cap - alone)
+    rest = [a for a in todo if kind(a) != "alerte"]
+    rest.sort(key=lambda a: 0 if kind(a) == "hot_topic" else 1)  # stable: the passage's order kept
+    digest = [a["id"] for a in rest[room:]]
+    if len(digest) == 1:  # a digest of one is a mail like the others
+        return [], ""
+    return digest, f"{len(todo)} alerts to mail, more than alerts.max_mails_per_passage ({cap})"

@@ -99,6 +99,9 @@ def run_asset(asset: Asset) -> dict[str, Any]:
         "exposure": exposure_value(exposure.value),
         "exposure_source": exposure_source(exposure),
         "zone": zone.value if zone else "",
+        # v0.29.3: the two ingredients of Mission & well-being, shown with their origin on /decision
+        "mission_prevalence": asset.attr("mission_prevalence").value,
+        "public_wellbeing_impact": asset.attr("public_wellbeing_impact").value,
         # Where each attribute comes from (v0.23.13): cmdb (CI), rule, host (inherited), default
         "origins": {
             name: attribute_origin(a)

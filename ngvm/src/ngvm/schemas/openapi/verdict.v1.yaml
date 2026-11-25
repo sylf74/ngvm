@@ -839,6 +839,20 @@ components:
         id: {type: string}
         due_date: {type: [string, "null"]}
         lifecycle: {$ref: "#/components/schemas/Lifecycle"}
+        asset_attributes:
+          type: array
+          description: >-
+            Since v0.29.3: the asset's exposure, zone, owner, mission prevalence and public well-being
+            impact, each with where it came from (kind: declared, rule, cmdb, host, client default,
+            worst case, observed, source)
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              value: {type: string}
+              origin: {type: string}
+              kind: {type: string}
+              from: {type: string}
       additionalProperties: true
     Lifecycle:
       type: object
