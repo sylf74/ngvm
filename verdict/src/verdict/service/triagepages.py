@@ -317,9 +317,48 @@ def _decision(d: dict[str, Any], graph: dict[str, Any]) -> str:
         + card("For review because", "", f"<ul>{review}</ul>" if review else "<p class='note'>not for review</p>")
         + card("What it cost", "", spent)
         + "</div>"
+        + _asset_attributes(d)
         + f"<h3>Rationale</h3><p>{esc(d.get('rationale'))}</p>"
         f"<p class='note'>{esc(d.get('rationale_source'))}</p>"
         + (f"<h3>The CVE</h3><p class='note'>{esc(d.get('description'))}</p>" if d.get("description") else "")
+    )
+
+
+ATTRIBUTE_LABELS = {
+    "exposure": "Exposure",
+    "zone": "Zone",
+    "owner": "Owner",
+    "mission_prevalence": "Mission prevalence",
+    "public_wellbeing_impact": "Public well-being impact",
+}
+
+
+def _asset_attributes(d: dict[str, Any]) -> str:
+    """v0.29.3: the asset's attributes and where each came from (declared, a rule by its description,
+    the CMDB, a source, the client's default, the worst case), and what Mission & well-being is made of."""
+    rows = d.get("asset_attributes") or []
+    if not rows:
+        return ""
+    body = "".join(
+        f"<tr><td>{esc(ATTRIBUTE_LABELS.get(r['name'], r['name']))}</td><td class='v'>{esc(r.get('value'))}</td>"
+        f"<td>{warn(r['from']) if r.get('kind') == 'worst case' else esc(r.get('from'))}</td></tr>"
+        for r in rows
+    )
+    values = {r["name"]: r.get("value", "") for r in rows}
+    mwi = d.get("mission_wellbeing") or {}
+    value = mwi.get("value") if isinstance(mwi, dict) else mwi
+    note = ""
+    if values.get("mission_prevalence") or values.get("public_wellbeing_impact"):
+        note = (
+            f"<p class='note'>Mission &amp; well-being {esc(value or '')} = mission prevalence "
+            f"{esc(values.get('mission_prevalence', '?'))} × public well-being impact "
+            f"{esc(values.get('public_wellbeing_impact', '?'))} (CISA SSVC table)</p>"
+        )
+    table = f"<table class='list'><tr><th>Attribute</th><th>Value</th><th>From</th></tr>{body}</table>{note}"
+    return (
+        "<div class='cards'>"
+        + card("The asset", "each attribute and where it came from", table, grow="1 1 100%")
+        + "</div>"
     )
 
 

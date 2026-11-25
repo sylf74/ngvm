@@ -258,6 +258,13 @@
             },
             "image": {
               "type": "string"
+            },
+            "tags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Since v0.29.3: the source's labels as tags, '<source>:<label>' (e.g. 'cyberwatch:Exposés Internet'), matched by the profile's tag: rules"
             }
           }
         },

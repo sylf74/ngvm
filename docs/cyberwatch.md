@@ -89,7 +89,7 @@ test without the collector: `detect cyberwatch fetch --config cbw.yaml --tenant 
 
 | Cyberwatch | NGVM |
 | --- | --- |
-| Asset name, addresses, OS, groups | Host with `hostname`, `fqdn`, `ips`, `os`, attribute `cyberwatch_groups`; merged with the same host seen by SSH, OpenVAS, the CMDB or an EDR |
+| Asset name, addresses, OS, groups | Host with `hostname`, `fqdn`, `ips`, `os`, attribute `cyberwatch_groups`, and since v0.29.3 the groups as tags (`cyberwatch:<group>`), which a `tag:` rule of the profile matches (e.g. `{tag: "cyberwatch:Exposés Internet", set: {exposure: open}}`); merged with the same host seen by SSH, OpenVAS, the CMDB or an EDR |
 | Packages (else the current versions of the updates) | Components of source `cyberwatch`; rpm and deb matched against the distributions' advisories, the others through the applications table (`docs/sentinelone.md` §4) |
 | CVE active, not fixed, not ignored | A finding: package, version found, target version of the update, Cyberwatch's level |
 | CVE fixed in Cyberwatch | No finding: closed at the next run, as for a scan that no longer sees it |

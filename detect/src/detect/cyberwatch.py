@@ -302,6 +302,8 @@ def observation(
     seen = str(
         details.get("analyzed_at") or asset.get("analyzed_at") or details.get("last_communication") or observed_at
     )
+    if groups:  # v0.29.3: the groups as tags, for the profile's tag: rules
+        identifiers = {**identifiers, "tags": [f"cyberwatch:{g}" for g in groups]}
     obs = AssetObservation(
         ref=ref,
         kind="host",

@@ -5,6 +5,51 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.29.3 — 2026-11-25
+
+The improvements of v0.29 found while testing it at home and at work, and those planned for v0.30.0
+(which keeps the Tenable One and ServiceNow connectors).
+
+- **The radar's GTI calls counted over the day**: with `NGVM_GTI_SCOPE=radar`, the calls are made by
+  the watch job of `via`, whose cache does not outlive a passage: `NGVM_GTI_DAILY_CALLS` capped
+  nothing and the status said 0. The day's count is kept in the watch's state; each passage logs
+  `GTI: n calls this passage, m today of 20; gti-radar next at …`, the watch's status gives it
+  (`gti`) and the run page shows "GTI calls today".
+- **An alert names the CVEs on the assets**: a CERT-FR advisory on Synology also listed an NGINX CVE
+  found on a host, and the sheet said Synology. When a publication's CVEs mix, each CVE says "on your
+  assets" or "on none of your assets" (greyed, last); the title ("NGINX, through CERT-FR's
+  publication …"), the reasons and the kind follow the CVEs on the assets; a CVE already alerted says
+  when; nothing new on the assets, no new alert.
+- **Who wrote the prose, for the analysts only**: the review page and the chat's `get_alert`
+  (`written_by`) say whether the LLM (and which model) or the template wrote the draft; never the
+  bulletin — mail, text part, Word sheet, translations — which a test checks.
+- **The Teams card**: no `[ALERT]` prefix in the title; the kind as a fact and as the header's colour
+  (Alert red, Hot Topic orange, Information blue: Teams' named colours, its theme sets the shade);
+  the watch level kept as a fact; when the source was published; the first four sources with their
+  links; when the card was posted, in the client's time zone.
+- **When the figures of the run page were taken**: each pillar's card says it — the window of the
+  new CVEs and the last passage, the run's start and the collectors' pushes (a late source with its
+  age, the pushes after the run for the next one), when the triage and the dispatch ended.
+- **Tags of the sources and `tag:` rules**: Cyberwatch's groups, SentinelOne's site and group,
+  Wazuh's groups reach the assets as tags (`cyberwatch:Exposés Internet`); a rule of the profile may
+  match `tag:` (a glob), e.g. `{tag: "cyberwatch:Exposés Internet", set: {exposure: open, zone: dmz}}`,
+  before a `hostname: "*"` rule.
+- **`/decision` says where each attribute of the asset came from**: declared, a rule by its
+  description, the CMDB, its host, a source, the client's default or the worst case, and what Mission
+  & well-being is made of.
+- **A cap of mails per passage**: `alerts.max_mails_per_passage` (20 by default, 0: none); beyond
+  it the Hot Topics, then the Information alerts, go in one digest mail and one Teams card; an Alerte
+  always goes alone.
+- **The last passage on the review page; a relay down**: the list of alerts opens on the last
+  passage (when, items read, alerts drafted, or skipped and why; yellow when the watch has not passed
+  for an hour). When the relay of the sources cannot be reached, the passage is skipped, said once,
+  the job succeeds and the sources' failures are not counted.
+
+**Upgrade**: in each tenant project, the `ref` of the include and `NGVM_REF` go to `v0.29.3`; the
+collectors' image to `detect:v0.29.3` for the tags. Nothing else is required: the cap of 20 mails per
+passage applies by default (`alerts.max_mails_per_passage: 0` keeps one mail per alert). A tag rule
+goes in `rules:` of `client.yaml`, before any `hostname: "*"` rule.
+
 ## v0.29.2 — 2026-11-23
 
 - **GTI for the radar only, twice a day**: `NGVM_GTI_SCOPE=radar` on the project `via` keeps GTI for

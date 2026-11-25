@@ -217,7 +217,10 @@ def build(
     else:
         source = "given"
     kind = kind_of(alert)
-    title = f"[{t(lang, 'kind.' + kind)}] {prose.get('title') or item.title}"
+    headline = prose.get("title") or item.title
+    if alert.marked:  # v0.29.3: the title says what touches the assets, through which publication
+        headline = through_title(alert, lang)
+    title = f"[{t(lang, 'kind.' + kind)}] {headline}"
     fiche = Fiche(alert, title, prose_source=source)
     fiche.facts["prose"] = dict(prose)
     fiche.facts["kind"] = kind
@@ -225,12 +228,14 @@ def build(
     # v0.29.0: the CVE and its sources first: who published it, exactly when, with the reference link.
     events = sources_of(alert, lang)
     fiche.facts["sources"] = events
-    fiche.sections.append((t(lang, "h.sources"), cve_lines(recs, item, lang) + [_event_line(e, lang) for e in events]))
+    fiche.sections.append((t(lang, "h.sources"), cve_lines(recs, item, lang, alert.on_assets if alert.marked else None)
+                           + [_event_line(e, lang) for e in events]))  # fmt: skip
 
     # Why now, and which assets.
     why = [f"- {_cap(reason_text(lang, r))}" for r in alert.reasons] or [f"- {t(lang, 'why.default')}"]
     if alert.radar:  # the radar of the watch team (v0.22.0): its magnitude, signals and sources
         why = _radar_why(alert, lang) + [f"- {_cap(reason_text(lang, r))}" for r in alert.reasons]
+    why += assets_why(alert, lang)
     if item.source:
         category = (
             t(lang, f"cat.{item.category}")
@@ -477,19 +482,69 @@ def _event_line(e: dict[str, str], lang: str) -> str:
     return line
 
 
-def cve_lines(recs: list[VulnRecord], item: Any, lang: str = "en") -> list[str]:
-    """One line per CVE: its id, CVSS, KEV and EPSS."""
+def cve_lines(recs: list[VulnRecord], item: Any, lang: str = "en", on_assets: list[str] | None = None) -> list[str]:
+    """One line per CVE: its id, CVSS, KEV and EPSS. v0.29.3: with `on_assets` (an item that mixes),
+    the CVEs on the assets first, each line saying whether it touches the client's assets."""
     if not recs:
         return [f"- {', '.join(item.cves)}" if item.cves else f"- {t(lang, 'cve.none')}"]
     out = []
+    if on_assets is not None:
+        recs = sorted(recs, key=lambda r: r.cve_id not in on_assets)  # stable: the source's order kept
     for r in recs[:MAX_SOURCE_CVES]:
         m = r.best_cvss()
         cvss = f"{m.score:g} {_qualifier(m.score, lang)}" if m and m.score is not None else t(lang, "na")
         epss = _num(round(r.epss, 2), lang) if r.epss is not None else t(lang, "na")
         line = t(lang, "src.cve", cve=r.cve_id, cvss=cvss, kev=t(lang, "yes" if r.in_kev else "no"), epss=epss)
+        if on_assets is not None:
+            line += " · " + t(lang, "cve.on_assets" if r.cve_id in on_assets else "cve.off_assets")
         out.append(f"- {line}")
     if len(recs) > MAX_SOURCE_CVES:
         out.append(f"- … (+{len(recs) - MAX_SOURCE_CVES})")
+    return out
+
+
+def _products(recs: list[VulnRecord]) -> list[str]:
+    """The products of the records, the CNA's first, without repeats."""
+    out: list[str] = []
+    for r in recs:
+        for e in sorted(r.affected, key=lambda e: e.source != "cna"):
+            name = (e.product or "").strip()
+            if name and name.lower() not in ("n/a", "*") and name not in out:
+                out.append(name)
+    return out
+
+
+def through_title(alert: Alert, lang: str = "en") -> str:
+    """v0.29.3: "NGINX, through CERT-FR's advisory “Multiple vulnerabilities in Synology products”":
+    the products of the CVEs on the assets first, the publication that brought them after."""
+    focus = alert.focus()
+    names = _products(focus)[:2] or [r.cve_id for r in focus[:2]]
+    pub, item = alert.item.publication, alert.item
+    source = (pub.source if pub and pub.source else item.source) or t(lang, "the_source")
+    return t(lang, "title.through", products=", ".join(names), source=source, title=(pub.title if pub else item.title))
+
+
+def _day(value: str, lang: str) -> str:
+    try:
+        day = dt.date.fromisoformat(value[:10])
+    except ValueError:
+        return value
+    return day.strftime("%d/%m/%Y") if lang == "fr" else day.isoformat()
+
+
+def assets_why(alert: Alert, lang: str = "en") -> list[str]:
+    """v0.29.3: which CVEs of the item touch the assets and which none, and those already alerted."""
+    out = []
+    if alert.marked:
+        off = [r.cve_id for r in alert.records if r.cve_id not in alert.on_assets]
+        out.append(
+            "- "
+            + t(lang, "why.on_assets", cves=", ".join(alert.on_assets), products=", ".join(_products(alert.focus())[:3])
+                or "—", others=", ".join(off[:6]) + (" …" if len(off) > 6 else ""))
+        )  # fmt: skip
+    for cve, seen in sorted(alert.already.items()):
+        about = f" ({seen['title']})" if seen.get("title") else ""
+        out.append("- " + t(lang, "why.already", cve=cve, day=_day(seen.get("on", ""), lang), about=about))
     return out
 
 

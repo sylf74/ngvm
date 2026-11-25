@@ -255,6 +255,9 @@ def observation(agent: dict[str, Any], packages: list[dict[str, Any]], observed_
         if c is not None:
             comps[(c["name"], c["version"], c["arch"])] = c
     identifiers = _identifiers(name, str(agent.get("ip") or ""))
+    groups = agent.get("group") or []
+    if isinstance(groups, list) and groups:  # v0.29.3: the agent's groups, for the profile's tag: rules
+        identifiers = {**identifiers, "tags": [f"wazuh:{g}" for g in sorted({str(g) for g in groups if g})]}
     os_name = " ".join(x for x in (distro.rsplit("-", 1)[0] if distro else "", str(os_info.get("version") or "")) if x)
     return AssetObservation(
         ref=f"agent:{agent.get('id')}",
@@ -307,7 +310,7 @@ def read_manager(client: WazuhClient) -> tuple[list[dict[str, Any]], dict[str, l
     """(agents, packages by agent id) from the manager's API, agent by agent. An agent never
     connected has no inventory; a disconnected one keeps its last, dated by its last keep-alive."""
     agents, packages = [], {}
-    select = "id,name,ip,status,lastKeepAlive,os.name,os.platform,os.version,os.major,os.minor"
+    select = "id,name,ip,status,lastKeepAlive,os.name,os.platform,os.version,os.major,os.minor,group"
     for a in client.items("/agents", {"select": select}):
         if a.get("status") == "never_connected":
             continue

@@ -331,6 +331,53 @@ webhook's address as the masked variable `NGVM_TEAMS_WEBHOOK` (Kubernetes: the k
 of the tenant's secret, put there by the deployment). An Adaptive Card: level, title, CVE ids,
 tenant, a button to the review page or the pipeline (`docs/radar.md` §5).
 
+Since v0.29.3 the card's header says the kind in its colour — Alert red (`Attention`), Hot Topic
+orange (`Warning`), Information blue (`Accent`): Adaptive Cards take named colours only, and Teams'
+theme sets the shade — and the title no longer carries the kind's prefix (an Information read
+"[ALERT] …"). Its facts: the kind, the watch level, the tenant, the CVEs, when the source was
+published (in the client's time zone); then the first four sources of the sheet's chronology with
+their links, and the moment the card was posted ("Posted 2026-11-25 08:20 (07:20 UTC)"), Teams'
+own time being hard to see on a card.
+
+## A cap of mails per passage (v0.29.3)
+
+A burst that `gather_bursts` does not recognise (several products, assets that differ) still sends
+one mail per alert. `alerts.max_mails_per_passage` (20 by default, 0: no cap) bounds the mails to
+the analysts of one passage: an Alerte always goes alone; the Hot Topics, then the Information
+alerts, go alone while the cap allows; the rest goes in one digest mail (a line each: kind, title,
+CVEs, link to the review page) and one Teams card. Each alert of the digest is drafted, kept and
+reviewed as usual, and recorded as mailed ("in a digest").
+
+## Last passage on the review page; a relay down (v0.29.3)
+
+The list of the review page opens on the last passage of the watch: when, the new items read, the
+alerts drafted, the source errors; in yellow when the passage was skipped or when the watch has not
+passed for an hour. When the sources are read through a relay (`NGVM_RELAY_URL`) that cannot be
+reached (a TCP connection refused or timed out), the passage is skipped: one line in the log
+(`relay … unreachable, passage skipped`), the job succeeds, the sources' failures are not counted,
+the review page and the watch's status (`last`) say it.
+
+## Which CVEs touch the assets (v0.29.3)
+
+A publication may list CVEs of several products: on 23 November a CERT-FR advisory on Synology also
+listed a CVE of NGINX found by Cyberwatch on a host, and the sheet put Synology's CVE — on no asset —
+at the same level, under a Synology title. When the CVEs of a publication mix, each CVE line of the
+sheet ends "on your assets" or "on none of your assets" (the latter last, greyed in the mail); the
+title becomes "NGINX, through CERT-FR's publication “…”"; the reasons and the kind are those of the
+CVEs on the assets (a KEV CVE of a product the client does not run does not make it urgent); a
+line says which CVEs touch the assets and which none, and a CVE on the assets already alerted says
+when ("already alerted on 2026-11-20 (Multiple vulnerabilities in F5 NGINX)"). When every CVE on the
+assets was alerted in the last 14 days, no alert is drafted; the CVEs on no asset are not taken as
+alerted, so a later alert about them is not held back.
+
+## Who wrote the prose: for the analysts only (v0.29.3)
+
+The title, impact and description of a draft come from the LLM or from the template; the index
+keeps which (`prose`). The review page shows it under the title ("Draft written by: the LLM
+(qwen3-14b), for the analysts, not in the bulletin") and the chat's `get_alert` gives it
+(`written_by`). It is never in the bulletin: not in the mail sent to the client, its text part, the
+Word sheet or a translation (a test checks the mail, the subject and the Word context).
+
 ## Limits (to address with the PostgreSQL storage)
 
 - An edited sheet is plain Markdown: tables and lists as the watch writes them; the mail

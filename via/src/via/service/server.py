@@ -209,6 +209,8 @@ class WatchService:
             "failing_sources": [{"source": k, "failed_passages_in_a_row": v} for k, v in sorted(failing.items())],
             "alerts_last_24h": len(recent),
             "inventory": inventory,
+            **({"gti": _gti_today(state.get("gti") or {})} if state.get("gti") else {}),
+            **({"last": state["last"]} if state.get("last") else {}),  # v0.29.3: done or skipped, and why
             "note": "last_passage is empty before v0.23.4; a source fails once without a warning, the "
             "profile's threshold decides when it is reported",
         }
@@ -428,7 +430,14 @@ class WatchService:
         if alert is None:
             raise Problem(HTTPStatus.NOT_FOUND, "no such alert kept")
         sheet = self.store.reference(tenant, alert)
-        return {**self.store.detail(tenant, alert), "sheet": sheet[:SHEET_MAX]}
+        out = {**self.store.detail(tenant, alert), "sheet": sheet[:SHEET_MAX]}
+        if alert.get("prose"):  # v0.29.3: who wrote the sheet's prose, for the analysts only
+            out["written_by"] = alert["prose"]
+            out["written_by_note"] = (
+                "who wrote the title, impact and description of the draft: llm (<model>) or template (<why>); "
+                "for the analysts, never in the bulletin sent to the client"
+            )
+        return out
 
 
 def make_handler(service: WatchService) -> type[JsonHandler]:
@@ -523,3 +532,18 @@ def make_handler(service: WatchService) -> type[JsonHandler]:
 
 def serve(service: WatchService, host: str = "0.0.0.0", port: int = 8080):  # noqa: S104, ANN201 - in a pod
     return _serve(make_handler(service), host, port)
+
+
+def _gti_today(gti: dict[str, Any]) -> dict[str, Any]:
+    """v0.29.3: the GTI calls the watch made today (UTC day), its cap and when its searches are due."""
+    today = dt.datetime.now(dt.UTC).date().isoformat()
+    calls = int(gti.get("calls") or 0) if gti.get("day") == today else 0
+    return {
+        "day": today,
+        "calls_today": calls,
+        "daily_cap": int(gti.get("daily") or 0),
+        "last_passage_calls": int(gti.get("last_passage_calls") or 0) if gti.get("day") == today else 0,
+        "next": gti.get("next") or {},
+        "note": "calls made by this tenant's watch (the radar's GTI search when NGVM_GTI_SCOPE=radar), "
+        "counted per UTC day across passages; a daily_cap of 0 means no cap",
+    }

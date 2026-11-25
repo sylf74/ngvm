@@ -5,14 +5,19 @@ The webhook's address is a secret (it carries its signature): the file named by
 NGVM_TEAMS_WEBHOOK_FILE (Kubernetes: a key of the tenant's secret), or the masked CI/CD variable
 NGVM_TEAMS_WEBHOOK (GitLab). Without either, nothing is posted. The message is an Adaptive Card,
 which both the Workflows of Teams ("When a Teams webhook request is received") and the older
-incoming webhooks accept: the level, the title, the CVE ids, the tenant, and a button to the review
-page (or the pipeline). It carries no sheet: the analysts read and validate on the page.
+incoming webhooks accept: the kind (Alert, Hot Topic, Information) as a fact and as the colour of the
+header, the title without the kind's prefix, the watch level, the CVE ids, the tenant, when the source
+was published, the first sources with their links, when the card was posted (v0.29.3), and a button
+to the review page (or the pipeline). It carries no sheet: the analysts read and validate on the page.
 """
 
 from __future__ import annotations
 
+import datetime as dt
+import re
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
@@ -35,20 +40,78 @@ def webhook() -> str:
     return env("TEAMS_WEBHOOK").strip()
 
 
-def card(profile: Any, alert: dict[str, Any], number: int, total: int, link: str) -> dict[str, Any]:
+# v0.29.3: the kind of the mail as the header's colour. Adaptive Cards take named colours only; Teams'
+# theme sets the shade (light or dark).
+KIND_COLOURS = {"alerte": "Attention", "hot_topic": "Warning", "information": "Accent"}
+KIND_NAMES = {"alerte": "Alert", "hot_topic": "Hot Topic", "information": "Information"}
+MAX_SOURCES = 4
+PREFIX = re.compile(r"^\[[^\]]{1,40}\]\s*")
+
+
+def _kind(alert: dict[str, Any]) -> str:
+    kind = (alert.get("kind") or {}).get("kind") if isinstance(alert.get("kind"), dict) else ""
+    if kind in KIND_COLOURS:
+        return kind
+    return "alerte" if str(alert.get("level", "")).lower() == "urgent" else "information"
+
+
+def posted(timezone: str, now: dt.datetime | None = None) -> str:
+    """ "2026-11-25 08:20 (07:20 UTC)": when the card is posted, in the client's time zone."""
+    now = now or dt.datetime.now(dt.UTC)
+    try:
+        local = now.astimezone(ZoneInfo(timezone or "UTC"))
+    except (ZoneInfoNotFoundError, ValueError):
+        local = now.astimezone(dt.UTC)
+    shown = local.strftime("%Y-%m-%d %H:%M")
+    return f"{shown} ({now.astimezone(dt.UTC).strftime('%H:%M')} UTC)" if local.utcoffset() else f"{shown} UTC"
+
+
+def _md(text: str) -> str:
+    """Text for a TextBlock: no Markdown emphasis from the sheet, no brackets that would open a link."""
+    return text.replace("**", "").replace("[", "(").replace("]", ")")
+
+
+def card(
+    profile: Any, alert: dict[str, Any], number: int, total: int, link: str, now: dt.datetime | None = None
+) -> dict[str, Any]:
+    kind = _kind(alert)
     level = str(alert.get("level", "")).upper()
-    facts = [{"title": "Tenant", "value": profile.id}, {"title": "Level", "value": level or "-"}]
+    facts = [
+        {"title": "Kind", "value": KIND_NAMES[kind]},
+        {"title": "Watch level", "value": level or "-"},
+        {"title": "Tenant", "value": profile.id},
+    ]
     if alert.get("cves"):
         facts.append({"title": "CVE", "value": ", ".join(alert["cves"][:8])})
+    if alert.get("published"):
+        facts.append({"title": "Published", "value": str(alert["published"])})
     radar = alert.get("radar") or {}
     if radar:
         facts.append({"title": "Magnitude", "value": str(radar.get("score", ""))})
+    title = PREFIX.sub("", str(alert.get("title", "")))  # the kind is the header and a fact, not the title
     body: list[dict[str, Any]] = [
-        {"type": "TextBlock", "text": f"NGVM — alert {number}/{total} to validate", "weight": "Bolder",
-         "color": "Attention" if level == "URGENT" else "Default"},
-        {"type": "TextBlock", "text": str(alert.get("title", ""))[:300], "wrap": True, "size": "Medium"},
+        {"type": "TextBlock", "text": f"{KIND_NAMES[kind].upper()} — alert {number}/{total} to validate",
+         "weight": "Bolder", "color": KIND_COLOURS[kind], "size": "Medium"},
+        {"type": "TextBlock", "text": _md(title[:300]), "wrap": True, "size": "Medium", "weight": "Bolder"},
         {"type": "FactSet", "facts": facts},
     ]  # fmt: skip
+    events = [e for e in alert.get("events") or [] if e.get("text")][:MAX_SOURCES]
+    if events:
+        lines = []
+        for e in events:
+            line = f"- {_md(e.get('when') or 'undated')} — {_md(e['text'])}"
+            if e.get("url", "").startswith(("https://", "http://")):
+                line += f" — [{_md(e.get('title') or 'link')}]({e['url']})"
+            lines.append(line)
+        body += [
+            {"type": "TextBlock", "text": "Sources", "weight": "Bolder", "spacing": "Medium"},
+            {"type": "TextBlock", "text": "\n".join(lines), "wrap": True},
+        ]
+    zone = alert.get("timezone") or getattr(getattr(profile, "sla", None), "timezone", "") or "UTC"
+    body.append(
+        {"type": "TextBlock", "text": f"Posted {posted(zone, now)}", "isSubtle": True, "size": "Small",
+         "spacing": "Medium"}
+    )  # fmt: skip
     content: dict[str, Any] = {
         "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
         "type": "AdaptiveCard",
@@ -63,6 +126,55 @@ def card(profile: Any, alert: dict[str, Any], number: int, total: int, link: str
     }
 
 
+def _post(payload: dict[str, Any], transport: httpx.BaseTransport | None = None) -> str:
+    url = webhook()
+    if not url:
+        return ""
+    if not url.startswith("https://"):
+        raise TeamsError("Teams webhook: an https:// address expected")
+    try:
+        with httpx.Client(timeout=TIMEOUT, transport=transport) as c:
+            r = c.post(url, json=payload)
+    except httpx.HTTPError as exc:
+        raise TeamsError(f"Teams webhook unreachable ({type(exc).__name__})") from None  # never its address
+    if r.status_code >= 300:
+        raise TeamsError(f"Teams webhook answered {r.status_code}")
+    return f"posted to Teams ({r.status_code})"
+
+
+def digest_card(profile: Any, entries: list[dict[str, Any]], link: str, why: str,
+                now: dt.datetime | None = None) -> dict[str, Any]:  # fmt: skip
+    """v0.29.3: one card for the alerts of a passage beyond its cap."""
+    lines = []
+    for a in entries[:15]:
+        kind = _kind(a)
+        lines.append(f"- **{KIND_NAMES[kind]}** {_md(PREFIX.sub('', str(a.get('title', a.get('id', '')))))[:160]}")
+    if len(entries) > 15:
+        lines.append(f"- … (+{len(entries) - 15})")
+    zone = next((a.get("timezone") for a in entries if a.get("timezone")), "UTC")
+    body = [
+        {"type": "TextBlock", "text": f"{len(entries)} alerts to validate, in one digest", "weight": "Bolder",
+         "size": "Medium"},
+        {"type": "TextBlock", "text": _md(why), "wrap": True, "isSubtle": True},
+        {"type": "FactSet", "facts": [{"title": "Tenant", "value": profile.id}]},
+        {"type": "TextBlock", "text": "\n".join(lines), "wrap": True},
+        {"type": "TextBlock", "text": f"Posted {posted(zone, now)}", "isSubtle": True, "size": "Small"},
+    ]  # fmt: skip
+    content: dict[str, Any] = {"$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+                               "type": "AdaptiveCard", "version": "1.4", "body": body}  # fmt: skip
+    if link:
+        content["actions"] = [{"type": "Action.OpenUrl", "title": "Open the alerts", "url": link}]
+    attachment = {"contentType": "application/vnd.microsoft.card.adaptive", "content": content}
+    return {"type": "message", "attachments": [attachment]}
+
+
+def notify_digest(
+    profile: Any, entries: list[dict[str, Any]], link: str, why: str, transport: httpx.BaseTransport | None = None
+) -> str:
+    """Post the digest card; "" when no webhook is set. Raises TeamsError."""
+    return _post(digest_card(profile, entries, link, why), transport)
+
+
 def notify(
     profile: Any,
     alert: dict[str, Any],
@@ -72,16 +184,4 @@ def notify(
     transport: httpx.BaseTransport | None = None,
 ) -> str:
     """Post one alert; "" when no webhook is set. Raises TeamsError."""
-    url = webhook()
-    if not url:
-        return ""
-    if not url.startswith("https://"):
-        raise TeamsError("Teams webhook: an https:// address expected")
-    try:
-        with httpx.Client(timeout=TIMEOUT, transport=transport) as c:
-            r = c.post(url, json=card(profile, alert, number, total, link))
-    except httpx.HTTPError as exc:
-        raise TeamsError(f"Teams webhook unreachable ({type(exc).__name__})") from None  # never its address
-    if r.status_code >= 300:
-        raise TeamsError(f"Teams webhook answered {r.status_code}")
-    return f"posted to Teams ({r.status_code})"
+    return _post(card(profile, alert, number, total, link), transport)

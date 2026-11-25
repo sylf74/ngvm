@@ -311,6 +311,14 @@
           "zone": {
             "type": "string"
           },
+          "mission_prevalence": {
+            "type": "string",
+            "description": "Since v0.29.3: an ingredient of Mission & well-being (minimal, support, essential)"
+          },
+          "public_wellbeing_impact": {
+            "type": "string",
+            "description": "Since v0.29.3: an ingredient of Mission & well-being (minimal, material, irreversible)"
+          },
           "origins": {
             "type": "object",
             "description": "Where each attribute comes from: its source and note, e.g. 'cmdb (CI-42)', 'host (poc-llm01, cmdb)', 'default (worst case)' (since v0.23.13)",

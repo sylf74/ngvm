@@ -195,6 +195,30 @@ class DailyBudget:
         with self._lock, open(self.path, encoding="utf-8") as handle:
             return {**self._read(handle), "daily": self.daily}
 
+    def seed(self, known: dict[str, Any] | None) -> None:
+        """v0.29.3: start from a count kept elsewhere (the watch's state), when it is today's and higher
+        than the file's. The watch job's cache is an emptyDir: without this its budget began at 0 at
+        every passage and `NGVM_GTI_DAILY_CALLS` capped nothing."""
+        if not known or known.get("day") != self._day():
+            return
+        try:
+            calls = int(known.get("calls") or 0)
+        except (TypeError, ValueError):
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._lock, open(self.path, "a+", encoding="utf-8") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                data = self._read(handle)
+                if calls > int(data.get("calls") or 0):
+                    data["calls"] = calls
+                    handle.seek(0)
+                    handle.truncate()
+                    handle.write(json.dumps(data))
+                    handle.flush()
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
     def take(self) -> bool:
         if self.daily <= 0:
             return True
