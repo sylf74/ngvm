@@ -978,7 +978,7 @@ def _schema_errors(doc: Any, schema_name: str) -> list[str]:
     return [f"{'/'.join(map(str, e.path)) or '(root)'}: {e.message}" for e in validator.iter_errors(doc)][:5]
 
 
-def check_files(project: Path, name: str = "") -> list[Problem]:
+def check_files(project: Path, name: str = "", keys: set[str] | None = None) -> list[Problem]:
     """The tenant project's files: present, valid, consistent with each other."""
     from .cli import check_ci
 
@@ -1006,14 +1006,24 @@ def check_files(project: Path, name: str = "") -> list[Problem]:
         data = yaml.safe_load(re.sub(r"!\w+", "", text)) or {}
         include = data.get("include") or []
         include = [include] if isinstance(include, dict) else include
-        project_var = (data.get("variables") or {}).get("NGVM_PROJECT", "vulnops/ngvm")
+        in_file = (data.get("variables") or {}).get("NGVM_PROJECT")
+        project_var = in_file or "vulnops/ngvm"
         projects = [i.get("project") for i in include if isinstance(i, dict) and i.get("project")]
         if not projects:
             out.append(Problem("ERROR", ".gitlab-ci.yml: no include of the NGVM code project"))
         for p in projects:
             for problem in check_ci(ci, {"NGVM_PROJECT": p}):
                 out.append(Problem("ERROR", problem))
-            if p != project_var:
+            if p == project_var:
+                continue
+            if not in_file and keys is not None and "NGVM_PROJECT" in keys:
+                # v0.29.5: set as a CI/CD variable (a group's, often): its value is not read here
+                out.append(Problem("WARN", f".gitlab-ci.yml: include of {p}; NGVM_PROJECT is a CI/CD variable, "
+                                           f"check that its value is {p}"))  # fmt: skip
+            elif not in_file and keys is None:
+                out.append(Problem("WARN", f".gitlab-ci.yml: include of {p} and no NGVM_PROJECT in the file: it "
+                                           f"must be a CI/CD variable worth {p} (give --glab to see it)"))  # fmt: skip
+            else:
                 out.append(Problem("ERROR", f".gitlab-ci.yml: include of {p} but NGVM_PROJECT {project_var}: the "
                                             "job clones the code from NGVM_PROJECT"))  # fmt: skip
         mode = (data.get("variables") or {}).get("NGVM_RUN_MODE", "gitlab")
@@ -1109,12 +1119,16 @@ def check_variables(keys: set[str], project: Path, mode: str = "kubernetes") -> 
     return out
 
 
+NOT_KEYS = {"KEY", "GET", "POST", "ERROR", "WARNING", "HTTP", "TRUE", "FALSE"}
+
+
 def parse_keys(text: str) -> set[str]:
     """Variable names from `glab variable list` (its first column) or a plain list: never a value."""
     keys = set()
     for line in text.splitlines():
-        first = line.strip().split()[0] if line.strip() else ""
-        if KEY.match(first) and first not in ("KEY",):
+        cells = line.strip().strip("│|┃").split()  # a table drawn or not
+        first = cells[0].strip("│|┃") if cells else ""
+        if KEY.match(first) and first not in NOT_KEYS:
             keys.add(first)
     return keys
 
@@ -1140,9 +1154,12 @@ def glab_keys(project: str, host: str, run: Callable[..., Any] = subprocess.run)
                 break
         if done is None:
             continue
-        found = parse_keys(done.stdout or "")
+        # v0.29.5: glab writes its lists to stderr, not stdout: both are read
+        found = parse_keys((done.stdout or "") + "\n" + (done.stderr or ""))
         if done.returncode != 0 and not found:
-            notes.append(f"{path}: not read ({(done.stderr or '').strip().splitlines()[-1:] or ['no access']})")
+            last = ((done.stderr or "").strip().splitlines() or ["no access"])[-1]
+            why = "no rights on its variables (403)" if "403" in last else last[:200]
+            notes.append(f"{path}: not read, {why}")
             continue
         keys |= found
         notes.append(f"{path}: {len(found)} variables")
@@ -1150,7 +1167,7 @@ def glab_keys(project: str, host: str, run: Callable[..., Any] = subprocess.run)
 
 
 def check(project: Path, keys: set[str] | None, name: str = "") -> list[Problem]:
-    out = check_files(project, name)
+    out = check_files(project, name, keys)
     ci = project / ".gitlab-ci.yml"
     mode = "gitlab"
     if ci.exists():

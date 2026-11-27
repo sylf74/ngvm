@@ -106,6 +106,15 @@ Images (`images:` in the targets file): the scan account must reach the Docker s
 (`sudo usermod -aG docker vulnops`). That group is root-equivalent on the host: only do it on a
 host where it is acceptable, otherwise drop the `images` entry.
 
+**A host's scan is its own operating system (v0.29.5).** `trivy rootfs` skips the storage of
+containers and VMs (`/var/lib/containers`, `/var/lib/docker`, `/var/lib/containerd`,
+`/var/lib/kubelet`, `/var/lib/rancher`, `/var/lib/libvirt`, `/var/lib/lxc`, `/run/containers`,
+the users' rootless containers): the images are scanned on their own (`images:`), and a hypervisor's
+or a container host's rootfs could list the same packages many times over. Its output goes to the
+collector's disk as it comes and is read one vulnerability at a time: before v0.29.5 it was held in
+memory whole, and a CentOS 8 hypervisor's output took the collector to 6.4 GB, killed by the
+system every morning, losing the whole SSH run.
+
 ### Hosts scanned with dnf (Rocky / RHEL 10)
 
 Nothing to install. To keep the advisory metadata fresh without the scan account downloading it,

@@ -58,8 +58,27 @@ Give it to its owner by a safe channel; the first sign-in asks for a new passwor
 
 ## 4. Changes
 
-The realm is imported at the first start only: an existing realm is left as it is. To add or
-remove an account, either the admin console:
+One Keycloak per tenant: an account of `via`'s does not exist in `lab`'s. The realm is imported at
+the first start only: an existing realm is left as it is, its accounts with it — the volume and its
+H2 base outlive the deployments (`Realm 'ngvm-dev' already exists. Import skipped`).
+
+**An account added to `NGVM_DEV_IDP_USERS` (v0.29.5).** After each deployment, `deploy-k8s` runs
+in the Keycloak pod a script made from the variable (kcadm, the admin's password from the pod's
+environment, no secret in the script): an account of the variable the realm lacks is created, with
+its temporary password (`dev-idp-password-<n>`) and its groups; every existing account is left as
+it is, its password and groups included, one made in the console too; the job lists what it created
+and the accounts of the realm the variable does not name. Removing an account from the variable
+does not delete it: the console does.
+
+The admin console's user is `admin` (realm `master`), not an e-mail. The volume is a
+`local-path` one at work: it lives on one node; keep a copy of the base now and then:
+
+```bash
+NS=ngvm-lab
+kubectl -n $NS exec deploy/$NS-idp-dev -- tar czf - -C /opt/keycloak/data h2 > ~/idp-dev-$NS-$(date +%Y%m%d).tgz
+```
+
+To change an account, either the admin console:
 
 ```bash
 NS=ngvm-lab

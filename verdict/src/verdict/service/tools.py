@@ -133,8 +133,9 @@ _SEARCH: list[dict[str, Any]] = [
     _q(
         "sort",
         "string",
-        "Order: level (default), epss, cvss, due_date (BOD 26-04), cve, asset, priority, sla_due",
-        enum=["level", "epss", "cvss", "due_date", "cve", "asset", "priority", "sla_due"],
+        "Order: level (default), epss, cvss, due_date (BOD 26-04), cve, asset, priority, sla_due, updated "
+        "(the CVE record modified last first)",
+        enum=["level", "epss", "cvss", "due_date", "cve", "asset", "priority", "sla_due", "updated"],
     ),
     *_PAGE,
 ]
@@ -773,7 +774,7 @@ def _chain_state(steps: list[dict[str, Any]]) -> str:
 
 # The pages of the tool server (v0.26.2, v0.26.3, v0.28.0), each with and without its final slash.
 PAGE_PATHS = frozenset(p + s for p in ("/run", "/exposure", "/decision", "/home") for s in ("", "/"))
-SEARCH_FIELDS = ("id", "cve", "asset", "q", "level")
+SEARCH_FIELDS = ("id", "cve", "asset", "q", "level", "sort")
 SEARCH_MAX = 100
 
 
@@ -1683,7 +1684,9 @@ class Tools:
         if search:
             if "level" in search:
                 search["level"] = search["level"].upper()
-            answer = self._raw("decisions", {**search, "limit": str(SEARCH_MAX)})
+            sort = query.get("sort", "updated")  # v0.29.5: the CVE modified last first, by default
+            sort = sort if sort in triagepages.DECISION_SORTS else "updated"
+            answer = self._raw("decisions", {**search, "sort": sort, "limit": str(SEARCH_MAX)})
             data["items"], data["total"] = answer.get("items") or [], answer.get("total", 0)
         return triagepages.decision_page(data)
 

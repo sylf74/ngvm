@@ -154,8 +154,9 @@ it stops and names it; put its line in the connectors file. The former `collecto
 | Units | `ngvm-collector@<connector>`, `ngvm-collector-poll` | `ngvm-collector-srv-fleet@<connector>`, `ngvm-collector-srv-fleet-poll` |
 
 An installation without `--instance` stays as it is; a second tenant on the same VM takes an
-instance. Each instance has its own token, pushes to its own tenant and is upgraded on its own:
-`systemctl restart 'ngvm-collector-srv-fleet@*'`.
+instance. Each instance has its own token and pushes to its own tenant. The units are one-shot
+services started by their timers: a new image needs `systemctl daemon-reload` only, never
+`systemctl restart`, which starts every scan of the VM at once.
 
 ### By hand
 
@@ -425,7 +426,8 @@ source missing or older than its `max_age_hours`; with no detection at all, it s
   ```
 
   Then check the unit line (`systemctl cat ngvm-collector@lan-ssh.service | grep detect:`) and start
-  one run (§3). The image is read at each run: nothing else to restart.
+  one run (§3). The image is read at each run: nothing else to restart — and no `systemctl restart`
+  of the units, which starts every connector's scan at once.
 - **Podman: a pull refused after a robot account change** (`unauthorized`, `denied`): Podman reads
   `/run/containers/0/auth.json` (the login of the session, lost at reboot) before
   `/root/.config/containers/auth.json`, so a stale login there wins. Since v0.29.0 the install script

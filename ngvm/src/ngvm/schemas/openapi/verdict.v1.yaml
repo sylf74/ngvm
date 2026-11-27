@@ -308,7 +308,7 @@ paths:
         - {name: priority, in: query, schema: {type: string}, description: "Priorities of the client's SLA, comma-separated (since v0.21.0)"}
         - {name: sla_overdue, in: query, schema: {type: boolean}, description: "Past their SLA due date, on the day in the client's time zone (since v0.21.0)"}
         - {name: sla_due_before, in: query, schema: {type: string, format: date}, description: "SLA due on or before this day (since v0.21.0)"}
-        - {name: sort, in: query, schema: {type: string, enum: [level, epss, cvss, due_date, cve, asset, priority, sla_due]}, description: "priority and sla_due since v0.21.0"}
+        - {name: sort, in: query, schema: {type: string, enum: [level, epss, cvss, due_date, cve, asset, priority, sla_due, updated]}, description: "priority and sla_due since v0.21.0; updated (the CVE record modified last first) since v0.29.5"}
         - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 2000, default: 25}, description: "Up to 2000 here (since v0.20.2: the services that read every decision), 200 elsewhere"}
         - $ref: "#/components/parameters/offset"
       responses:

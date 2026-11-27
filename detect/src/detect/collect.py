@@ -46,7 +46,25 @@ from .scanners import Target, load_dnf_file, load_trivy_file, merge
 
 METHODS = ("trivy", "dnf-updateinfo")
 LOW_PRIORITY = "nice -n 19 ionice -c3"
-TRIVY_HOST = f"{LOW_PRIORITY} trivy rootfs --quiet --timeout 15m --format json --scanners vuln --pkg-types os /"
+# v0.29.5: a host's scan is its own operating system: the storage of containers and VMs is skipped (the
+# images are scanned on their own, `images:`); without it the rootfs of a hypervisor or a container
+# host may list its packages many times over.
+SKIP_DIRS = (
+    "/var/lib/containers",
+    "/var/lib/docker",
+    "/var/lib/containerd",
+    "/var/lib/kubelet",
+    "/var/lib/rancher",
+    "/var/lib/libvirt",
+    "/var/lib/lxc",
+    "/run/containers",
+    "/home/*/.local/share/containers",
+)
+TRIVY_HOST = (
+    f"{LOW_PRIORITY} trivy rootfs --quiet --timeout 15m --format json --scanners vuln --pkg-types os "
+    + " ".join(f"--skip-dirs '{d}'" for d in SKIP_DIRS)
+    + " /"
+)
 # Images: language packages too. CUDA binaries (hundreds of MB, no package metadata) are skipped:
 # their analysis exceeds Trivy's time limit, and the pip packages' metadata stays outside them.
 TRIVY_IMAGE = (
@@ -293,19 +311,18 @@ def collect(
         label = f"{t.host} [{method}]" if target.kind == "host" else f"{t.host} [{method} {target.ref}]"
         started = clock()
         cmd = ssh_command(tf, t, remote)
+        ext = "json" if method == "trivy" else "txt"
+        path = raw_dir / tf.client / method / f"{raw_name(target)}.{ext}"
+        path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            proc = runner(cmd, capture_output=True, text=True, timeout=tf.timeout_seconds)
+            proc = _run_to_file(runner, cmd, path, tf.timeout_seconds)
         except (OSError, subprocess.TimeoutExpired) as exc:
             failed(where, str(exc), started, label)
             continue
         # dnf exits 100 when updates are available; anything else non-zero is a failure.
-        if proc.returncode not in (0, 100) or (method == "trivy" and not proc.stdout.strip()):
-            failed(where, f"exit {proc.returncode}: {_tail(proc.stderr)}", started, label)
+        if proc.returncode not in (0, 100) or (method == "trivy" and not _has_text(path)):
+            failed(where, f"exit {proc.returncode}: {_tail(proc.stderr or '')}", started, label)
             continue
-        ext = "json" if method == "trivy" else "txt"
-        path = raw_dir / tf.client / method / f"{raw_name(target)}.{ext}"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(proc.stdout, encoding="utf-8")
         try:
             loader = load_trivy_file if method == "trivy" else load_dnf_file
             detection = loader(path, tf.client, target)
@@ -318,6 +335,22 @@ def collect(
         by_source.setdefault(method, []).append(detection)
         done(label, detection, started)
     return [merge(ds) for ds in by_source.values()], errors
+
+
+def _run_to_file(runner, cmd: list[str], path: Path, timeout: int):  # noqa: ANN001, ANN202
+    """v0.29.5: the scan's output written to `path` as it comes, never held in memory (a host's Trivy
+    output may be hundreds of MB). A runner that captures (the tests) has its output written there."""
+    with open(path, "w", encoding="utf-8") as out:
+        proc = runner(cmd, stdout=out, stderr=subprocess.PIPE, text=True, timeout=timeout)
+        captured = getattr(proc, "stdout", None)
+        if isinstance(captured, str) and captured:
+            out.write(captured)
+    return proc
+
+
+def _has_text(path: Path) -> bool:
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        return bool(handle.read(4096).strip())
 
 
 def _add_components(tf: TargetsFile, t: HostTarget, target: Target, detection: Detection, runner, log) -> None:  # noqa: ANN001

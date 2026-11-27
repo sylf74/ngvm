@@ -199,8 +199,117 @@ def target_from_path(path: str | Path, kind: str = "host") -> Target:
 
 
 def load_trivy_file(path: str | Path, client_id: str, target: Target | None = None) -> Detection:
-    data = json.loads(Path(path).read_text(encoding="utf-8"))
-    return parse_trivy(data, client_id, target or target_from_path(path))
+    target = target or target_from_path(path)
+    if target.kind == "host":  # v0.29.5: a host's output read one vulnerability at a time
+        return stream_trivy(path, client_id, target)
+    data = json.loads(Path(path).read_text(encoding="utf-8"))  # an image: its libraries too
+    return parse_trivy(data, client_id, target)
+
+
+# -- Trivy, read as a stream (v0.29.5) -------------------------------------------------------------
+# A host's Trivy output may be hundreds of MB (a CentOS 8 hypervisor at home): loaded at once by
+# json.loads it took 6.4 GB and the collector was killed every morning. What a host's detection needs
+# is the metadata (OS, date) and, of each vulnerability, seven fields: they are read one object at a
+# time with the C decoder (raw_decode), the rest of the text is never kept.
+_CHUNK = 1 << 20
+_KEEP = ("VulnerabilityID", "PkgName", "InstalledVersion", "FixedVersion", "Status", "Severity", "CVSS")
+
+
+class _Stream:
+    """The text of a file, read by chunks, with the JSON objects decoded one by one."""
+
+    def __init__(self, handle: Any, chunk: int = _CHUNK) -> None:
+        self.handle, self.chunk = handle, chunk
+        self.buf, self.pos, self.eof = "", 0, False
+        self.decoder = json.JSONDecoder()
+
+    def _more(self) -> bool:
+        if self.eof:
+            return False
+        text = self.handle.read(self.chunk)
+        if not text:
+            self.eof = True
+            return False
+        self.buf = self.buf[self.pos :] + text  # what is consumed is dropped
+        self.pos = 0
+        return True
+
+    def find(self, needle: str) -> bool:
+        """Move past the next `needle`; False at the end of the file."""
+        while True:
+            at = self.buf.find(needle, self.pos)
+            if at >= 0:
+                self.pos = at + len(needle)
+                return True
+            self.pos = max(self.pos, len(self.buf) - len(needle))  # keep a needle cut between chunks
+            if not self._more():
+                return False
+
+    def char(self) -> str:
+        """The next character that is not a blank nor a comma, left in place; "" at the end."""
+        while True:
+            while self.pos < len(self.buf) and self.buf[self.pos] in " \t\r\n,:":
+                self.pos += 1
+            if self.pos < len(self.buf):
+                return self.buf[self.pos]
+            if not self._more():
+                return ""
+
+    def value(self) -> Any:
+        """The JSON value starting here, decoded; more text read while it is cut."""
+        self.char()
+        while True:
+            try:
+                value, end = self.decoder.raw_decode(self.buf, self.pos)
+                self.pos = end
+                return value
+            except json.JSONDecodeError:
+                if not self._more():
+                    raise
+
+
+def stream_trivy(path: str | Path, client_id: str, target: Target, observed_at: str | None = None) -> Detection:
+    """parse_trivy for a host, in bounded memory: the header, then each vulnerability on its own."""
+    head: dict[str, Any] = {}
+    with open(path, encoding="utf-8") as handle:
+        s = _Stream(handle)
+        if s.char() != "{":
+            raise ValueError("not a Trivy JSON document")
+        s.pos += 1
+        while True:  # the members before Results: SchemaVersion, CreatedAt, Metadata…
+            c = s.char()
+            if c in ("}", ""):
+                break
+            key = s.value()
+            if key == "Results":
+                break
+            head[key] = s.value()
+        if head.get("SchemaVersion") != 2:
+            raise ValueError(f"unsupported Trivy JSON schema version {head.get('SchemaVersion')!r} (expected 2)")
+        b = _Builder(client_id, "trivy", target, observed_at or head.get("CreatedAt") or now())
+        os_info = (head.get("Metadata") or {}).get("OS") or {}
+        os_name = " ".join(x for x in (os_info.get("Family"), os_info.get("Name")) if x) or None
+        if os_name and os_info.get("EOSL"):
+            os_name += " (end of support)"
+        while s.find('"Vulnerabilities"'):
+            if s.char() != "[":
+                continue
+            s.pos += 1
+            while s.char() not in ("]", ""):
+                v = s.value()
+                if not isinstance(v, dict):
+                    continue
+                b.add(
+                    v.get("VulnerabilityID", ""),
+                    v.get("PkgName", ""),
+                    v.get("InstalledVersion", ""),
+                    v.get("FixedVersion", "") or "",
+                    v.get("Status", "") or "",
+                    v.get("Severity", "") or "",
+                    trivy_cvss({k: v[k] for k in _KEEP if k in v}),
+                )
+            s.pos += 1
+    return b.detection(os_name)
 
 
 def load_dnf_file(path: str | Path, client_id: str, target: Target | None = None) -> Detection:

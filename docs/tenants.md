@@ -55,7 +55,10 @@ ngvm tenant check ~/clients/lab --project acme/ngvm/clients/lab --host prod.gitl
 
 It reads the project's files and, with `--glab`, the names of the CI/CD variables of the project
 and of each of its parent groups (never a value; `--variables <file>` reads names from a file
-instead, e.g. the output of `glab variable list`). Then, one line each, `OK`, `WARN` or `ERROR`:
+instead, e.g. the output of `glab variable list > vars.txt 2>&1`: glab writes its lists to stderr,
+which `--glab` reads since v0.29.5). A group whose variables you may not read (403) is a note.
+`NGVM_PROJECT` set as a CI/CD variable rather than in `.gitlab-ci.yml` (a group's, often) is a
+warning to check its value, not an error. Then, one line each, `OK`, `WARN` or `ERROR`:
 
 - `client.yaml` valid and its id the project's name (`deploy-k8s` names the tenant after the project);
 - `.gitlab-ci.yml`: the include and `NGVM_REF` at the same tag, the include's project and

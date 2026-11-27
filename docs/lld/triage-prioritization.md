@@ -486,6 +486,11 @@ The first matching rule wins per attribute, so a tag rule goes before a `hostnam
 collector never sets the exposure itself: what a source says ranks below the rules of the profile,
 and the client's choices stay in its profile.
 
+**The CVE modified last first, on `/decision` (v0.29.5).** A search lists its decisions sorted by
+the date the CVE record was last modified (`sort=updated` of `decisions`, newest first, the level
+next, an undated record last), shown in a column; the form offers the other orders (decision, BOD
+26-04 or SLA due date, EPSS, CVSS, CVE id, asset).
+
 **Where each attribute came from, on `/decision` (v0.29.3).** A decision of the decision service
 (`decisions/{id}`) carries `asset_attributes`: the exposure, zone, owner, mission prevalence and
 public well-being impact of its asset, each with its value, its origin as recorded and its kind
