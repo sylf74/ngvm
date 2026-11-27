@@ -13,7 +13,7 @@
 #
 #     include:
 #       - project: vulnops/ngvm
-#         ref: v0.30.0
+#         ref: v0.30.1
 #         file: templates/client-pipeline.yml
 #     variables:
 #       NGVM_REF: v0.19.0        # same version as the include
@@ -495,6 +495,7 @@ deploy-k8s:
       put intel-token "${NGVM_INTEL_TOKEN:-}"
       put intel-radar-token "$(cat "$N/intel-radar-token" 2>/dev/null)"
       put teams-webhook "${NGVM_TEAMS_WEBHOOK:-}"
+      put teams-client-webhook "${NGVM_TEAMS_CLIENT_WEBHOOK:-}"
       put relay-token "${NGVM_RELAY_TOKEN:-}"
       if [ -n "${NGVM_PROXY_CA:-}" ]; then
         CAB="$(mktemp)"; cat /etc/ssl/certs/ca-certificates.crt > "$CAB"

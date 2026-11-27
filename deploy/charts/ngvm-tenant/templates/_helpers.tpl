@@ -280,6 +280,8 @@ name given twice breaks the next "helm upgrade" that changes the list. */}}
 {{- if .Values.secret.name }}
 - name: NGVM_TEAMS_WEBHOOK_FILE
   value: /secrets/teams-webhook
+- name: NGVM_TEAMS_CLIENT_WEBHOOK_FILE
+  value: /secrets/teams-client-webhook
 {{- end }}
 {{- if .Values.secret.name }}
 # An LLM behind mutual TLS (v0.23.14): keys llm-client-cert, llm-client-key and llm-ca of the

@@ -485,6 +485,7 @@ daily:
 #   intel-token     token of the tenant's jobs on the shared intelligence service (intel.url, v0.22.0)
 #   intel-radar-token   token of the watch team's sender, which publishes the radar's events (tenant via)
 #   teams-webhook   address of the analysts' Teams webhook (Workflows), optional (v0.22.0)
+#   teams-client-webhook   address of the client's Teams webhook, for alerts.auto_send (v0.30.1)
 secret:
   name: ""
 

@@ -30,14 +30,16 @@ class TeamsError(RuntimeError):
     pass
 
 
-def webhook() -> str:
-    path = env("TEAMS_WEBHOOK_FILE")
+def webhook(name: str = "TEAMS_WEBHOOK") -> str:
+    """The analysts' webhook, or the client's (`TEAMS_CLIENT_WEBHOOK`, v0.30.1: the alerts sent by
+    themselves, `alerts.auto_send`)."""
+    path = env(f"{name}_FILE")
     if path and Path(path).exists():  # Kubernetes: an optional key of the tenant's secret
         try:
             return Path(path).read_text(encoding="utf-8").strip()
         except OSError as exc:
             raise TeamsError(f"Teams webhook: {exc}") from exc
-    return env("TEAMS_WEBHOOK").strip()
+    return env(name).strip()
 
 
 # v0.29.3: the kind of the mail as the header's colour. Adaptive Cards take named colours only; Teams'
@@ -72,7 +74,13 @@ def _md(text: str) -> str:
 
 
 def card(
-    profile: Any, alert: dict[str, Any], number: int, total: int, link: str, now: dt.datetime | None = None
+    profile: Any,
+    alert: dict[str, Any],
+    number: int,
+    total: int,
+    link: str,
+    now: dt.datetime | None = None,
+    status: str = "to validate",
 ) -> dict[str, Any]:
     kind = _kind(alert)
     level = str(alert.get("level", "")).upper()
@@ -90,7 +98,7 @@ def card(
         facts.append({"title": "Magnitude", "value": str(radar.get("score", ""))})
     title = PREFIX.sub("", str(alert.get("title", "")))  # the kind is the header and a fact, not the title
     body: list[dict[str, Any]] = [
-        {"type": "TextBlock", "text": f"{KIND_NAMES[kind].upper()} — alert {number}/{total} to validate",
+        {"type": "TextBlock", "text": f"{KIND_NAMES[kind].upper()} — alert {number}/{total} {status}",
          "weight": "Bolder", "color": KIND_COLOURS[kind], "size": "Medium"},
         {"type": "TextBlock", "text": _md(title[:300]), "wrap": True, "size": "Medium", "weight": "Bolder"},
         {"type": "FactSet", "facts": facts},
@@ -126,8 +134,27 @@ def card(
     }
 
 
-def _post(payload: dict[str, Any], transport: httpx.BaseTransport | None = None) -> str:
-    url = webhook()
+def client_card(profile: Any, alert: dict[str, Any], now: dt.datetime | None = None) -> dict[str, Any]:
+    """v0.30.1: the card of an alert sent to the client's channel by itself: what the analysts' says
+    of the alert, without the tenant, the watch level, the review button nor how it was written."""
+    payload = card(profile, alert, 1, 1, "", now)
+    content = payload["attachments"][0]["content"]
+    head = content["body"][0]
+    head["text"] = KIND_NAMES[_kind(alert)].upper()
+    facts = content["body"][2]["facts"]
+    content["body"][2]["facts"] = [f for f in facts if f["title"] not in ("Watch level", "Tenant", "Magnitude")]
+    if alert.get("client_name"):
+        content["body"][2]["facts"].insert(1, {"title": "For", "value": str(alert["client_name"])})
+    return payload
+
+
+def notify_client(profile: Any, alert: dict[str, Any], transport: httpx.BaseTransport | None = None) -> str:
+    """Post an alert sent by itself to the client's channel; "" when no client webhook is set."""
+    return _post(client_card(profile, alert), transport, webhook("TEAMS_CLIENT_WEBHOOK"))
+
+
+def _post(payload: dict[str, Any], transport: httpx.BaseTransport | None = None, url: str | None = None) -> str:
+    url = webhook() if url is None else url
     if not url:
         return ""
     if not url.startswith("https://"):
@@ -182,6 +209,7 @@ def notify(
     total: int,
     link: str,
     transport: httpx.BaseTransport | None = None,
+    status: str = "to validate",
 ) -> str:
     """Post one alert; "" when no webhook is set. Raises TeamsError."""
-    return _post(card(profile, alert, number, total, link), transport)
+    return _post(card(profile, alert, number, total, link, status=status), transport)
