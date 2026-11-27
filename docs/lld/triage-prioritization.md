@@ -318,7 +318,7 @@ Computed once per CVE and reused for every asset and client of the run.
 
 | Decision point | Values | Sources, in order | When nothing is known |
 | --- | --- | --- | --- |
-| Exploitation | `none`, `poc`, `active` | Every source with an opinion; the highest value wins, a source never lowers another; ties go to the first listed: CISA KEV (`active`), GTI, CISA ADP (Vulnrichment), a reference tagged `exploit` (`poc`, flagged for review) | `none`, flagged for review |
+| Exploitation | `none`, `poc`, `active` | Every source with an opinion; the highest value wins, a source never lowers another; ties go to the first listed: CISA KEV (`active`), GTI, CISA ADP (Vulnrichment), a reference tagged `exploit` (`poc`, flagged for review). Then, per client (v0.30.0), a scanner that knows an exploit of the CVE on one of its assets (Defender's `exploitabilityLevel`: public, verified, in a kit): `poc`, source `defender`, over `none` or a reference; a kit, short of active, flagged for review | `none`, flagged for review |
 | Automatable | `yes`, `no` | CISA ADP; else the CVSS heuristic on the record's best vector (CNA first, newest version), else on the scanner's vector (a v4 or v3 vector before a v2 one); else the LLM (flagged) | `yes` if `policy.unknown_inputs: conservative`, `no` if `optimistic`; flagged |
 | Technical Impact | `partial`, `total` | Same as Automatable, from the same source | `total` / `partial`, same rule; flagged |
 
@@ -598,6 +598,7 @@ that the zones exist, the networks are CIDR and no flow goes to the internet. `i
 | View | Source | Meaning |
 | --- | --- | --- |
 | `network` | OpenVAS, the external scan | The scanner reached the port from `from_zone`: the `zone` of the OpenVAS section, `internet` for the external scan, empty when none is named |
+| `network` | Sentinel's firewall logs (v0.30.0) | Traffic from internet addresses reached the port (`from_zone: internet`), with its proof in `evidence`: `1284 connections from 412 internet addresses, 2026-11-20 to 2026-11-26 (CommonSecurityLog)` |
 | `local` | SSH collection (`ss -ltnu`) | The host listens on the port, on `bind`: `any`, `loopback` or an address |
 
 `services: null` says the source lists none; `[]` that it listed none. An OpenVAS host with open
@@ -621,6 +622,7 @@ an asset has one edge to its zone, flows go from zone to zone. Measured: 70,000 
 | Value | Path |
 | --- | --- |
 | `open`, source `external-scan` | The external scan reached it, directly or behind a `published` endpoint (section 5.3) |
+| `open`, source `traffic` | Traffic from the internet was seen reaching one of its ports (v0.30.0, a firewall log through Sentinel): the port with the most connections is the path, `internet -> <asset> <port> -> <asset>`, its proof the note. It wins over a declaration: a declared `controlled` or `small` is contradicted (a check, gap `declared-not-open`) |
 | `open`, source `graph` | Seen off the premises within `off_premises_days`; in a zone declared `open`; or in a zone a flow from the internet reaches, on a port the asset serves (or whose ports are not known) |
 | `small`, source `graph` | A source listed its sockets (SSH) and none listens beyond the loopback, and no scanner reached it. Only on proof |
 | `controlled`, source `graph` | A scanner reached it from a zone, or it listens on the network, or a declared flow reaches its zone; and a recent external scan did not reach it |
@@ -639,8 +641,8 @@ of the run before: `verdict assets build --previous <assets dir>` (the daily job
 
 **Declared or observed.** A declaration is an intention, the observation is the state. A declared
 exposure (profile, CMDB, rule) stands over what the graph derives from declared zones and flows; an
-observation contradicts it without changing it (`checks`, a gap), except off the premises and the
-external scan, which raise it. Nobody has to correct the profile for the exposure to be right.
+observation contradicts it without changing it (`checks`, a gap), except off the premises, the
+external scan and the traffic from the internet (v0.30.0), which raise it. Nobody has to correct the profile for the exposure to be right.
 
 **The path.** Each asset carries `exposure_path`: its steps from the internet or a zone, each
 `{node, kind, label, via, source, seen}`, for example `internet -> www.example.org:443 -> rproxy01

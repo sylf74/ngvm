@@ -42,6 +42,7 @@ from ngvm.models import INTERNET, OFF_PREMISES, Asset, AssetObservation, Attribu
 SCHEMA = "ngvm.asset_graph/1"
 GRAPH = "graph"  # the source of an exposure computed from the graph
 EXTERNAL = "external-scan"
+TRAFFIC = "traffic"  # v0.30.0: the source of an exposure seen in the traffic from the internet
 # Sources whose addresses do not say where a machine is: the CMDB (an inventory), the external scan
 # (public addresses), the network scanner (it reached the machine, so it is on the premises) and the
 # declared inventory.
@@ -412,6 +413,19 @@ def build_graph(
     return graph, gaps
 
 
+def _internet_traffic(a: Asset) -> list[dict[str, str]]:
+    """The services of the asset a source saw reached from the internet by traffic (a firewall log,
+    v0.30.0), the external scan left out (its path is its own), most connections first."""
+    found = [s for s in a.services if s.get("view") == "network" and s.get("from_zone") == INTERNET
+             and s.get("source") != EXTERNAL]  # fmt: skip
+    return sorted(found, key=lambda s: (-_connections(s), s["port"]))
+
+
+def _connections(s: dict[str, str]) -> int:
+    head = str(s.get("evidence") or "").split(" ", 1)[0]
+    return int(head) if head.isdigit() else 0
+
+
 def _open_zone(zones: Zones, zone: Attribute | None) -> bool:
     return zone is not None and zones.is_open(zone.value)
 
@@ -470,6 +484,28 @@ def _exposure(
         else:
             out["path"].append(_step(graph, a.id, "publishes", "published" if f.published else EXTERNAL))
         return out, None
+
+    # 1b. Traffic from the internet seen reaching one of its ports (v0.30.0, a firewall log read
+    # through Sentinel): open, observed, with its proof; it wins over a declaration.
+    traffic = _internet_traffic(a)
+    if traffic:
+        s = traffic[0]
+        sid = f"service:{a.id}:{s['port']}"
+        note = f"{s['port']} reached from the internet: {s.get('evidence') or s['source']}"
+        out["attribute"] = Attribute("open", TRAFFIC, note)
+        out["path"] = [_step(graph, INTERNET), _step(graph, sid, "reaches", s["source"], s["seen"]),
+                       _step(graph, a.id, "listens")]  # fmt: skip
+        gap = None
+        if declared and current.value != "open":
+            out["check"] = _check(a, current, "contradicted", note)
+            gap = {
+                "kind": "declared-not-open",
+                "asset": a.id,
+                "name": a.name,
+                "declared": current.value,
+                "detail": f"{current.source} {current.value}, but {note}",
+            }
+        return out, gap
 
     # 2. Seen off the premises within the window: open, observed; it wins over a declaration.
     last = graph.off_premises.get(a.id)

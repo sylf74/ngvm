@@ -63,7 +63,7 @@ def test_radar_summary_line() -> None:
 
 def test_operations_manual_current() -> None:
     text = (CHART.parents[3] / "docs" / "operations.md").read_text(encoding="utf-8")
-    assert re.match(r"# Operator's manual \(v0\.2[2-9]\.\d+\)", text)  # kept current by each release
+    assert re.match(r"# Operator's manual \(v0\.(2[2-9]|[3-9]\d)\.\d+\)", text)  # kept current by each release
     for needle in ("ngvm-team-intel", "NGVM_K8S_SUSPEND", "dispatch of run", "$setElementOrder", "scan-cloud"):
         assert needle in text, needle
 

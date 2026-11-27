@@ -28,7 +28,7 @@ from __future__ import annotations
 import re
 import time
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ngvm import ssvc
@@ -74,6 +74,26 @@ def scanner_metrics(findings: list[Finding]) -> dict[str, CvssMetric]:
             current = out.get(finding.cve_id)
             if current is None or (current.version == "2.0" and version != "2.0"):
                 out[finding.cve_id] = CvssMetric(version, vector, None, None, obs.cvss_source)
+    return out
+
+
+EXPLOIT_RANK = {"": 0, "public": 1, "verified": 2, "kit": 3}
+WEAK_EXPLOITATION = (
+    "no CISA assessment of the exploitation",
+    "exploitation inferred from a reference tagged \u201cexploit\u201d",
+)
+EXPLOIT_EN = {"public": "public exploit", "verified": "exploit verified", "kit": "exploit in an exploit kit"}
+
+
+def scanner_exploits(findings: list[Finding]) -> dict[str, tuple[str, str]]:
+    """CVE -> (what a scanner knows of its exploit, the scanner), the strongest (v0.30.0: Defender's
+    exploitabilityLevel). Shared by the assets of the client: an exploit is a fact of the CVE."""
+    out: dict[str, tuple[str, str]] = {}
+    for finding in findings:
+        for obs in finding.observations:
+            value = getattr(obs, "exploit", "") or ""
+            if EXPLOIT_RANK.get(value, 0) > EXPLOIT_RANK[out.get(finding.cve_id, ("", ""))[0]]:
+                out[finding.cve_id] = (value, obs.source)
     return out
 
 
@@ -135,6 +155,7 @@ class Triage:
         self.llm_stopped: str | None = None  # why the LLM is no longer used in this run
         self._inputs: dict[str, CveInputs] = {}
         self._decisions: dict[tuple, str] = {}
+        self._raised: dict[tuple, CveInputs] = {}
 
     # -- per-CVE inputs (shared by all clients) ---------------------------------------------
     def cve_inputs(self, record: VulnRecord, scanner_cvss: CvssMetric | None = None) -> CveInputs:
@@ -201,6 +222,27 @@ class Triage:
 
         return CveInputs(record, exploitation, automatable, technical_impact, review)
 
+    def with_exploit(self, inputs: CveInputs, exploit: tuple[str, str] | None) -> CveInputs:
+        """The inputs with the Exploitation a scanner's exploit raises (v0.30.0): a public, verified or
+        kit exploit is a proof of concept (`poc`); it never lowers, and active stays the KEV's, GTI's or
+        CISA's. An exploit kit, short of active, is a reason to review."""
+        if not exploit or not exploit[0]:
+            return inputs
+        value, source = exploit
+        key = (inputs.record.cve_id, value, source, inputs.exploitation.value, inputs.exploitation.source)
+        if key in self._raised:
+            return self._raised[key]
+        out = inputs
+        note = f"{source}: {EXPLOIT_EN.get(value, value)}"
+        if RANK[inputs.exploitation.value] < RANK["poc"] or inputs.exploitation.source == "references":
+            reasons = [r for r in inputs.review_reasons if r not in WEAK_EXPLOITATION]
+            out = replace(inputs, exploitation=Assessed("poc", source, note), review_reasons=reasons)
+        if value == "kit" and out.exploitation.value != "active":
+            kit = f"{source}: the exploit is in an exploit kit, exploitation in the wild likely: to check"
+            out = replace(out, review_reasons=[*out.review_reasons, kit])
+        self._raised[key] = out
+        return out
+
     # -- run --------------------------------------------------------------------------------
     def run(
         self,
@@ -225,6 +267,7 @@ class Triage:
             llm_model=self.llm.model if self.llm else None,
         )
         scanner_cvss = scanner_metrics(findings)
+        exploits = scanner_exploits(findings)  # v0.30.0: per client, never in the shared inputs
         missing: dict[str, int] = {}
         # v0.28.0: what each finding cost. `inputs_ms` the CVE's SSVC inputs, paid by the first
         # finding of the CVE (the others find them computed; an LLM estimate is in it); `decide_ms`
@@ -241,6 +284,7 @@ class Triage:
                 raise ValueError(f"finding {finding.id} refers to an unknown asset {finding.asset_ref!r}")
             t0 = time.perf_counter()
             inputs = self.cve_inputs(record, scanner_cvss.get(finding.cve_id))
+            inputs = self.with_exploit(inputs, exploits.get(finding.cve_id))
             t1 = time.perf_counter()
             row = self._row(profile, inputs, asset, finding)
             row.timing = {"inputs_ms": _ms(t1 - t0), "decide_ms": _ms(time.perf_counter() - t1), "llm_ms": 0.0}

@@ -213,6 +213,17 @@ connectors:
   #   type: sentinelone
   #   url: https://console.lab.example
   #   token_file: /etc/ngvm/collector/sentinelone-token
+  # - name: cloud-sentinel                 # Microsoft Sentinel: machines, software, internet traffic (v0.30.0, docs/sentinel.md)
+  #   type: sentinel
+  #   tenant_id: 00000000-0000-0000-0000-000000000000
+  #   client_id: 00000000-0000-0000-0000-000000000000
+  #   client_secret_file: /etc/ngvm/collector/azure-client-secret
+  #   workspace_id: 00000000-0000-0000-0000-000000000000
+  # - name: cloud-defender                 # Defender Vulnerability Management: devices, open CVEs (v0.30.0, docs/defender.md)
+  #   type: defender
+  #   tenant_id: 00000000-0000-0000-0000-000000000000
+  #   client_id: 00000000-0000-0000-0000-000000000000
+  #   client_secret_file: /etc/ngvm/collector/azure-client-secret
   # - name: lan-sbom                       # SBOM files, CycloneDX or SPDX JSON (v0.23.11)
   #   type: sbom
   #   directory: /var/lib/ngvm/import/sbom
@@ -223,9 +234,13 @@ connectors:
 
 A connector `itop` pushes the source `cmdb`, a connector `wazuh` the source `wazuh`, a connector
 `sentinelone` the source `sentinelone`, a connector `cyberwatch` the source `cyberwatch`, a connector
-`snmp` the source `snmp`, a connector `sbom` the source `sbom`: declare them in `collectors.yaml`
+`snmp` the source `snmp`, a connector `sbom` the source `sbom`, a connector `sentinel` the source
+`sentinel`, a connector `defender` the source `defender` (v0.30.0): declare them in `collectors.yaml`
 with the collector's other sources (`sources: [trivy, dnf-updateinfo, openvas, cmdb, wazuh,
-sentinelone, cyberwatch, snmp, sbom]`). The libraries of the SBOMs and of the images Trivy scans
+sentinelone, cyberwatch, snmp, sbom, sentinel, defender]`). The Microsoft connectors need no machine
+in the client's network: a collector that reaches `login.microsoftonline.com`,
+`api.loganalytics.io`, `api.securitycenter.microsoft.com` (and `management.azure.com` for the
+Resource Graph) in HTTPS is enough. The libraries of the SBOMs and of the images Trivy scans
 are matched against OSV by the daily run, in the cluster (`detect osv`, LLD detection §3.10): the
 collector does not reach OSV.
 

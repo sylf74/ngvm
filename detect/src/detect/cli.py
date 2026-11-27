@@ -19,6 +19,8 @@
   sentinelone  SentinelOne's application inventory, as a detection of source sentinelone (fetch, v0.23.3)
   cyberwatch   Cyberwatch's assets and open CVEs, as a detection of source cyberwatch (fetch, v0.23.5)
   snmp         appliances and network devices by SNMP, their exact firmware (fetch, v0.23.6)
+  sentinel     Microsoft Sentinel's machines, software and internet traffic (fetch, tables, v0.30.0)
+  defender     Defender Vulnerability Management's devices and open CVEs (fetch, v0.30.0)
 
 Output: <out>/<client>/<source>.json (default work/detect).
 """
@@ -451,6 +453,48 @@ def cmd_cyberwatch(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_sentinel(args: argparse.Namespace) -> int:
+    import yaml
+
+    from .azure import AzureError
+    from .sentinel import USED, SentinelConfig, SentinelError, fetch, tables
+
+    try:
+        data = yaml.safe_load(Path(args.config).read_text(encoding="utf-8")) or {}
+        cfg = SentinelConfig.from_dict(data, args.config)
+        if args.sentinel_command == "tables":
+            rows = tables(cfg, days=args.days)
+            for r in rows:
+                name = str(r.get("DataType") or "")
+                use = USED.get(name, "")
+                print(f"{name:<45} {r.get('MB') or 0:>10} MB  {str(r.get('Last') or '')[:16]}  {use}")
+            missing = [t for t in USED if t not in {str(r.get("DataType")) for r in rows}]
+            if missing:
+                print("not in the workspace: " + ", ".join(missing))
+            return 0
+        _write(args.out, fetch(cfg, args.tenant))
+    except (OSError, ValueError, yaml.YAMLError, SentinelError, AzureError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    return 0
+
+
+def cmd_defender(args: argparse.Namespace) -> int:
+    import yaml
+
+    from .azure import AzureError
+    from .defender import DefenderConfig, DefenderError, fetch
+
+    try:
+        data = yaml.safe_load(Path(args.config).read_text(encoding="utf-8")) or {}
+        cfg = DefenderConfig.from_dict(data, args.config)
+        _write(args.out, fetch(cfg, args.tenant))
+    except (OSError, ValueError, yaml.YAMLError, DefenderError, AzureError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    return 0
+
+
 def cmd_snmp(args: argparse.Namespace) -> int:
     import yaml
 
@@ -647,6 +691,26 @@ def main(argv: list[str] | None = None) -> int:
     nf.add_argument("--tenant", required=True)
     nf.add_argument("--out", default="work/detect")
     nf.set_defaults(func=cmd_snmp)
+
+    se = sub.add_parser("sentinel", help="Microsoft Sentinel: list the workspace's tables, or read it (fetch)")
+    se_sub = se.add_subparsers(dest="sentinel_command", required=True)
+    st = se_sub.add_parser("tables", help="the tables of the workspace with data, and what the connector reads")
+    st.add_argument("--config", required=True, help="YAML with the settings of a sentinel connector")
+    st.add_argument("--days", type=int, default=7)
+    st.set_defaults(func=cmd_sentinel)
+    sef = se_sub.add_parser("fetch", help="read it into a detection of source sentinel")
+    sef.add_argument("--config", required=True, help="YAML with the settings of a sentinel connector")
+    sef.add_argument("--tenant", required=True)
+    sef.add_argument("--out", default="work/detect")
+    sef.set_defaults(func=cmd_sentinel)
+
+    de = sub.add_parser("defender", help="Defender Vulnerability Management's devices and open CVEs (fetch)")
+    de_sub = de.add_subparsers(dest="defender_command", required=True)
+    df = de_sub.add_parser("fetch", help="read them into a detection of source defender")
+    df.add_argument("--config", required=True, help="YAML with the settings of a defender connector")
+    df.add_argument("--tenant", required=True)
+    df.add_argument("--out", default="work/detect")
+    df.set_defaults(func=cmd_defender)
 
     args = parser.parse_args(argv)
     return args.func(args)

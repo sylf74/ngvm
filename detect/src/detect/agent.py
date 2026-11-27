@@ -47,6 +47,17 @@ collector.yaml, on the collector's machine (secrets in files readable by the age
       url: https://cyberwatch.example.org
       access_key_file: /etc/ngvm/collector/cyberwatch-access-key
       secret_key_file: /etc/ngvm/collector/cyberwatch-secret-key
+    - name: siem
+      type: sentinel                       # Microsoft Sentinel: machines, software, internet traffic (v0.30.0)
+      tenant_id: 00000000-0000-0000-0000-000000000000
+      client_id: 00000000-0000-0000-0000-000000000000
+      client_secret_file: /etc/ngvm/collector/azure-client-secret
+      workspace_id: 00000000-0000-0000-0000-000000000000
+    - name: mdvm
+      type: defender                       # Defender Vulnerability Management: devices and open CVEs (v0.30.0)
+      tenant_id: 00000000-0000-0000-0000-000000000000
+      client_id: 00000000-0000-0000-0000-000000000000
+      client_secret_file: /etc/ngvm/collector/azure-client-secret
     - name: network
       type: snmp                           # appliances and network devices: exact firmware, read only (v0.23.6)
       targets: [192.0.2.1, 192.0.2.64/28]  # addresses, names or networks
@@ -78,17 +89,22 @@ import yaml
 
 from ngvm.io import Detection, write_detection
 
+from .azure import AzureError
 from .cmdb import CmdbError, ItopConfig
 from .cmdb import fetch as fetch_cmdb
 from .collect import collect, load_targets
 from .cyberwatch import CyberwatchConfig, CyberwatchError
 from .cyberwatch import fetch as fetch_cyberwatch
+from .defender import DefenderConfig, DefenderError
+from .defender import fetch as fetch_defender
 from .intake.client import IntakeError, push
 from .intake.registry import ID
 from .openvas import load_openvas_file
 from .sbom import SbomConfig
 from .sbom import read as read_sbom
 from .scanners import load_dnf_file, load_trivy_file, merge
+from .sentinel import SentinelConfig, SentinelError
+from .sentinel import fetch as fetch_sentinel
 from .sentinelone import SentinelOneConfig, SentinelOneError
 from .sentinelone import fetch as fetch_sentinelone
 from .snmp import SnmpConfig, SnmpError
@@ -241,6 +257,50 @@ class CyberwatchConnector:
 
 
 @dataclass
+class SentinelConnector:
+    """Microsoft Sentinel's machines, software and internet traffic (read only): source `sentinel`."""
+
+    name: str
+    config: SentinelConfig
+
+    def run(self, tenant: str, work: Path, log: Callable[[str], None] = print) -> tuple[list[Detection], list[str]]:
+        started = time.monotonic()
+        where = f"workspace {self.config.workspace_id}"
+        try:
+            detection = fetch_sentinel(self.config, tenant, log=log)
+        except (SentinelError, AzureError) as exc:
+            log(f"FAIL sentinel [{where}]: {exc} ({time.monotonic() - started:.0f} s)")
+            return [], [f"{self.name}: {exc}"]
+        exposed = sum(1 for o in detection.observations if o.services)
+        log(
+            f"ok   sentinel [{where}]: {len(detection.observations)} machines, {exposed} reached from the internet "
+            f"({time.monotonic() - started:.0f} s)"
+        )
+        return [detection], []
+
+
+@dataclass
+class DefenderConnector:
+    """Defender Vulnerability Management's devices and open CVEs (read only): source `defender`, a scan."""
+
+    name: str
+    config: DefenderConfig
+
+    def run(self, tenant: str, work: Path, log: Callable[[str], None] = print) -> tuple[list[Detection], list[str]]:
+        started = time.monotonic()
+        try:
+            detection = fetch_defender(self.config, tenant, log=log)
+        except (DefenderError, AzureError) as exc:
+            log(f"FAIL defender [{self.config.url}]: {exc} ({time.monotonic() - started:.0f} s)")
+            return [], [f"{self.name}: {exc}"]
+        log(
+            f"ok   defender [{self.config.url}]: {len(detection.observations)} devices, "
+            f"{len(detection.findings)} findings ({time.monotonic() - started:.0f} s)"
+        )
+        return [detection], []
+
+
+@dataclass
 class SbomConnector:
     """SBOM files (CycloneDX, SPDX) of a directory: one detection of source `sbom`, libraries only."""
 
@@ -352,6 +412,16 @@ def load_config(path: str | Path) -> AgentConfig:
                 connectors.append(SentinelOneConnector(name, SentinelOneConfig.from_dict(c, where)))
             except ValueError as exc:
                 raise AgentError(str(exc)) from exc
+        elif kind == "sentinel":
+            try:
+                connectors.append(SentinelConnector(name, SentinelConfig.from_dict(c, where)))
+            except ValueError as exc:
+                raise AgentError(str(exc)) from exc
+        elif kind == "defender":
+            try:
+                connectors.append(DefenderConnector(name, DefenderConfig.from_dict(c, where)))
+            except ValueError as exc:
+                raise AgentError(str(exc)) from exc
         elif kind == "file-import":
             if c.get("source") not in SOURCES_BY_SUFFIX or not c.get("folder"):
                 raise AgentError(f"{where}: `source` ({', '.join(SOURCES_BY_SUFFIX)}) and `folder` are required")
@@ -363,7 +433,7 @@ def load_config(path: str | Path) -> AgentConfig:
         else:
             raise AgentError(
                 f"{where}: unknown type {kind!r}"
-                " (targets, file-import, itop, wazuh, sentinelone, cyberwatch, snmp, sbom)"
+                " (targets, file-import, itop, wazuh, sentinelone, cyberwatch, sentinel, defender, snmp, sbom)"
             )
     if not connectors:
         raise AgentError(f"{path}: at least one connector is required")

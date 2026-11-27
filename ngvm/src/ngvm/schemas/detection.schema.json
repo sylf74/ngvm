@@ -138,6 +138,10 @@
         "cvss_source": {
           "type": "string",
           "description": "Origin of cvss_vector, e.g. 'trivy:nvd' or 'trivy:redhat'."
+        },
+        "exploit": {
+          "enum": ["", "public", "verified", "kit"],
+          "description": "What the source knows of an exploit of the CVE (since v0.30.0, Defender): it can only raise the Exploitation, to poc."
         }
       }
     },
@@ -319,7 +323,8 @@
               "from_zone": {"type": "string"},
               "bind": {"type": "string"},
               "source": {"type": "string"},
-              "seen": {"type": "string"}
+              "seen": {"type": "string"},
+              "evidence": {"type": "string", "description": "How the source knows the port is reached (since v0.30.0): the connections a firewall log saw from internet addresses."}
             }
           }
         },
