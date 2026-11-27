@@ -38,6 +38,7 @@ from ngvm import applications as apps
 from ngvm.actions import ActionError, ActionStore
 from ngvm.audit import AuditLog
 from via.alert import journal, mailhtml
+from via.alert.autosend import BY
 from via.alert.contacts import Contact, ContactsError, load_contacts
 from via.alert.i18n import name as language_name
 from via.alert.translate import text_hash
@@ -66,6 +67,7 @@ EVENT_TEXT = {
     "dismissed": "dismissed",
     "sent": "sent to the client",
     "send-failed": "sending failed",
+    "client-teams": "posted to the client's Teams channel",
 }
 STATE_TEXT = {
     "waiting": "waiting for the sender's translation (within a minute)",
@@ -525,6 +527,12 @@ class Review:
                 f'<p class="note">Draft written by: {html.escape(written_by(a["prose"]))} '
                 "(for the analysts, not in the bulletin)</p>"
                 if a.get("prose")
+                else ""
+            )
+            + (  # v0.30.1: nobody validated it, to re-read
+                '<p class="note">Sent automatically (alerts.auto_send): to re-read; '
+                "to correct it, send a new alert.</p>"
+                if any(e.get("event") == "sent" and str(e.get("by", "")).startswith(BY) for e in a.get("events") or [])
                 else ""
             )
         )

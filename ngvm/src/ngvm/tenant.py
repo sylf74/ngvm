@@ -314,6 +314,14 @@ def questionnaire(p: Prompter) -> dict[str, Any]:
     p.ask("watch.watchlist", "Products watched without being assets ('vendor product')", [], "list", required=False)
     p.ask("watch.share_technologies", "Share the declared technologies with the shared service?", False, "bool")
     p.ask("watch.teams", "Post the alerts to a Teams channel?", False, "bool")
+    if p.ask("watch.auto_send", "Send some kinds to the client without an analyst, out of hours?", False, "bool"):
+        kinds = {"alerte", "hot_topic", "information"}
+        p.ask("watch.auto_kinds", "Kinds sent by themselves", ["alerte", "hot_topic"], "list",
+              check=lambda v: "" if v and set(v) <= kinds else "alerte, hot_topic, information")  # fmt: skip
+        p.ask("watch.auto_from", "Weekdays: from (HH:MM)", "18:30")
+        p.ask("watch.auto_to", "Weekdays: to (HH:MM, the next morning)", "08:00")
+        p.ask("watch.auto_weekend", "And the whole weekend?", True, "bool")
+        p.ask("watch.teams_client", "Also to the client's Teams channel (its webhook)?", False, "bool")
     p.ask("watch.gti", "GTI for this tenant?", False, "bool")
     transport = p.ask("mail.transport", "Mail transport", "smtp", choices=["smtp", "graph", "none"])
     if transport == "smtp":
@@ -460,6 +468,11 @@ def client_yaml(a: dict[str, Any]) -> str:
         alerts["watchlist"] = list(w["watchlist"])
     if w.get("share_technologies"):
         alerts["share_technologies"] = True
+    if w.get("auto_send"):  # v0.30.1
+        windows: list[dict[str, str]] = [{"days": "mon-fri", "from": str(w["auto_from"]), "to": str(w["auto_to"])}]
+        if w.get("auto_weekend"):
+            windows.append({"days": "sat-sun"})
+        alerts["auto_send"] = {"kinds": list(w["auto_kinds"]), "windows": windows, "teams": bool(w.get("teams_client"))}
     doc: dict[str, Any] = {
         "schema_version": 2,
         "client": {"id": t["id"], "name": t["name"], "updated": dt.date.today().isoformat(), "language": t["language"]},
@@ -748,6 +761,9 @@ def variables(a: dict[str, Any]) -> list[Var]:
         out.append(Var("NGVM_MAIL_FROM", m["from"]))
     if w.get("teams"):
         out.append(Var("NGVM_TEAMS_WEBHOOK", None, "secret", "the Teams Workflows webhook URL", masked=False))
+    if w.get("teams_client"):
+        out.append(Var("NGVM_TEAMS_CLIENT_WEBHOOK", None, "secret", "the client's Teams Workflows webhook URL",
+                       masked=False))  # fmt: skip
     if w.get("gti"):
         out += [Var("NGVM_GTI_ENABLED", "true"), Var("GTI_API_KEY", None, "secret", "the GTI API key")]
     if a.get("collectors"):

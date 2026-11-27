@@ -5,6 +5,25 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.30.1 — 2026-11-27
+
+- **Alerts sent without an analyst, in windows** (`alerts.auto_send`, `docs/alerts.md`): the kinds
+  listed (e.g. Alerte and Hot Topic) go to the client by themselves when a window of the profile is
+  open (`{days: mon-fri, from: "18:30", to: "08:00"}`, `{days: sat-sun}`, in the client's time
+  zone), at most `max_per_passage` (5) a passage; outside the windows, nothing changes. By mail to
+  the recipients of the level, as `send-alerts` would (Word file, PDF), each contact in its language
+  (the LLM's translation, unchecked, else the English reference), and on the client's Teams channel
+  (`NGVM_TEAMS_CLIENT_WEBHOOK`, Kubernetes key `teams-client-webhook`). The bulletin never says how it
+  was written nor that nobody validated it; the analysts get a copy `[Sent automatically]`, their
+  Teams card says it, the review page marks it to re-read, the journal records `by: automatic
+  sending`. A failure leaves the alert to an analyst. `send-alerts` does not send it again.
+- `ngvm tenant new` asks for it (kinds, weekday hours, the weekend, the client's Teams).
+
+**Upgrade**: `ref` and `NGVM_REF` to `v0.30.1`; collectors' image `detect:v0.30.1` optional (no
+change in the collector). Nothing else: without `alerts.auto_send`, every alert still waits for an
+analyst. To use it: the section in `client.yaml`, and for Teams the masked variable
+`NGVM_TEAMS_CLIENT_WEBHOOK` of the tenant project.
+
 ## v0.30.0 — 2026-11-27
 
 The Microsoft connectors, for a client without a vulnerability scanner whose Sentinel is operated

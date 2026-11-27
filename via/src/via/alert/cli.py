@@ -10,7 +10,8 @@
   check-sources  read every source of the watch catalogue once and say which ones work
 
 The analysts validate by running the manual "send-alerts" job of the watch pipeline: the alert mail
-links to it. Nothing reaches a client without that step.
+links to it. Nothing reaches a client without that step, but the kinds the profile sends by
+themselves in its windows (`alerts.auto_send`, v0.30.1, `via.alert.autosend`).
 """
 
 from __future__ import annotations
@@ -35,12 +36,13 @@ from ngvm.profile import ProfileError, load_profile
 from ngvm.run import Phases
 from via.intel.sources import Sources
 
-from . import journal, kinds, mailhtml, radar, teams, word
+from . import autosend, journal, kinds, mailhtml, radar, teams, word
 from .contacts import ContactsError, load_contacts, recipients
 from .feeds import load_catalogue
 from .fiche import _when, build, kind_of
 from .inventory import Inventory, describe, fetch, load
 from .mail import MailError, message, send
+from .translate import TranslationError, translate
 from .watch import State, discover, gti_passage, relay_down, relevant
 
 
@@ -361,6 +363,8 @@ def cmd_watch(args: argparse.Namespace) -> int:
     pipeline = os.environ.get("CI_PIPELINE_URL", "")
     log_path = Path(args.journal) if args.journal else Path(args.state).parent / "alerts-log.jsonl"
     events = [journal.event("drafted", a, cves=a.get("cves")) for a in index]
+    # v0.30.1: the kinds the profile sends by themselves, in its windows, before the analysts' mails
+    auto_sent, auto_failed = _auto_passage(index, out, profile, settings, contacts, mailed, record, args, errors)
     digest, digest_why = kinds.split_for_mail(index, profile, mailed)  # v0.29.3: the cap of a passage
     if digest:
         print(f"  analysts: {len(digest)} alerts in one digest ({digest_why})")
@@ -387,15 +391,28 @@ def cmd_watch(args: argparse.Namespace) -> int:
             if pipeline
             else _send_link(a["id"])
         )
-        note = (
+        box = (
             '<div style="background:#fdf6e3;border:1px solid #ecd9a3;border-radius:10px;padding:14px 18px;'
-            f'font-size:14px;line-height:1.5;color:#5c4813"><b>To validate before sending to {profile.name}</b> '
-            f"(recipients: {to}).<br>Alert {number} of {len(index)} of this run, "
-            f"id <code>{a['id']}</code>.<br>{how}{_edit_help(a)}<br>This note is not in the mail sent.</div>"
+            'font-size:14px;line-height:1.5;color:#5c4813">'
         )
+        if a["id"] in auto_sent:  # v0.30.1: the analysts' copy of what went by itself
+            tag = "Sent automatically"
+            note = (
+                f"{box}<b>Sent automatically to {profile.name}</b>: {auto_sent[a['id']]}.<br>Alert {number} of "
+                f"{len(index)} of this run, id <code>{a['id']}</code>. Nothing to validate: to correct it, send "
+                "a new alert.<br>This note is not in the mail sent.</div>"
+            )
+        else:
+            tag = "To validate"
+            failed = f"<b>Automatic sending failed</b>: {auto_failed[a['id']]}.<br>" if a["id"] in auto_failed else ""
+            note = (
+                f"{box}{failed}<b>To validate before sending to {profile.name}</b> "
+                f"(recipients: {to}).<br>Alert {number} of {len(index)} of this run, "
+                f"id <code>{a['id']}</code>.<br>{how}{_edit_help(a)}<br>This note is not in the mail sent.</div>"
+            )
         attachments = [out / a["docx"]] if a.get("docx") else []
         msg = message(
-            f"[To validate][{profile.id}] {mailhtml.subject(sheet_md, a, fallback=a['title'])}",
+            f"[{tag}][{profile.id}] {mailhtml.subject(sheet_md, a, fallback=a['title'])}",
             mailhtml.render(sheet_md, a, note=note),
             sheet_md,
             analysts,
@@ -430,7 +447,8 @@ def cmd_watch(args: argparse.Namespace) -> int:
             continue
         link = _review_url(a["id"]) or pipeline
         try:
-            result = teams.notify(profile, a, number, len(index), link)
+            status = "sent automatically" if a["id"] in auto_sent else "to validate"
+            result = teams.notify(profile, a, number, len(index), link, status=status)
         except teams.TeamsError as exc:
             print(f"  ERROR Teams: {exc}", file=sys.stderr)
             errors.append(str(exc))
@@ -451,6 +469,107 @@ def cmd_watch(args: argparse.Namespace) -> int:
     journal.publish(log_path, out)
     print(f"  {phases.line()}")  # v0.26.0: which phase took the time, and the memory it needed
     return 3 if errors else 0
+
+
+def _auto_passage(
+    index: list[dict], out: Path, profile: Any, settings: Any, contacts: list, mailed: set[str], record: Any,
+    args: argparse.Namespace, errors: list[str],
+) -> tuple[dict[str, str], dict[str, str]]:  # fmt: skip
+    """v0.30.1: send by themselves the alerts of the kinds `alerts.auto_send` names, when one of its
+    windows is open; (sent: id -> what the analysts' copy says, failed: id -> why, left to an analyst)."""
+    sent: dict[str, str] = {}
+    failed: dict[str, str] = {}
+    if radar.is_radar(profile) or not index:
+        return sent, failed
+    try:
+        auto = autosend.settings(profile)
+    except autosend.AutoSendError as exc:
+        errors.append(str(exc))
+        return sent, failed
+    if auto is None:
+        return sent, failed
+    window = auto.window()
+    if window is None:
+        print(f"  auto-send: outside its windows ({'; '.join(w.text() for w in auto.windows)}, {auto.timezone}): "
+              "every alert waits for an analyst")  # fmt: skip
+        return sent, failed
+    todo, left = autosend.chosen(index, auto, mailed)
+    for aid, why in left:
+        failed[aid] = why
+        print(f"  auto-send: {aid} left to an analyst ({why})")
+    llm: list[LlmClient] = []
+    try:
+        for a in todo:
+            ok, said = _send_auto(a, out, profile, settings, contacts, auto, window, record, args.profile, llm)
+            (sent if ok else failed)[a["id"]] = said
+            print(f"  auto-send: {a['id']}: {said}")
+            if ok and auto.teams:
+                try:
+                    result = teams.notify_client(profile, a)
+                    if result:
+                        record(journal.event("client-teams", a, result=result, by=autosend.BY))
+                except teams.TeamsError as exc:
+                    print(f"  ERROR client's Teams: {exc}", file=sys.stderr)
+                    errors.append(f"client's Teams: {exc}")
+                    record(journal.event("client-teams", a, error=str(exc), by=autosend.BY))
+    finally:
+        for c in llm:
+            c.close()
+    if sent:  # the send-alerts job of the pipeline does not send them again
+        for a in index:
+            if a["id"] in sent:
+                a["auto_sent"] = sent[a["id"]]
+        (out / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1), encoding="utf-8")
+    return sent, failed
+
+
+def _send_auto(
+    a: dict, out: Path, profile: Any, settings: Any, contacts: list, auto: autosend.AutoSend,
+    window: autosend.Window, record: Any, profile_path: str, llm: list,
+) -> tuple[bool, str]:  # fmt: skip
+    """Mail one alert to its recipients, one mail per language; (sent to every one, what to say)."""
+    from via.service.sender import _word
+
+    to = recipients(a["level"], contacts, profile)
+    if not to:
+        return False, f"no recipient for level {a['level']} (contacts.yaml, alerts.recipients)"
+    groups: dict[str, list[str]] = {}
+    for c in to:
+        groups.setdefault(c.language if auto.languages == "translated" else "en", []).append(c.email)
+    attach = list(profile.alerts.get("attach") or ["docx"])
+    try:
+        ref_html, ref_text, ref_files, _ = _final_content(a, out, None, attach)
+    except ValueError as exc:
+        return False, str(exc)
+    by = f"{autosend.BY} ({window.text()}, {auto.timezone})"
+    done, problems = [], []
+    for lang, emails in sorted(groups.items()):
+        text, body, files, used = ref_text, ref_html, ref_files, "en"
+        if lang != "en":
+            try:
+                if not llm and settings.llm.enabled:
+                    llm.append(LlmClient(settings.llm))
+                text, _ = translate(llm[0] if llm else None, ref_text, lang)
+                body = mailhtml.render(text, a, lang)
+                files = _word(a, out, lang, text, profile, profile_path, attach, _word_template, _today)
+                used = lang
+            except (TranslationError, ValueError, OSError, word.ConversionError) as exc:
+                text, body, files = ref_text, ref_html, ref_files
+                print(f"  auto-send: {a['id']}: no translation into {lang} ({exc}), the English reference sent")
+        msg = message(mailhtml.subject(text, a, used, a.get("title", "")), body, text, emails, attachments=files)
+        try:
+            result = send(msg, out / "outbox")
+        except MailError as exc:
+            problems.append(f"{', '.join(emails)}: {exc}")
+            record(journal.event("send-failed", a, to=emails, language=used, by=by, error=str(exc)))
+            continue
+        done += emails
+        record(journal.event("sent", a, to=emails, result=result, language=used, by=by,
+                             files=[f.name for f in files]))  # fmt: skip
+    if problems:
+        return False, "not sent to " + "; ".join(problems) + (f" (sent to {', '.join(done)})" if done else "")
+    now = teams.posted(auto.timezone)
+    return True, f"{now}, window {window.text()}, to {', '.join(done)}"
 
 
 def _already_mailed(path: str | None) -> set[str]:
@@ -524,6 +643,12 @@ def cmd_send(args: argparse.Namespace) -> int:
     if not index:
         print(f"{profile.id}: no alert to send (the watch of this pipeline drafted none)")
         return 0
+    if not wanted:  # v0.30.1: what went by itself is not sent again, unless an analyst names it
+        for a in [a for a in index if a.get("auto_sent")]:
+            print(f"{a['id']}: already sent automatically ({a['auto_sent']}), not sent again")
+        index = [a for a in index if not a.get("auto_sent")]
+        if not index:
+            return 0
     failed = 0
     sent_path = out / "sent.json"
     sent = json.loads(sent_path.read_text(encoding="utf-8")) if sent_path.exists() else []

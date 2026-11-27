@@ -113,7 +113,7 @@ def test_the_questions_asked_one_by_one(tmp_path) -> None:
             "homelab-ca", "y", "y", "", "n", "n", "n", "", "",  # gitlab and the cluster
             "", "", "", "ana@example.org:admins",  # sign-in: the dev IdP
             "y", "http://llm.example.org:8000/v1", "qwen3-14b", "n", "n",  # LLM, no chat
-            "", "", "", "soc@example.org", "", "", "n", "n", "n", "none",  # watch, no mail
+            "", "", "", "soc@example.org", "", "", "n", "n", "n", "n", "none",  # watch, no auto-send, no mail
             "", "", "", "", "", "0",  # prioritisation, no rule
             "0",  # no collector
             "n", "n",  # no dispatch, no reporting

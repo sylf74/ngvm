@@ -339,6 +339,50 @@ published (in the client's time zone); then the first four sources of the sheet'
 their links, and the moment the card was posted ("Posted 2026-11-25 08:20 (07:20 UTC)"), Teams'
 own time being hard to see on a card.
 
+## Sent without an analyst, in windows (v0.30.1)
+
+By default nothing reaches the client before an analyst validates it. `alerts.auto_send` lets the
+watch of a tenant send some kinds by itself at some hours only, typically the nights and the
+weekends when nobody validates (the radar never does: its events are validated by a person):
+
+```yaml
+alerts:
+  auto_send:
+    kinds: [alerte, hot_topic]
+    windows:
+      - {days: mon-fri, from: "18:30", to: "08:00"}
+      - {days: sat-sun}
+    timezone: Europe/Paris       # default: sla.timezone, else UTC
+    languages: translated        # or reference: English to every contact
+    max_per_passage: 5           # beyond, the others wait for an analyst
+    teams: true                  # also the client's Teams channel, when its webhook is set
+```
+
+- **A window** is a time of day on the days it names: `from: "18:30", to: "08:00"` on `mon-fri` is,
+  Monday to Friday, from 18:30 to midnight and from midnight to 08:00; without `from` and `to`, the
+  whole day. Quote the hours in YAML. Outside every window, nothing changes: every alert waits for
+  an analyst, and the log says `auto-send: outside its windows`.
+- **In a window**, each alert of a kind listed goes at once to the recipients of its level
+  (`contacts.yaml`, `alerts.recipients`), as `send-alerts` would send it, with its Word file or PDF.
+  The facts of the sheet are the code's, its prose the LLM's behind its guard (the source's text when
+  the guard refuses it). A contact of another language gets the LLM's translation, unchecked; the
+  English reference when the translation is refused, or with `languages: reference`.
+- **The bulletin says nothing of it**: neither how it was written nor that nobody validated it.
+- **The analysts get a copy**, subject `[Sent automatically][<tenant>]`, saying when, in which window
+  and to whom; their Teams card says `sent automatically`. The review page marks the alert sent, with
+  `Sent automatically (alerts.auto_send): to re-read`; to correct it, send a new alert. The journal
+  records `sent`, by `automatic sending (<window>, <time zone>)`.
+- **The client's Teams channel** (`teams: true`): the webhook of a channel of the client, the masked
+  variable `NGVM_TEAMS_CLIENT_WEBHOOK` (Kubernetes: the key `teams-client-webhook` of the tenant's
+  secret, put there by the deployment). Its card: the kind in its colour, the title, the client, the
+  CVEs, when it was published, the first sources with their links; no tenant, no watch level, no
+  button to the review page. Without the variable, mail only.
+- **A failure** (no recipient, a mail refused) leaves the alert to an analyst: the analysts' mail
+  says `Automatic sending failed: …` above the usual note. So does the cap: beyond
+  `max_per_passage` alerts in one passage, the others wait.
+- `send-alerts` (GitLab mode) does not send again what went by itself (`already sent
+  automatically`), unless the analyst names it in `NGVM_SEND_ONLY`.
+
 ## A cap of mails per passage (v0.29.3)
 
 A burst that `gather_bursts` does not recognise (several products, assets that differ) still sends
