@@ -119,6 +119,10 @@
         "cvss_source": {
           "type": "string",
           "description": "Origin of cvss_vector, e.g. 'trivy:nvd' or 'trivy:redhat'."
+        },
+        "exploit": {
+          "enum": ["", "public", "verified", "kit"],
+          "description": "What the source knows of an exploit of the CVE (since v0.30.0, Defender): it can only raise the Exploitation, to poc."
         }
       }
     },

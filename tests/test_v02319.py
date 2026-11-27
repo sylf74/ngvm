@@ -358,4 +358,4 @@ def test_the_run_says_what_the_check_found(tmp_path) -> None:
 def test_release_recorded() -> None:
     assert "## v0.23.19 — " in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     chart = (ROOT / "deploy/charts/ngvm-tenant/Chart.yaml").read_text()
-    assert re.search(r"^version: 0\.(23\.(19|[2-9]\d)|2[4-9]\.\d+)$", chart, re.M)
+    assert re.search(r"^version: 0\.(23\.(19|[2-9]\d)|2[4-9]\.\d+|[3-9]\d\.\d+)$", chart, re.M)

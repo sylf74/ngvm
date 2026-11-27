@@ -24,7 +24,7 @@ The questions, by block, each with a default (Enter keeps it, `-` empties it):
 | 4. LLM | Endpoint(s), model, an API key, the chat and its host |
 | 5. Watch | Alerts drafted, kinds mailed, cap per passage, analysts, client recipients, watchlist, sharing of technologies, Teams, GTI; mail by SMTP, Microsoft Graph or none |
 | 6. Prioritisation | Delays (BOD 26-04 or a client SLA to adapt), Hot Topic's EPSS, defaults of the assets, rules on a host name or a source's tag |
-| 7. Collectors | Per collector: short name, VM, an instance (several tenants on the VM), daily time, connectors (ssh, openvas, cyberwatch, sentinelone, wazuh, itop) and their settings; the collectors' addresses |
+| 7. Collectors | Per collector: short name, VM, an instance (several tenants on the VM), daily time, connectors (ssh, openvas, cyberwatch, sentinelone, wazuh, itop, sentinel, defender) and their settings; for `sentinel` and `defender` (v0.30.0), the Entra application, the tenants, the workspace, one secret asked once for both; the collectors' addresses |
 | 8. Dispatch | Tickets in an iTop (URL, account, organisation, caller, what goes by itself), the page of the requests for remediation |
 | 9. Reporting | The portal (its database's DSN and CA are secrets), Grafana's URL |
 

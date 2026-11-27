@@ -388,6 +388,9 @@ class FindingObservation:
     source_severity: str = ""
     cvss_vector: str = ""  # from the source (Trivy: NVD, then vendor), for CVE records without CVSS
     cvss_source: str = ""  # e.g. trivy:nvd
+    # What the source knows of an exploit of the CVE (v0.30.0, Defender): public | verified | kit.
+    # It can only raise the Exploitation, to poc.
+    exploit: str = ""
 
 
 @dataclass

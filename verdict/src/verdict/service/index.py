@@ -797,6 +797,8 @@ def provenance(origin: str) -> tuple[str, str]:
         )
     if source in ("external-scan", "published"):
         return "observed", "external scan" if source == "external-scan" else "published endpoint of the profile"
+    if source == "traffic":  # v0.30.0
+        return "observed", f"traffic from the internet ({note})" if note else "traffic from the internet"
     if source == "networks":
         return "observed", f"its address is in the networks of the zone ({note})" if note else "networks of a zone"
     return "source", f"source {source}" + (f": {note}" if note else "")

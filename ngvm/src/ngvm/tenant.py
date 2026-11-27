@@ -52,7 +52,11 @@ CONNECTORS: dict[str, dict[str, Any]] = {
     "sentinelone": {"sources": ["sentinelone"], "secrets": {"token_file": "sentinelone-token"}},
     "wazuh": {"sources": ["wazuh"], "secrets": {"password_file": "wazuh-password"}},
     "itop": {"sources": ["cmdb"], "secrets": {"password_file": "itop-password"}},
+    # v0.30.0: Microsoft's, one Entra application (and its secret) for both
+    "sentinel": {"sources": ["sentinel"], "secrets": {"client_secret_file": "azure-client-secret"}},
+    "defender": {"sources": ["defender"], "secrets": {"client_secret_file": "azure-client-secret"}},
 }
+GUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
 
 class TenantError(ValueError):
@@ -207,6 +211,10 @@ def is_url(value: Any) -> str:
 
 def is_https(value: Any) -> str:
     return "" if str(value).startswith("https://") else "an https URL"
+
+
+def is_guid(value: Any) -> str:
+    return "" if GUID.match(str(value)) else "a GUID (00000000-0000-0000-0000-000000000000)"
 
 
 def is_host(value: Any) -> str:
@@ -368,6 +376,20 @@ def questionnaire(p: Prompter) -> dict[str, Any]:
             p.ask(f"{base}.wazuh.url", "Wazuh: URL (indexer :9200 or manager :55000)", None, check=is_https)
             p.ask(f"{base}.wazuh.api", "Wazuh: API", "indexer", choices=["indexer", "manager"])
             p.ask(f"{base}.wazuh.user", "Wazuh: read-only user", "ngvm-read")
+        if "sentinel" in kinds or "defender" in kinds:
+            p.ask(f"{base}.azure.client_id", "Entra: application (client) id", None, check=is_guid)
+        if "sentinel" in kinds:
+            p.ask(f"{base}.sentinel.tenant_id", "Sentinel: tenant of the workspace (yours under Lighthouse)", None,
+                  check=is_guid)  # fmt: skip
+            p.ask(f"{base}.sentinel.workspace_id", "Sentinel: workspace id", None, check=is_guid)
+            p.ask(f"{base}.sentinel.exposure", "Sentinel: firewall tables read for the exposure",
+                  ["CommonSecurityLog", "AZFWNatRule"], "list", required=False)  # fmt: skip
+            p.ask(f"{base}.sentinel.resource_graph", "Sentinel: also the Azure tags and patches (role Reader)?",
+                  False, "bool")  # fmt: skip
+        if "defender" in kinds:
+            p.ask(f"{base}.defender.tenant_id", "Defender: the client's tenant id", None, check=is_guid)
+            p.ask(f"{base}.defender.url", "Defender: API URL", "https://api.securitycenter.microsoft.com",
+                  check=is_https)  # fmt: skip
         if "itop" in kinds:
             p.ask(f"{base}.itop.url", "iTop: URL", None, check=is_https)
             p.ask(f"{base}.itop.user", "iTop: read-only user", "ngvm-cmdb")
@@ -562,7 +584,11 @@ def connectors_yaml(a: dict[str, Any], c: dict[str, Any]) -> str:
         if kind in ("ssh", "openvas"):
             continue
         conf = dict(c.get(kind) or {})
-        entry: dict[str, Any] = {"name": f"{c['name']}-{kind}", "type": kind, "url": conf.get("url")}
+        entry: dict[str, Any] = {"name": f"{c['name']}-{kind}", "type": kind}
+        if kind != "sentinel":
+            entry["url"] = conf.get("url")
+        if kind in ("sentinel", "defender"):
+            entry.update(tenant_id=conf.get("tenant_id"), client_id=(c.get("azure") or {}).get("client_id"))
         if kind == "cyberwatch":
             if conf.get("groups"):
                 entry["groups"] = list(conf["groups"])
@@ -572,6 +598,12 @@ def connectors_yaml(a: dict[str, Any], c: dict[str, Any]) -> str:
             entry["site_ids"] = list(conf["site_ids"])
         elif kind == "wazuh":
             entry.update(api=conf.get("api", "indexer"), user=conf.get("user"))
+        elif kind == "sentinel":
+            entry["workspace_id"] = conf.get("workspace_id")
+            if conf.get("exposure") is not None:
+                entry["exposure"] = list(conf["exposure"])
+            if conf.get("resource_graph"):
+                entry["resource_graph"] = True
         elif kind == "itop":
             entry["user"] = conf.get("user")
             if conf.get("organization"):
@@ -822,12 +854,12 @@ def collector_files_commands(a: dict[str, Any], c: dict[str, Any]) -> list[str]:
         f'ssh {vm} "sudo install -d -m 0750 -o 10001 -g 10001 {d} && sudo test -s {d}/token || '
         f'(openssl rand -hex 32 | sudo tee {d}/token > /dev/null && {owner} {d}/token && sudo chmod 0600 {d}/token)"',
     ]
-    for kind in c["connectors"]:
-        for name in CONNECTORS[kind]["secrets"].values():
-            cmds.append(
-                f"printf '{name}: ' && IFS= read -rs v && echo && printf '%s' \"$v\" | ssh {vm} "
-                f'"sudo tee {d}/{name} > /dev/null && {owner} {d}/{name} && sudo chmod 0600 {d}/{name}" && unset v'
-            )
+    names = list(dict.fromkeys(n for kind in c["connectors"] for n in CONNECTORS[kind]["secrets"].values()))
+    for name in names:  # one Entra secret for Sentinel and Defender (v0.30.0): asked once
+        cmds.append(
+            f"printf '{name}: ' && IFS= read -rs v && echo && printf '%s' \"$v\" | ssh {vm} "
+            f'"sudo tee {d}/{name} > /dev/null && {owner} {d}/{name} && sudo chmod 0600 {d}/{name}" && unset v'
+        )
     return cmds
 
 

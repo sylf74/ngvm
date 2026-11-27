@@ -5,6 +5,38 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.30.0 — 2026-11-27
+
+The Microsoft connectors, for a client without a vulnerability scanner whose Sentinel is operated
+(`docs/sentinel.md`, `docs/defender.md`).
+
+- **Microsoft Sentinel** (`type: sentinel`, source `sentinel`): the workspace read with fixed KQL
+  queries, read only, as an Entra application (role Log Analytics Reader, in the workspace's tenant
+  or the operator's under Azure Lighthouse). The machines of `Heartbeat` and of Defender's
+  `DeviceInfo`; their software from `ConfigurationData` (Change Tracking and Inventory), matched like
+  Wazuh's and SentinelOne's; their missing updates; with `resource_graph`, their Azure tags
+  (`azure:<key>:<value>`, the owner from `owner_tag`) and the patches of Azure Update Manager. A
+  table the workspace lacks is left out, the others are read; a result the API cut is an error.
+  `detect sentinel tables` lists what the workspace has.
+- **The internet reaching a port, observed**: the firewall logs (`CommonSecurityLog`, `AZFWNatRule`,
+  or a query of your own) give the private addresses receiving connections from the internet; the
+  asset is `open`, source `traffic`, with its proof (connections, distinct sources, dates) on
+  `/decision` and in its exposure path. It wins over the profile (gap `declared-not-open`); an
+  address no table knows becomes a host of its own.
+- **Defender Vulnerability Management** (`type: defender`, source `defender`), a scan: the onboarded
+  devices and the CVEs open on each, with the version found and the security update; the software
+  inventory. Defender's exploitability (public, verified, in a kit) raises the Exploitation of the
+  CVE to `poc`, never lowers it (a kit is marked for review); the device value, tags and groups are
+  tags for the profile's rules (`defender:value:High`). The application is consented in the client's
+  tenant: the API takes no Lighthouse delegation.
+- `ngvm tenant new` asks for both (one Entra application, its secret asked once).
+
+**Upgrade**: in each tenant project, the `ref` of the include and `NGVM_REF` go to `v0.30.0`; the
+collectors' image to `detect:v0.30.0` (`systemctl daemon-reload`, no restart). Nothing else for a
+tenant without these connectors. For one with them: the Entra application and its rights
+(`docs/sentinel.md` §2, `docs/defender.md` §2), the connectors in `collector.yaml`, the sources
+`sentinel` and `defender` in `collectors.yaml`.
+
 ## v0.29.5 — 2026-11-27
 
 Corrections found while deploying v0.29.4 at home and at work.

@@ -476,4 +476,4 @@ def test_release_recorded() -> None:
     assert (ROOT / "docs" / "sentinelone.md").exists()
     for f in ("ngvm", "via", "detect", "verdict", "dispatch"):
         text = (ROOT / f / "pyproject.toml").read_text()
-        assert re.search(r'^version = "0\.(23\.([3-9]|[1-9]\d)|2[4-9]\.\d+)"', text, re.M)
+        assert re.search(r'^version = "0\.(23\.([3-9]|[1-9]\d)|2[4-9]\.\d+|[3-9]\d\.\d+)"', text, re.M)
