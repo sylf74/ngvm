@@ -22,7 +22,7 @@ TITLE_MAX = 140
 LIMIT_DEFAULT = 25
 LIMIT_MAX = 200
 DECISIONS_MAX = 2000  # pages of GET decisions, for the services that read them all (v0.20.2, pillar 4)
-SORTS = ("level", "epss", "cvss", "due_date", "cve", "asset", "priority", "sla_due")
+SORTS = ("level", "epss", "cvss", "due_date", "cve", "asset", "priority", "sla_due", "updated")
 
 
 class QueryError(ValueError):
@@ -165,6 +165,11 @@ def _paged(items: list[Any], limit: int, offset: int) -> dict[str, Any]:
     return out
 
 
+def _desc(text: str) -> tuple[int, ...]:
+    """A key sorting ISO dates newest first; an empty date last."""
+    return tuple(-ord(c) for c in text) + (1,) if text else (2,)
+
+
 def _sort_key(sort: str):  # noqa: ANN202
     level = {lv: i for i, lv in enumerate(LEVELS)}
     if sort == "level":
@@ -181,6 +186,8 @@ def _sort_key(sort: str):  # noqa: ANN202
         return lambda r: (sla_due(r) or "9999", (priority(r) or {}).get("rank", 9999), r["cve_id"], _asset(r))
     if sort == "cve":
         return lambda r: (r["cve_id"], _asset(r))
+    if sort == "updated":  # v0.29.5: the CVE record modified last first, then its level
+        return lambda r: (_desc(r.get("cve_updated") or ""), level[r["delivery_decision"]], r["cve_id"], _asset(r))
     return lambda r: (_asset(r), level[r["delivery_decision"]], r["cve_id"])
 
 

@@ -13,7 +13,7 @@
 #
 #     include:
 #       - project: vulnops/ngvm
-#         ref: v0.29.4
+#         ref: v0.29.5
 #         file: templates/client-pipeline.yml
 #     variables:
 #       NGVM_REF: v0.19.0        # same version as the include
@@ -428,7 +428,7 @@ deploy-k8s:
         echo "WARN NGVM_DEV_IDP_HOST ignored: NGVM_OIDC_ISSUER names the identity provider"
       elif [ -n "${NGVM_DEV_IDP_HOST:-}" ]; then
         command -v python3 >/dev/null || apk add --no-cache -q python3
-        python3 .ngvm/deploy/chat/dev_idp_values.py "$(echo "$CI_PROJECT_NAME" | tr 'A-Z_' 'a-z-')" "$K/values.json" "$K/oidc.env"
+        python3 .ngvm/deploy/chat/dev_idp_values.py "$(echo "$CI_PROJECT_NAME" | tr 'A-Z_' 'a-z-')" "$K/values.json" "$K/oidc.env" "$K/sync.sh"
         n="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['devIdp']['users'])" "$K/values.json")"
         keys="dev-idp-admin-password dev-idp-client-secret"; i=0
         while [ "$i" -lt "$n" ]; do keys="$keys dev-idp-password-$i"; i=$((i + 1)); done
@@ -577,6 +577,14 @@ deploy-k8s:
         --set daily.suspend="${NGVM_K8S_SUSPEND:-false}" \
         --set watch.schedule="${NGVM_WATCH_SCHEDULE:-*/10 * * * *}" \
         $LINKS $PULL $FILES $INTAKE $VERDICT $DATABASE $CHAT $WATCH $DEVIDP $SIGNIN $DISPATCH $INTEL $OUT -f "$ENVF"
+      if [ -n "$DEVIDP" ]; then
+        IDP="$(kubectl -n "$NS" get deployment -l app.kubernetes.io/component=idp-dev -o name | head -1)"
+        if [ -n "$IDP" ] && kubectl -n "$NS" rollout status "$IDP" --timeout=600s > /dev/null; then
+          kubectl -n "$NS" exec -i "$IDP" -- sh -s < "$K/sync.sh" || echo "WARN dev identity provider: accounts not synchronised"
+        else
+          echo "WARN dev identity provider not ready: accounts not synchronised, they will be at the next deployment"
+        fi
+      fi
       rm -rf "$I" "$V" "$C" "$W" "$O" "$D" "$N" "$K"
       kubectl -n "$NS" get cronjob,pvc
       if [ -n "$INTAKE" ]; then kubectl -n "$NS" get deployment,service,ingress -l app.kubernetes.io/component=detect; fi

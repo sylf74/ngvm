@@ -373,14 +373,33 @@ def _form(query: dict[str, str]) -> str:
         f"<option{' selected' if query.get('level') == lv else ''}>{lv}</option>"
         for lv in ("", "ACT", "ATTEND", "TRACK")
     )
+    chosen = query.get("sort", "updated")
+    sorts = "".join(
+        f"<option value='{k}'{' selected' if chosen == k else ''}>{esc(label)}</option>"
+        for k, label in DECISION_SORTS.items()
+    )
     return (
         "<form method='get' action='/decision' class='card'>"
         + field("cve", "CVE", 18)
         + field("asset", "Asset", 22)
         + field("q", "Text", 22)
         + f"<label>Decision <select name='level'>{levels}</select></label> "
+        + f"<label>Sorted by <select name='sort'>{sorts}</select></label> "
         "<button type='submit'>Search</button></form>"
     )
+
+
+# v0.29.5: the orders of a search; the CVE record modified last first by default
+DECISION_SORTS = {
+    "updated": "CVE modified last",
+    "level": "decision",
+    "due_date": "due date (BOD 26-04)",
+    "sla_due": "due date (client SLA)",
+    "epss": "EPSS",
+    "cvss": "CVSS",
+    "cve": "CVE id",
+    "asset": "asset",
+}
 
 
 def decision_page(data: dict[str, Any]) -> str:
@@ -397,6 +416,7 @@ def decision_page(data: dict[str, Any]) -> str:
             f"<tr><td>{badge(i.get('level', ''), LEVEL_CLASS.get(i.get('level', ''), ''))}</td>"
             f"<td><a href='/decision?{urlencode({'id': i['id']})}'>{esc(i.get('cve'))}</a></td>"
             f"<td>{esc(i.get('asset'))}</td><td>{esc(i.get('title'))}</td>"
+            f"<td>{esc(i.get('cve_updated') or '')}</td>"
             f"<td>{'yes' if i.get('needs_review') else ''}</td></tr>"
             for i in items
         )
@@ -404,7 +424,8 @@ def decision_page(data: dict[str, Any]) -> str:
         body += (
             f"<h2>{total} decision(s)</h2>"
             + (
-                "<table class='list'><tr><th></th><th>CVE</th><th>Asset</th><th>What</th><th>For review</th></tr>"
+                "<table class='list'><tr><th></th><th>CVE</th><th>Asset</th><th>What</th><th>CVE modified</th>"
+                "<th>For review</th></tr>"
                 f"{rows}</table>"
                 if rows
                 else "<p class='note'>No decision of the last run matches.</p>"

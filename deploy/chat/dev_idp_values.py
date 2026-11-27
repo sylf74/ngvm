@@ -15,9 +15,16 @@ its sign-in page, deploy-k8s warns at each deployment. Without NGVM_DEV_IDP_HOST
     NGVM_CHAT_HOST, NGVM_ALERTS_HOST, NGVM_DISPATCH_HOST   the addresses its client accepts
     NGVM_CHAT_INGRESS_*, NGVM_CHAT_CLUSTER_ISSUER, NGVM_CHAT_TLS_SECRET   its ingress, as the chat's
 
-Usage: dev_idp_values.py <tenant> <values.json> <oidc.env>
+Usage: dev_idp_values.py <tenant> <values.json> <oidc.env> [<sync.sh>]
 Writes the chart's values (devIdp) and the NGVM_OIDC_* variables to export (no secret in either: the
 passwords and the client's secret are keys of the Secret ngvm-tenant, read by Keycloak as ${...}).
+
+v0.29.5: the realm is imported at the first start only, so an account added to NGVM_DEV_IDP_USERS
+later was never created (found at work: "user_not_found"). With <sync.sh>, a script deploy-k8s runs
+in the Keycloak pod after each deployment (kcadm, the admin's password from the pod's environment):
+it creates the accounts of the variable the realm lacks, with their temporary password and groups,
+leaves every existing account as it is (its password, its groups, one made in the console), and
+lists the accounts of the realm the variable does not name. No secret is in the script.
 """
 
 from __future__ import annotations
@@ -138,6 +145,56 @@ def realm(tenant: str, users: list[dict], hosts: dict[str, str]) -> dict:
     }
 
 
+def sync_script(users: list[dict]) -> str:
+    """The accounts of NGVM_DEV_IDP_USERS the realm lacks, created; the others listed (v0.29.5)."""
+    import shlex
+
+    lines = [
+        "set -u",
+        "KC=/opt/keycloak/bin/kcadm.sh",
+        "CFG=/tmp/kcadm-ngvm-sync.config",
+        f"R={REALM}",
+        "if ! $KC config credentials --server http://localhost:8080 --realm master --user admin "
+        '--password "$KC_BOOTSTRAP_ADMIN_PASSWORD" --config $CFG > /dev/null 2>&1; then',
+        '  echo "WARN dev identity provider: accounts not checked (the admin\'s password was changed in the console?)"',
+        "  exit 0",
+        "fi",
+        'existing="$($KC get users -r $R --fields username --format csv --noquotes -q max=1000 --config $CFG)"',
+        "group_id() { $KC get groups -r $R --fields id,name --format csv --noquotes --config $CFG | "
+        "awk -F, -v n=\"$1\" '$2 == n {print $1}'; }",
+        "created=0",
+    ]
+    for i, u in enumerate(users):
+        email = shlex.quote(u["email"])
+        groups = " ".join(shlex.quote(g) for g in MEMBERSHIP[u["group"]])
+        first = shlex.quote(u["email"].split("@")[0])
+        lines += [
+            f"if ! printf '%s\\n' \"$existing\" | grep -qxF {email}; then",
+            f"  $KC create users -r $R -s username={email} -s email={email} -s emailVerified=true -s enabled=true "
+            f"-s firstName={first} -s 'lastName=(dev)' -s 'requiredActions=[\"UPDATE_PASSWORD\"]' "
+            "--config $CFG > /dev/null",
+            f'  $KC set-password -r $R --username {email} --new-password "$NGVM_DEV_IDP_PW_{i}" --temporary '
+            "--config $CFG",
+            f'  uid="$($KC get users -r $R -q username={email} -q exact=true --fields id --format csv --noquotes '
+            '--config $CFG)"',
+            f'  for g in {groups}; do gid="$(group_id "$g")"; '
+            '[ -n "$gid" ] && $KC update "users/$uid/groups/$gid" -r $R -s realm=$R -s userId="$uid" '
+            '-s groupId="$gid" -n --config $CFG; done',
+            f'  echo "dev identity provider: account {u["email"]} ({u["group"]}) created, password '
+            f'dev-idp-password-{i}"',
+            "  created=$((created + 1))",
+            "fi",
+        ]
+    named = " ".join(shlex.quote(u["email"]) for u in users)
+    lines += [
+        f'for a in $(printf \'%s\\n\' "$existing"); do case " {named} " in *" $a "*) ;; *) '
+        'echo "dev identity provider: account $a kept (made in the console, not in NGVM_DEV_IDP_USERS)";; esac; done',
+        'echo "dev identity provider: $created account(s) created, the others left as they are"',
+        "rm -f $CFG",
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def values(tenant: str, env: dict[str, str]) -> tuple[dict, dict[str, str]]:
     host = env.get("NGVM_DEV_IDP_HOST", "").strip().lower()
     if not HOST.match(host):
@@ -177,7 +234,7 @@ def values(tenant: str, env: dict[str, str]) -> tuple[dict, dict[str, str]]:
 def main(argv: list[str]) -> int:
     import os
 
-    if len(argv) != 4:
+    if len(argv) not in (4, 5):
         print(__doc__, file=sys.stderr)
         return 2
     tenant = argv[1]
@@ -191,7 +248,11 @@ def main(argv: list[str]) -> int:
     with open(argv[3], "w", encoding="utf-8") as f:
         for k, v in oidc.items():
             f.write(f"export {k}='{v}'\n")
-    for i, u in enumerate(users_of(os.environ.get("NGVM_DEV_IDP_USERS", ""))):
+    users = users_of(os.environ.get("NGVM_DEV_IDP_USERS", ""))
+    if len(argv) == 5:
+        with open(argv[4], "w", encoding="utf-8") as f:
+            f.write(sync_script(users))
+    for i, u in enumerate(users):
         print(f"dev identity provider: dev-idp-password-{i} {u['email']} ({u['group']})")
     return 0
 

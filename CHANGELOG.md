@@ -5,6 +5,32 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.29.5 — 2026-11-27
+
+Corrections found while deploying v0.29.4 at home and at work.
+
+- **The SSH connector in bounded memory**: at home the SSH run was killed by the system every morning
+  since at least 22 November (`detect` at 6.4 GB on a 7.8 GB VM), losing the whole run: a host's
+  Trivy output was held in memory whole, several times over. It now goes to the collector's disk as
+  it comes and is read one vulnerability at a time (a test: a quarter of the former memory at most
+  on a 26 MB output). A host's `trivy rootfs` skips the storage of containers and VMs
+  (`/var/lib/containers`, `/var/lib/docker`, `/var/lib/libvirt`, `/var/lib/kubelet`…), the images
+  being scanned on their own.
+- **`ngvm tenant check`**: `--glab` read glab's stdout only, glab writes its lists to stderr — "0
+  variables" and errors that were not; both are read. `NGVM_PROJECT` set as a CI/CD variable is a
+  warning to check its value, not an error; a group whose variables may not be read is a note.
+- **`/decision` sorted by the CVE's last modification**, newest first, the date in a column, the
+  other orders in the form (`decisions` takes `sort=updated`).
+- **The dev Keycloak keeps up with `NGVM_DEV_IDP_USERS`**: an account added after the realm's first
+  start was never created. After each deployment `deploy-k8s` creates in the realm the accounts of
+  the variable it lacks (temporary password, groups) and lists those it does not name; every
+  existing account is left as it is. `docs/dev-idp.md`: one Keycloak per tenant, the console's user
+  `admin`, a copy of the base.
+
+**Upgrade**: in each tenant project, the `ref` of the include and `NGVM_REF` go to `v0.29.5`; the
+collectors' image to `detect:v0.29.5` (the SSH connector), with `systemctl daemon-reload` only. A
+host taken out of the targets because of the memory (home: `hyp03`) may go back in.
+
 ## v0.29.4 — 2026-11-25
 
 - **Create a tenant with a questionnaire**: `ngvm tenant new` asks, block by block and with defaults,
