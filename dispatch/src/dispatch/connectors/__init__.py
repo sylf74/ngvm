@@ -68,4 +68,10 @@ def make(target: Target, secrets_dir: str | Path, **kwargs: Any) -> Connector:
         ca = Path(secrets_dir) / f"dispatch-{target.name}-ca"
         kwargs.setdefault("ca_file", str(ca) if ca.is_file() and ca.stat().st_size else None)
         return ItopConnector(target, secret_file(secrets_dir, f"dispatch-{target.name}"), **kwargs)
+    if target.type == "servicenow":  # v0.31.0
+        from .servicenow import ServiceNowConnector
+
+        ca = Path(secrets_dir) / f"dispatch-{target.name}-ca"
+        kwargs.setdefault("ca_file", str(ca) if ca.is_file() and ca.stat().st_size else None)
+        return ServiceNowConnector(target, secret_file(secrets_dir, f"dispatch-{target.name}"), **kwargs)
     raise ConnectorError(f"target {target.name}: unknown type {target.type!r}", retry=False)

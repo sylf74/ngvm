@@ -77,12 +77,17 @@ def scanner_metrics(findings: list[Finding]) -> dict[str, CvssMetric]:
     return out
 
 
-EXPLOIT_RANK = {"": 0, "public": 1, "verified": 2, "kit": 3}
+EXPLOIT_RANK = {"": 0, "public": 1, "verified": 2, "kit": 3, "malware": 4}
 WEAK_EXPLOITATION = (
     "no CISA assessment of the exploitation",
     "exploitation inferred from a reference tagged \u201cexploit\u201d",
 )
-EXPLOIT_EN = {"public": "public exploit", "verified": "exploit verified", "kit": "exploit in an exploit kit"}
+EXPLOIT_EN = {
+    "public": "public exploit",
+    "verified": "exploit verified",
+    "kit": "exploit in an exploit kit",
+    "malware": "exploited by malware",
+}
 
 
 def scanner_exploits(findings: list[Finding]) -> dict[str, tuple[str, str]]:
@@ -95,6 +100,22 @@ def scanner_exploits(findings: list[Finding]) -> dict[str, tuple[str, str]]:
             if EXPLOIT_RANK.get(value, 0) > EXPLOIT_RANK[out.get(finding.cve_id, ("", ""))[0]]:
                 out[finding.cve_id] = (value, obs.source)
     return out
+
+
+SCORE = re.compile(r"^(VPR)\s+(\d+(?:\.\d+)?)$")
+
+
+def scanner_disagreement(finding: Finding, delivery: str) -> str:
+    """v0.31.0: a reason to review when a scanner rates the vulnerability critical (Tenable's VPR of 9
+    or more) and NGVM's decision is TRACK; "" otherwise. Shown, never decisive."""
+    best = None
+    for obs in finding.observations:
+        m = SCORE.match(getattr(obs, "source_score", "") or "")
+        if m and (best is None or float(m.group(2)) > best[1]):
+            best = (obs.source, float(m.group(2)))
+    if best and best[1] >= 9 and delivery == "TRACK":
+        return f"{best[0]}: VPR {best[1]:g}, but the decision is TRACK: to check"
+    return ""
 
 
 @dataclass
@@ -225,7 +246,8 @@ class Triage:
     def with_exploit(self, inputs: CveInputs, exploit: tuple[str, str] | None) -> CveInputs:
         """The inputs with the Exploitation a scanner's exploit raises (v0.30.0): a public, verified or
         kit exploit is a proof of concept (`poc`); it never lowers, and active stays the KEV's, GTI's or
-        CISA's. An exploit kit, short of active, is a reason to review."""
+        CISA's. An exploit kit, short of active, is a reason to review. v0.31.0: exploited by malware
+        (Tenable) is exploitation in the wild, `active`."""
         if not exploit or not exploit[0]:
             return inputs
         value, source = exploit
@@ -234,6 +256,12 @@ class Triage:
             return self._raised[key]
         out = inputs
         note = f"{source}: {EXPLOIT_EN.get(value, value)}"
+        if value == "malware":  # v0.31.0: exploited by malware is exploitation in the wild
+            if RANK[inputs.exploitation.value] < RANK["active"]:
+                reasons = [r for r in inputs.review_reasons if r not in WEAK_EXPLOITATION]
+                out = replace(inputs, exploitation=Assessed("active", source, note), review_reasons=reasons)
+            self._raised[key] = out
+            return out
         if RANK[inputs.exploitation.value] < RANK["poc"] or inputs.exploitation.source == "references":
             reasons = [r for r in inputs.review_reasons if r not in WEAK_EXPLOITATION]
             out = replace(inputs, exploitation=Assessed("poc", source, note), review_reasons=reasons)
@@ -360,6 +388,10 @@ class Triage:
             asks = bool(review)
         else:
             asks = bool(review) and self._decisive(inputs, record, exposure, mission, wellbeing, mwi, exposed)
+        disagree = scanner_disagreement(finding, delivery)
+        if disagree:  # v0.31.0: a scanner's own score far above NGVM's decision is always reviewed
+            review.append(disagree)
+            asks = True
         mission_source = "asset-profile" if {mission.source, wellbeing.source} <= {"declared"} else "asset-inventory"
         row = TriageRow(
             client_id=profile.id,

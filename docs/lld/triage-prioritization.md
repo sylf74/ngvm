@@ -318,7 +318,7 @@ Computed once per CVE and reused for every asset and client of the run.
 
 | Decision point | Values | Sources, in order | When nothing is known |
 | --- | --- | --- | --- |
-| Exploitation | `none`, `poc`, `active` | Every source with an opinion; the highest value wins, a source never lowers another; ties go to the first listed: CISA KEV (`active`), GTI, CISA ADP (Vulnrichment), a reference tagged `exploit` (`poc`, flagged for review). Then, per client (v0.30.0), a scanner that knows an exploit of the CVE on one of its assets (Defender's `exploitabilityLevel`: public, verified, in a kit): `poc`, source `defender`, over `none` or a reference; a kit, short of active, flagged for review | `none`, flagged for review |
+| Exploitation | `none`, `poc`, `active` | Every source with an opinion; the highest value wins, a source never lowers another; ties go to the first listed: CISA KEV (`active`), GTI, CISA ADP (Vulnrichment), a reference tagged `exploit` (`poc`, flagged for review). Then, per client (v0.30.0), a scanner that knows an exploit of the CVE on one of its assets (Defender's `exploitabilityLevel`: public, verified, in a kit; Tenable's exploit flags and VPR drivers, v0.31.0): `poc`, source `defender` or `tenable`, over `none` or a reference; a kit, short of active, flagged for review; exploited by malware (Tenable, v0.31.0): `active`. A scanner's own score of 9 or more (Tenable's VPR) against a decision TRACK is always reviewed | `none`, flagged for review |
 | Automatable | `yes`, `no` | CISA ADP; else the CVSS heuristic on the record's best vector (CNA first, newest version), else on the scanner's vector (a v4 or v3 vector before a v2 one); else the LLM (flagged) | `yes` if `policy.unknown_inputs: conservative`, `no` if `optimistic`; flagged |
 | Technical Impact | `partial`, `total` | Same as Automatable, from the same source | `total` / `partial`, same rule; flagged |
 
@@ -967,7 +967,10 @@ For `exposure`, `mission_prevalence`, `public_wellbeing_impact` and `owner`, the
 declared on the asset, then the tenant's CMDB (v0.19.0: `mission_prevalence` from the business
 criticality of the configuration item, `owner` from its first contact or its organisation, source
 `cmdb`, note the item `<class>::<key>`), then a profile rule matching a host name, an FQDN (globs) and an address
-range (all the conditions it sets), then a source that reported it, then the client's default
+range (all the conditions it sets), then a source that reported it, then (v0.31.0, `mission_prevalence`
+only) Tenable's ACR through the profile's `acr:` thresholds (`{essential: 8, support: 5}`: at or above
+each, below `support` minimal; note `ACR 9 (calculated by Tenable) >= 8`, the ACR set by the client
+in Tenable a fact, the one Tenable calculated an assumption said so), then the client's default
 assumption, else the built-in worst case (`open`, `essential`, `minimal`, `inconnu`), flagged as
 assumed in every report. The external scan then sets `open` (source `external-scan`) on an asset
 it reached, directly or `behind` a published endpoint; it only ever raises the exposure. `zone` is
@@ -975,7 +978,8 @@ set by a declaration, a rule, or the zone of the published entry, never by defau
 
 The CMDB (source `cmdb`) joins assets like any host observation (host name, FQDN, address) and
 adds its configuration items to `identifiers.cmdb` (class, key, status, criticality, organisation,
-type). It is an inventory, not a scan: never one of the asset's `scans`. A host known only to the
+type). It is an inventory, not a scan: never one of the asset's `scans`. Since v0.31.0, ServiceNow's
+CMDB too (class `cmdb_ci_*`, key the sys_id). A host known only to the
 CMDB is named by its item when it has no host name.
 
 ### 14.4 Findings

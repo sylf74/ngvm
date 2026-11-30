@@ -271,6 +271,10 @@ def _attributes(
         if seen:
             out[name] = Attribute(seen.attributes[name], seen.source)
             continue
+        acr = _acr(profile, group) if name == "mission_prevalence" else None
+        if acr:  # v0.31.0: Tenable's ACR through the profile's thresholds
+            out[name] = acr
+            continue
         origin = "client default" if name in profile.defaults else "worst case"
         out[name] = Attribute(defaults[name], "default", origin)
     out["exposure"].value = exposure_value(out["exposure"].value)
@@ -285,6 +289,29 @@ def _attributes(
     if zone:
         out["zone"] = zone
     return out
+
+
+def _acr(profile: ClientProfile, group: list[AssetObservation]) -> Attribute | None:
+    """The mission prevalence of a Tenable ACR (`<n> (set by the client)` or `(calculated by Tenable)`)
+    through the profile's `acr:` thresholds (v0.31.0); None without thresholds or ACR."""
+    if not profile.acr:
+        return None
+    obs = next((o for o in group if o.attributes.get("acr")), None)
+    if obs is None:
+        return None
+    text = obs.attributes["acr"]
+    try:
+        score = float(text.split()[0])
+    except (ValueError, IndexError):
+        return None
+    essential, support = profile.acr.get("essential"), profile.acr.get("support")
+    if essential is not None and score >= essential:
+        return Attribute("essential", obs.source, f"ACR {text} >= {essential:g}")
+    if support is None:  # only `essential` set: below it, the other sources or the default
+        return None
+    if score >= support:
+        return Attribute("support", obs.source, f"ACR {text} >= {support:g}")
+    return Attribute("minimal", obs.source, f"ACR {text} < {support:g}")
 
 
 def _zone(profile: ClientProfile, group: list[AssetObservation], ids: dict, kind: str) -> Attribute | None:

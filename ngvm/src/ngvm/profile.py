@@ -131,6 +131,7 @@ def load_profile(path: str | Path) -> ClientProfile:
             for f in data.get("flows") or []
         ],
         off_premises_days=int(data.get("off_premises_days", 7)),
+        acr={str(k): float(v) for k, v in (data.get("acr") or {}).items()},
     )
 
 
