@@ -132,6 +132,7 @@ def load_profile(path: str | Path) -> ClientProfile:
         ],
         off_premises_days=int(data.get("off_premises_days", 7)),
         acr={str(k): float(v) for k, v in (data.get("acr") or {}).items()},
+        attack_paths=dict(data.get("attack_paths") or {}),
     )
 
 

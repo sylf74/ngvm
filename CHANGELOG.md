@@ -5,6 +5,33 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.32.0 — 2026-11-30
+
+- **External observers** (`type: easm`, source `easm`, `docs/exposure-sources.md`): what an attack
+  surface management tool sees of the client from the internet — Tenable ASM's API, or the newest
+  export of any EASM dropped in a folder (ShadowMap's: it has no read API) —, ranked as NGVM's
+  external scan: the asset is `open` ("seen from the internet by ShadowMap at …"), and a public name
+  or address no internal source knows is the gap `unlisted`.
+- **Exposure asserted by a configuration** (`type: cspm`, source `cspm`): a CSPM's export (Tenable
+  Cloud Security's, any's) of the resources it says open to the internet; the asset is `open`,
+  source `configuration`, the rule in its provenance and its exposure path ("5432/tcp open to the
+  internet by configuration: sg-0a1b allows 0.0.0.0/0"), above the profile's rules, raise only; a
+  declaration it contradicts is a gap.
+- **Attack paths** (`docs/attack-paths.md`): NGVM computes the network pivots from each `open`
+  asset, zone to zone along the declared and observed flows, to the essential assets (the 3 shortest
+  per target); and reads the paths of Tenable One APA, BloodHound CE (a read-only Cypher query) or a
+  file (`type: paths`). Each asset carries the paths it is on (entry, pivot, target). A finding with
+  an exploit on an entry or a pivot is always reviewed; `attack_paths: {raise_mission: true}` makes
+  them essential. Never the Exposure decision point. Not yet: tickets by chokepoint of a path.
+- Exports read alike (CSV with any delimiter, JSON, JSON lines), the columns by their usual names or
+  named in the settings.
+
+**Upgrade**: `ref` and `NGVM_REF` to `v0.32.0`, the collectors' image to `detect:v0.32.0`
+(`systemctl daemon-reload`, no restart). With zones and flows in a profile, the computed attack
+paths appear by themselves, with their review reasons (`attack_paths: {computed: false}` turns them
+off). To use the new connectors: the folders (`/var/lib/ngvm/import/easm`, `…/cspm`), the keys, the
+sources `easm`, `cspm`, `paths` in `collectors.yaml`.
+
 ## v0.31.0 — 2026-11-30
 
 - **Tenable** (`type: tenable`, source `tenable`, `docs/tenable.md`), a scan: the assets and their

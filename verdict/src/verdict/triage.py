@@ -105,6 +105,22 @@ def scanner_exploits(findings: list[Finding]) -> dict[str, tuple[str, str]]:
 SCORE = re.compile(r"^(VPR)\s+(\d+(?:\.\d+)?)$")
 
 
+def attack_path_reason(asset: Asset, exploitation: str) -> str:
+    """v0.32.0: a reason to review when the asset is the entry or a pivot of an attack path and the
+    CVE has an exploit (poc or active); "" otherwise. Never the Exposure decision point."""
+    if exploitation not in ("poc", "active"):
+        return ""
+    on = [p for p in asset.attack_paths if p.get("role") in ("entry", "pivot")]
+    if not on:
+        return ""
+    p = on[0]
+    more = f" (and {len(on) - 1} other paths)" if len(on) > 1 else ""
+    target = p.get("target") or ""
+    to = f" to {target}" if target and target not in p["name"] else ""
+    source = p.get("source") or "ngvm"
+    return f"{p['role']} of the attack path {p['name']}{to} ({source}), exploit {exploitation}{more}: to check"
+
+
 def scanner_disagreement(finding: Finding, delivery: str) -> str:
     """v0.31.0: a reason to review when a scanner rates the vulnerability critical (Tenable's VPR of 9
     or more) and NGVM's decision is TRACK; "" otherwise. Shown, never decisive."""
@@ -162,6 +178,7 @@ def run_asset(asset: Asset) -> dict[str, Any]:
         # exposure rests on, from the asset graph
         **({"services": list(asset.services[:50])} if asset.services else {}),
         **({"exposure_path": list(asset.exposure_path)} if asset.exposure_path else {}),
+        **({"attack_paths": list(asset.attack_paths[:10])} if asset.attack_paths else {}),
     }
 
 
@@ -391,6 +408,10 @@ class Triage:
         disagree = scanner_disagreement(finding, delivery)
         if disagree:  # v0.31.0: a scanner's own score far above NGVM's decision is always reviewed
             review.append(disagree)
+            asks = True
+        on_path = attack_path_reason(asset, inputs.exploitation.value)
+        if on_path:  # v0.32.0: an exploitable finding on the way to a critical asset is always reviewed
+            review.append(on_path)
             asks = True
         mission_source = "asset-profile" if {mission.source, wellbeing.source} <= {"declared"} else "asset-inventory"
         row = TriageRow(

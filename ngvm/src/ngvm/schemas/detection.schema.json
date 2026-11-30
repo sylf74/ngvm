@@ -320,7 +320,7 @@
             "required": ["port", "view"],
             "properties": {
               "port": {"type": "string", "pattern": "^[0-9]{1,5}/(tcp|udp)$"},
-              "view": {"enum": ["network", "local"]},
+              "view": {"enum": ["network", "local", "config"], "description": "network: reached by a scanner or traffic; local: listening, seen on the host; config (since v0.32.0): open to the internet by a configuration a CSPM read"},
               "from_zone": {"type": "string"},
               "bind": {"type": "string"},
               "source": {"type": "string"},

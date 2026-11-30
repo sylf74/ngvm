@@ -21,6 +21,9 @@
   snmp         appliances and network devices by SNMP, their exact firmware (fetch, v0.23.6)
   tenable      Tenable's assets and open vulnerabilities (fetch, properties, v0.31.0)
   servicenow   ServiceNow's CMDB (fetch, v0.31.0)
+  easm         what an EASM sees from the internet (fetch, v0.32.0)
+  cspm         the resources a CSPM says open to the internet (fetch, v0.32.0)
+  paths        attack paths: a file, Tenable One APA, BloodHound CE (fetch, v0.32.0)
   sentinel     Microsoft Sentinel's machines, software and internet traffic (fetch, tables, v0.30.0)
   defender     Defender Vulnerability Management's devices and open CVEs (fetch, v0.30.0)
 
@@ -494,6 +497,28 @@ def cmd_servicenow(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_export(args: argparse.Namespace) -> int:
+    """v0.32.0: easm, cspm, paths fetch."""
+    import yaml
+
+    from .cspm import CspmConfig, CspmError
+    from .cspm import fetch as cspm
+    from .easm import EasmConfig, EasmError
+    from .easm import fetch as easm
+    from .paths import PathsConfig, PathsError
+    from .paths import fetch as paths
+
+    kinds = {"easm": (EasmConfig, easm), "cspm": (CspmConfig, cspm), "paths": (PathsConfig, paths)}
+    config, fetch = kinds[args.command]
+    try:
+        data = yaml.safe_load(Path(args.config).read_text(encoding="utf-8")) or {}
+        _write(args.out, fetch(config.from_dict(data, args.config), args.tenant))
+    except (OSError, ValueError, yaml.YAMLError, EasmError, CspmError, PathsError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    return 0
+
+
 def cmd_sentinel(args: argparse.Namespace) -> int:
     import yaml
 
@@ -751,6 +776,17 @@ def main(argv: list[str] | None = None) -> int:
     snf.add_argument("--tenant", required=True)
     snf.add_argument("--out", default="work/detect")
     snf.set_defaults(func=cmd_servicenow)
+
+    for kind, what in (("easm", "what an EASM sees from the internet"),
+                       ("cspm", "the resources a CSPM says open to the internet"),
+                       ("paths", "attack paths: a file, Tenable One APA, BloodHound CE")):  # fmt: skip
+        ex = sub.add_parser(kind, help=f"{what} (fetch, v0.32.0)")
+        ex_sub = ex.add_subparsers(dest=f"{kind}_command", required=True)
+        exf = ex_sub.add_parser("fetch", help=f"read it into a detection of source {kind}")
+        exf.add_argument("--config", required=True, help=f"YAML with the settings of a {kind} connector")
+        exf.add_argument("--tenant", required=True)
+        exf.add_argument("--out", default="work/detect")
+        exf.set_defaults(func=cmd_export)
 
     se = sub.add_parser("sentinel", help="Microsoft Sentinel: list the workspace's tables, or read it (fetch)")
     se_sub = se.add_subparsers(dest="sentinel_command", required=True)

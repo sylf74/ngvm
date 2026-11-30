@@ -237,9 +237,11 @@ A connector `itop` pushes the source `cmdb`, a connector `wazuh` the source `waz
 `snmp` the source `snmp`, a connector `sbom` the source `sbom`, a connector `sentinel` the source
 `sentinel`, a connector `defender` the source `defender` (v0.30.0), a connector `tenable` the source
 `tenable` and a connector `servicenow` the source `cmdb` (v0.31.0, `docs/tenable.md`,
-`docs/servicenow.md`): declare them in `collectors.yaml` with the collector's other sources
-(`sources: [trivy, dnf-updateinfo, openvas, cmdb, wazuh, sentinelone, cyberwatch, snmp, sbom,
-sentinel, defender, tenable]`). The Microsoft connectors need no machine
+`docs/servicenow.md`), and the connectors `easm`, `cspm` and `paths` their sources of the same
+names (v0.32.0, `docs/exposure-sources.md`, `docs/attack-paths.md`): declare them in
+`collectors.yaml` with the collector's other sources (`sources: [trivy, dnf-updateinfo, openvas,
+cmdb, wazuh, sentinelone, cyberwatch, snmp, sbom, sentinel, defender, tenable, easm, cspm,
+paths]`). The Microsoft connectors need no machine
 in the client's network: a collector that reaches `login.microsoftonline.com`,
 `api.loganalytics.io`, `api.securitycenter.microsoft.com` (and `management.azure.com` for the
 Resource Graph) in HTTPS is enough. The libraries of the SBOMs and of the images Trivy scans
