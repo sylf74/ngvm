@@ -52,6 +52,12 @@ CONNECTORS: dict[str, dict[str, Any]] = {
     "sentinelone": {"sources": ["sentinelone"], "secrets": {"token_file": "sentinelone-token"}},
     "wazuh": {"sources": ["wazuh"], "secrets": {"password_file": "wazuh-password"}},
     "itop": {"sources": ["cmdb"], "secrets": {"password_file": "itop-password"}},
+    # v0.31.0
+    "servicenow": {"sources": ["cmdb"], "secrets": {"secret_file": "servicenow-password"}},
+    "tenable": {
+        "sources": ["tenable"],
+        "secrets": {"access_key_file": "tenable-access-key", "secret_key_file": "tenable-secret-key"},
+    },
     # v0.30.0: Microsoft's, one Entra application (and its secret) for both
     "sentinel": {"sources": ["sentinel"], "secrets": {"client_secret_file": "azure-client-secret"}},
     "defender": {"sources": ["defender"], "secrets": {"client_secret_file": "azure-client-secret"}},
@@ -402,13 +408,27 @@ def questionnaire(p: Prompter) -> dict[str, Any]:
             p.ask(f"{base}.itop.url", "iTop: URL", None, check=is_https)
             p.ask(f"{base}.itop.user", "iTop: read-only user", "ngvm-cmdb")
             p.ask(f"{base}.itop.organization", "iTop: organisation (empty: all)", "", required=False)
+        if "servicenow" in kinds:  # v0.31.0
+            p.ask(f"{base}.servicenow.url", "ServiceNow: URL of the instance", None, check=is_https)
+            p.ask(f"{base}.servicenow.user", "ServiceNow: read-only user (cmdb_read)", "ngvm-cmdb")
+            p.ask(f"{base}.servicenow.query", "ServiceNow: encoded query of the CIs (empty: all)", "", required=False)
+        if "tenable" in kinds:  # v0.31.0
+            p.ask(f"{base}.tenable.url", "Tenable: URL", "https://cloud.tenable.com", check=is_https)
+            p.ask(f"{base}.tenable.api", "Tenable: API", "vm", choices=["vm", "one"])
 
     p.section("8. Dispatch")
-    if p.ask("dispatch.enabled", "Remediation tickets in an iTop?", False, "bool"):
-        p.ask("dispatch.url", "iTop URL", None, check=is_https)
-        p.ask("dispatch.user", "iTop user that writes tickets", "ngvm-itsm")
-        p.ask("dispatch.organization", "iTop organisation", p.out["tenant"]["name"])
-        p.ask("dispatch.caller", "iTop Person the tickets come from (name or e-mail)", "NGVM")
+    if p.ask("dispatch.enabled", "Remediation tickets in an ITSM (iTop, ServiceNow)?", False, "bool"):
+        tool = p.ask("dispatch.tool", "Which ITSM", "itop", choices=["itop", "servicenow"])
+        if tool == "servicenow":  # v0.31.0
+            p.ask("dispatch.url", "ServiceNow URL (https://<instance>.service-now.com)", None, check=is_https)
+            p.ask("dispatch.user", "ServiceNow user that writes tickets (role itil)", "ngvm-itsm")
+            p.ask("dispatch.assignment_group", "Assignment group of the tickets", None, required=False)
+            p.ask("dispatch.caller", "Caller of the tickets (user name or e-mail)", "ngvm-itsm")
+        else:
+            p.ask("dispatch.url", "iTop URL", None, check=is_https)
+            p.ask("dispatch.user", "iTop user that writes tickets", "ngvm-itsm")
+            p.ask("dispatch.organization", "iTop organisation", p.out["tenant"]["name"])
+            p.ask("dispatch.caller", "iTop Person the tickets come from (name or e-mail)", "NGVM")
         p.ask("dispatch.automatic", "Tickets sent by themselves", "none", choices=["none", "act", "act-attend"])
         p.ask("dispatch.private_ca", "iTop certificate from a private CA?", False, "bool")
         if p.ask("dispatch.page", "Requests for remediation from the dashboards (a page)?", False, "bool"):
@@ -539,8 +559,14 @@ def collectors_yaml(a: dict[str, Any]) -> str:
 
 def dispatch_yaml(a: dict[str, Any]) -> str:
     d = a["dispatch"]
-    target: dict[str, Any] = {"type": "itop", "url": d["url"], "user": d["user"], "organization": d["organization"],
-                              "caller": d["caller"]}  # fmt: skip
+    if d.get("tool") == "servicenow":  # v0.31.0
+        target: dict[str, Any] = {"type": "servicenow", "url": d["url"], "user": d["user"], "table": "incident",
+                                  "caller": d["caller"], "due_field": "due_date"}  # fmt: skip
+        if d.get("assignment_group"):
+            target["assignment_group"] = d["assignment_group"]
+    else:
+        target = {"type": "itop", "url": d["url"], "user": d["user"], "organization": d["organization"],
+                  "caller": d["caller"]}  # fmt: skip
     doc: dict[str, Any] = {
         "schema_version": 1,
         "mode": "dry-run",
@@ -621,6 +647,12 @@ def connectors_yaml(a: dict[str, Any], c: dict[str, Any]) -> str:
             entry["user"] = conf.get("user")
             if conf.get("organization"):
                 entry["organization"] = conf["organization"]
+        elif kind == "servicenow":
+            entry["user"] = conf.get("user")
+            if conf.get("query"):
+                entry["query"] = conf["query"]
+        elif kind == "tenable":
+            entry["api"] = conf.get("api") or "vm"
         for key, name in CONNECTORS[kind]["secrets"].items():
             entry[key] = f"{d}/{name}"
         items.append(entry)

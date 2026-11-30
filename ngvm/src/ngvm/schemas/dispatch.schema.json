@@ -12,7 +12,7 @@
     "targets": {
       "type": "object",
       "propertyNames": {"pattern": "^[a-z][a-z0-9-]{0,30}$"},
-      "additionalProperties": {"$ref": "#/$defs/itop"}
+      "additionalProperties": {"oneOf": [{"$ref": "#/$defs/itop"}, {"$ref": "#/$defs/servicenow"}]}
     },
     "tickets": {
       "type": "object",
@@ -64,6 +64,7 @@
           }
         }
       }
-    }
+    },
+    "servicenow": {"type": "object", "additionalProperties": false, "required": ["type", "url"], "description": "ServiceNow (since v0.31.0, docs/servicenow.md): the tickets in a table of the instance, incident by default; the password of `user`, or the secret of the OAuth client `client_id`, is the tenant's secret dispatch-<target>", "oneOf": [{"required": ["user"]}, {"required": ["client_id"]}], "properties": {"type": {"const": "servicenow"}, "url": {"type": "string", "pattern": "^https://"}, "user": {"type": "string", "minLength": 1, "description": "basic authentication: an account with the role itil"}, "client_id": {"type": "string", "minLength": 1, "description": "OAuth 2.0 client credentials: the application registry's client id"}, "table": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "the table of the tickets (default incident)"}, "caller": {"type": "string", "description": "the user the tickets come from: its user name or e-mail"}, "assignment_group": {"type": "string", "description": "the group the tickets are assigned to, by its name"}, "category": {"type": "string"}, "journal": {"enum": ["work_notes", "comments"], "description": "where the comments go (default work_notes, internal; comments: seen by the caller)"}, "due_field": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "the field that receives NGVM's due date (e.g. due_date); unset: not pushed"}, "max_text": {"type": "integer", "minimum": 500, "maximum": 65000, "description": "longest description, in characters (default 4000)"}, "resolve": {"type": "object", "additionalProperties": false, "properties": {"state": {"type": ["string", "integer"]}, "close_code": {"type": "string"}}, "description": "the state (default 6, Resolved) and close code (default Solution provided) of a ticket NGVM resolves"}, "reopen_state": {"type": ["string", "integer"], "description": "the state of a ticket NGVM reopens (default 2, In Progress)"}, "timeout_seconds": {"type": "number", "minimum": 1, "maximum": 600}, "priorities": {"type": "object", "description": "priority of the client's SLA -> impact and urgency (1 high .. 3 low); else those of the level", "additionalProperties": {"type": "object", "additionalProperties": false, "required": ["impact", "urgency"], "properties": {"impact": {"enum": [1, 2, 3, "1", "2", "3"]}, "urgency": {"enum": [1, 2, 3, "1", "2", "3"]}}}}}}
   }
 }

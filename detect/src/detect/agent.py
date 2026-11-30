@@ -47,6 +47,15 @@ collector.yaml, on the collector's machine (secrets in files readable by the age
       url: https://cyberwatch.example.org
       access_key_file: /etc/ngvm/collector/cyberwatch-access-key
       secret_key_file: /etc/ngvm/collector/cyberwatch-secret-key
+    - name: cmdb-sn
+      type: servicenow                     # ServiceNow's CMDB, read only (source cmdb, v0.31.0)
+      url: https://acme.service-now.com
+      user: ngvm-cmdb
+      secret_file: /etc/ngvm/collector/servicenow-password
+    - name: tvm
+      type: tenable                        # Tenable's assets and vulnerabilities (exports, v0.31.0)
+      access_key_file: /etc/ngvm/collector/tenable-access-key
+      secret_key_file: /etc/ngvm/collector/tenable-secret-key
     - name: siem
       type: sentinel                       # Microsoft Sentinel: machines, software, internet traffic (v0.30.0)
       tenant_id: 00000000-0000-0000-0000-000000000000
@@ -107,8 +116,12 @@ from .sentinel import SentinelConfig, SentinelError
 from .sentinel import fetch as fetch_sentinel
 from .sentinelone import SentinelOneConfig, SentinelOneError
 from .sentinelone import fetch as fetch_sentinelone
+from .servicenow import ServiceNowConfig, ServiceNowError
+from .servicenow import fetch as fetch_servicenow
 from .snmp import SnmpConfig, SnmpError
 from .snmp import fetch as fetch_snmp
+from .tenable import TenableConfig, TenableError
+from .tenable import fetch as fetch_tenable
 from .wazuh import WazuhConfig, WazuhError
 from .wazuh import fetch as fetch_wazuh
 
@@ -191,6 +204,44 @@ class CmdbConnector:
             log(f"FAIL cmdb [{self.config.url}]: {exc} ({time.monotonic() - started:.0f} s)")
             return [], [f"{self.name}: {exc}"]
         log(f"ok   cmdb [{self.config.url}]: {len(detection.observations)} items ({time.monotonic() - started:.0f} s)")
+        return [detection], []
+
+
+@dataclass
+class ServiceNowCmdbConnector:
+    """ServiceNow's CMDB (Table API, GET only, v0.31.0): one detection of source `cmdb`."""
+
+    name: str
+    config: ServiceNowConfig
+
+    def run(self, tenant: str, work: Path, log: Callable[[str], None] = print) -> tuple[list[Detection], list[str]]:
+        started = time.monotonic()
+        try:
+            detection = fetch_servicenow(self.config, tenant, log=log)
+        except ServiceNowError as exc:
+            log(f"FAIL servicenow [{self.config.url}]: {exc} ({time.monotonic() - started:.0f} s)")
+            return [], [f"{self.name}: {exc}"]
+        log(f"ok   servicenow [{self.config.url}]: {len(detection.observations)} items "
+            f"({time.monotonic() - started:.0f} s)")  # fmt: skip
+        return [detection], []
+
+
+@dataclass
+class TenableConnector:
+    """Tenable's assets and open vulnerabilities (exports, read only, v0.31.0): source `tenable`, a scan."""
+
+    name: str
+    config: TenableConfig
+
+    def run(self, tenant: str, work: Path, log: Callable[[str], None] = print) -> tuple[list[Detection], list[str]]:
+        started = time.monotonic()
+        try:
+            detection = fetch_tenable(self.config, tenant, log=log)
+        except TenableError as exc:
+            log(f"FAIL tenable [{self.config.url}]: {exc} ({time.monotonic() - started:.0f} s)")
+            return [], [f"{self.name}: {exc}"]
+        log(f"ok   tenable [{self.config.url}]: {len(detection.observations)} assets, {len(detection.findings)} "
+            f"findings ({time.monotonic() - started:.0f} s)")  # fmt: skip
         return [detection], []
 
 
@@ -387,6 +438,16 @@ def load_config(path: str | Path) -> AgentConfig:
                 connectors.append(CmdbConnector(name, ItopConfig.from_dict(c, where)))
             except ValueError as exc:
                 raise AgentError(str(exc)) from exc
+        elif kind == "servicenow":
+            try:
+                connectors.append(ServiceNowCmdbConnector(name, ServiceNowConfig.from_dict(c, where)))
+            except ValueError as exc:
+                raise AgentError(str(exc)) from exc
+        elif kind == "tenable":
+            try:
+                connectors.append(TenableConnector(name, TenableConfig.from_dict(c, where)))
+            except ValueError as exc:
+                raise AgentError(str(exc)) from exc
         elif kind == "wazuh":
             try:
                 connectors.append(WazuhConnector(name, WazuhConfig.from_dict(c, where)))
@@ -433,7 +494,8 @@ def load_config(path: str | Path) -> AgentConfig:
         else:
             raise AgentError(
                 f"{where}: unknown type {kind!r}"
-                " (targets, file-import, itop, wazuh, sentinelone, cyberwatch, sentinel, defender, snmp, sbom)"
+                " (targets, file-import, itop, servicenow, wazuh, sentinelone, cyberwatch, tenable, sentinel,"
+                " defender, snmp, sbom)"
             )
     if not connectors:
         raise AgentError(f"{path}: at least one connector is required")

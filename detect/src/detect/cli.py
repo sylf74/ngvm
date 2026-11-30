@@ -19,6 +19,8 @@
   sentinelone  SentinelOne's application inventory, as a detection of source sentinelone (fetch, v0.23.3)
   cyberwatch   Cyberwatch's assets and open CVEs, as a detection of source cyberwatch (fetch, v0.23.5)
   snmp         appliances and network devices by SNMP, their exact firmware (fetch, v0.23.6)
+  tenable      Tenable's assets and open vulnerabilities (fetch, properties, v0.31.0)
+  servicenow   ServiceNow's CMDB (fetch, v0.31.0)
   sentinel     Microsoft Sentinel's machines, software and internet traffic (fetch, tables, v0.30.0)
   defender     Defender Vulnerability Management's devices and open CVEs (fetch, v0.30.0)
 
@@ -453,6 +455,45 @@ def cmd_cyberwatch(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_tenable(args: argparse.Namespace) -> int:
+    import yaml
+
+    from .tenable import TenableClient, TenableConfig, TenableError, fetch
+
+    try:
+        data = yaml.safe_load(Path(args.config).read_text(encoding="utf-8")) or {}
+        cfg = TenableConfig.from_dict(data, args.config)
+        if args.tenable_command == "properties":
+            client = TenableClient(cfg)
+            try:
+                for kind in ("assets", "findings"):
+                    for p in client.one_properties(kind):
+                        key = p.get("key") or p.get("name") or ""
+                        print(f"{kind:<9} {key}  {p.get('readable_name') or p.get('label') or ''}")
+            finally:
+                client.close()
+            return 0
+        _write(args.out, fetch(cfg, args.tenant))
+    except (OSError, ValueError, yaml.YAMLError, TenableError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    return 0
+
+
+def cmd_servicenow(args: argparse.Namespace) -> int:
+    import yaml
+
+    from .servicenow import ServiceNowConfig, ServiceNowError, fetch
+
+    try:
+        data = yaml.safe_load(Path(args.config).read_text(encoding="utf-8")) or {}
+        _write(args.out, fetch(ServiceNowConfig.from_dict(data, args.config), args.tenant))
+    except (OSError, ValueError, yaml.YAMLError, ServiceNowError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    return 0
+
+
 def cmd_sentinel(args: argparse.Namespace) -> int:
     import yaml
 
@@ -691,6 +732,25 @@ def main(argv: list[str] | None = None) -> int:
     nf.add_argument("--tenant", required=True)
     nf.add_argument("--out", default="work/detect")
     nf.set_defaults(func=cmd_snmp)
+
+    tn = sub.add_parser("tenable", help="Tenable: read its assets and vulnerabilities (fetch), its properties (one)")
+    tn_sub = tn.add_subparsers(dest="tenable_command", required=True)
+    tf = tn_sub.add_parser("fetch", help="read them into a detection of source tenable")
+    tf.add_argument("--config", required=True, help="YAML with the settings of a tenable connector")
+    tf.add_argument("--tenant", required=True)
+    tf.add_argument("--out", default="work/detect")
+    tf.set_defaults(func=cmd_tenable)
+    tp = tn_sub.add_parser("properties", help="Tenable One: the property names of the inventory exports")
+    tp.add_argument("--config", required=True)
+    tp.set_defaults(func=cmd_tenable)
+
+    sn = sub.add_parser("servicenow", help="ServiceNow's CMDB: read it (fetch)")
+    sn_sub = sn.add_subparsers(dest="servicenow_command", required=True)
+    snf = sn_sub.add_parser("fetch", help="read the CIs into a detection of source cmdb")
+    snf.add_argument("--config", required=True, help="YAML with the settings of a servicenow connector")
+    snf.add_argument("--tenant", required=True)
+    snf.add_argument("--out", default="work/detect")
+    snf.set_defaults(func=cmd_servicenow)
 
     se = sub.add_parser("sentinel", help="Microsoft Sentinel: list the workspace's tables, or read it (fetch)")
     se_sub = se.add_subparsers(dest="sentinel_command", required=True)

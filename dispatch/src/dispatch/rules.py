@@ -33,7 +33,7 @@ from ngvm.io import load_schema
 SCHEMA = "dispatch"
 LEVELS = ("ACT", "ATTEND", "TRACK")
 AUTOMATIC = {"none": (), "act": ("ACT",), "act-attend": ("ACT", "ATTEND")}
-CONNECTOR_TYPES = ("itop",)
+CONNECTOR_TYPES = ("itop", "servicenow")  # servicenow: v0.31.0
 
 
 class RulesError(ValueError):

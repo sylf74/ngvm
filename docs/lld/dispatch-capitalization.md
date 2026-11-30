@@ -207,9 +207,31 @@ pillar 2, allowed to create and update user requests in the tenant's organisatio
 | declared fix (v0.22.2, optional) | `core/get` `resolution_date` when the ticket is closed: kept on the ticket (`declared_fixed_at`) and given by `GET fixes` for its findings; a declaration, verified against the scans by the reporting database (SLA §4) |
 | due date (v0.22.2, optional) | `core/update` of the target's `due_field` (an extension's date field): on create, and whenever the ticket's due date changes (`due_pushed`) |
 
-### 5.2 Planned
+### 5.2 ServiceNow (v0.31.0)
 
-ServiceNow (Table API), TheHive (alerts on a suspected compromise: BOD delay "3 days & forensic
+Code: `dispatch/src/dispatch/connectors/servicenow.py`. Operator guide:
+[`../servicenow.md`](../servicenow.md). Table API, an account of its own (role `itil`, distinct from
+the CMDB reader of pillar 2), basic authentication (`user`) or OAuth 2.0 client credentials
+(`client_id`); the password or the client's secret is the key `dispatch-<name>`. The reference fields
+take names (`sysparm_input_display_value`). Nothing is ever deleted: GET, POST and PATCH only.
+
+| NGVM | ServiceNow (`table`, `incident` by default) |
+| --- | --- |
+| create | First a `GET` on `correlation_id=ngvm:<ticket key>`: a ticket created by a run that did not record it is found again, not created twice. Else `POST`: `short_description` (160 characters), `description` (the text as plain text, cut to `max_text`, 4 000), `caller_id` (`caller`, a user name or an e-mail), `assignment_group` (by its name), `category`, `cmdb_ci` (the sys_id, when the asset came from ServiceNow's CMDB: a `cmdb_ci*` class), `impact` and `urgency` (1 high .. 3 low) from the priority of the client's SLA when `priorities` maps it, else from the level (ACT 1/1, ATTEND 2/2, TRACK 3/3), `correlation_id`, `correlation_display` "NGVM", NGVM's due date in `due_field` |
+| comment | `PATCH`: `journal` (`work_notes`, internal, by default; or `comments`) |
+| resolve | `PATCH`: `state` `resolve.state` (6, Resolved), `close_code` `resolve.close_code` ("Solution provided": the codes differ between releases and instances), `close_notes` |
+| reopen | `PATCH`: `state` `reopen_state` (2, In Progress), then a comment |
+| status | `GET` `state`: 6, 7, 8 (Resolved, Closed, Canceled) → closed; any other → working; 404 → gone |
+| declared fix | `GET` `resolved_at` |
+| due date | `PATCH` of `due_field` (e.g. `due_date`), on create and whenever it changes |
+| check | Before any ticket: the `caller` (`sys_user` by user name or e-mail) and the `assignment_group` (`sys_user_group` by name) exist once |
+
+The Vulnerability Response tables (`sn_vul_vulnerable_item`) are out: when a client has
+ServiceNow's own vulnerability management, NGVM's tickets would duplicate it.
+
+### 5.3 Planned
+
+TheHive (alerts on a suspected compromise: BOD delay "3 days & forensic
 investigation", then the watch's alerts on an exploitation in the wild, with D17).
 
 ## 6. Dispatch service (`dispatch serve`)

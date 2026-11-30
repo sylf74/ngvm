@@ -5,6 +5,39 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.31.0 — 2026-11-30
+
+- **Tenable** (`type: tenable`, source `tenable`, `docs/tenable.md`), a scan: the assets and their
+  open vulnerabilities from Tenable Vulnerability Management's exports (`api: vm`), or from Tenable
+  One's inventory export (`api: one`, which also carries CrowdStrike's findings and those of the
+  other sources Tenable One ingests; its endpoints are beta: `detect tenable properties` lists the
+  tenant's property names, `one_fields` adapts them). Read only: GET, and the POSTs that start an
+  export. Tags as `tenable:<category>:<value>` for the profile's rules; the version found and the
+  fixed version read in the plugin's output; the CVSS v3 vector; risks accepted in Tenable left out.
+- **ACR → mission prevalence**: the profile's new `acr: {essential: 8, support: 5}` turns Tenable's
+  Asset Criticality Rating into the mission prevalence when no declaration, CMDB or rule gives one;
+  the provenance says whether the client set it (a fact) or Tenable calculated it (an assumption).
+- **Exploits**: exploited by malware raises the Exploitation to `active`; an exploit framework, an
+  exploit code maturity High or Functional, an exploit available or a proof of concept to `poc`.
+  Never lowered. The VPR is shown on each finding (`source_score`), and a VPR of 9 or more against a
+  decision TRACK is sent to review.
+- **ServiceNow's CMDB** (`type: servicenow`, source `cmdb`, `docs/servicenow.md`): the CIs of the
+  classes named (servers, computers, network gear, VMs by default) over the Table API, read only,
+  with their FQDN, addresses, MAC address, serial number, business criticality (the mission
+  prevalence) and owner (the assignment group), ranked as iTop's.
+- **ServiceNow as a target of dispatch** (`type: servicenow` in `dispatch.yaml`): one ticket per
+  asset and fix in `incident` (or a table of the tenant's), linked to its CI, assigned to a group,
+  with NGVM's due date; `correlation_id` against duplicates; work notes, resolved (state and close
+  code configurable) once a scan confirms the fix, reopened when seen again. The caller and the
+  group are checked before any ticket. Basic authentication or OAuth client credentials.
+- `ngvm tenant new` asks for Tenable, ServiceNow's CMDB and a ServiceNow target.
+
+**Upgrade**: `ref` and `NGVM_REF` to `v0.31.0`, the collectors' image to `detect:v0.31.0`
+(`systemctl daemon-reload`, no restart). Nothing else without these connectors. To use them: the
+keys or accounts (`docs/tenable.md` §1, `docs/servicenow.md` §1), the connectors in
+`collector.yaml`, the source `tenable` (and `cmdb`) in `collectors.yaml`; for the tickets, the target
+in `dispatch.yaml` and its secret.
+
 ## v0.30.1 — 2026-11-27
 
 - **Alerts sent without an analyst, in windows** (`alerts.auto_send`, `docs/alerts.md`): the kinds

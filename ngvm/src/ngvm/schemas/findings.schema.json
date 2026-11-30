@@ -121,9 +121,10 @@
           "description": "Origin of cvss_vector, e.g. 'trivy:nvd' or 'trivy:redhat'."
         },
         "exploit": {
-          "enum": ["", "public", "verified", "kit"],
+          "enum": ["", "public", "verified", "kit", "malware"],
           "description": "What the source knows of an exploit of the CVE (since v0.30.0, Defender): it can only raise the Exploitation, to poc."
-        }
+        },
+        "source_score": {"type": "string", "description": "The source's own score of the vulnerability (since v0.31.0), e.g. VPR 9.4: shown, and a reason to review against a low decision."}
       }
     },
     "finding": {

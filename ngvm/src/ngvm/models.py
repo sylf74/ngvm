@@ -248,6 +248,8 @@ class ClientProfile:
     zones: list[Zone] = field(default_factory=list)  # v0.24.0
     flows: list[Flow] = field(default_factory=list)  # v0.24.0
     off_premises_days: int = 7  # v0.24.0: seen off the premises within these days -> open
+    # v0.31.0: Tenable's ACR (1-10) -> mission prevalence: {essential: 8, support: 5}, the lowest score of each
+    acr: dict[str, float] = field(default_factory=dict)
 
     def declared(self, asset_id: str) -> DeclaredAsset:
         for a in self.assets:
@@ -388,9 +390,12 @@ class FindingObservation:
     source_severity: str = ""
     cvss_vector: str = ""  # from the source (Trivy: NVD, then vendor), for CVE records without CVSS
     cvss_source: str = ""  # e.g. trivy:nvd
-    # What the source knows of an exploit of the CVE (v0.30.0, Defender): public | verified | kit.
-    # It can only raise the Exploitation, to poc.
+    # What the source knows of an exploit of the CVE (v0.30.0, Defender): public | verified | kit, and
+    # malware (v0.31.0, Tenable: exploited by malware). It can only raise the Exploitation.
     exploit: str = ""
+    # The source's own score of the vulnerability, as it says it (v0.31.0): e.g. "VPR 9.4". Shown; a
+    # high one against a low NGVM decision is a reason to review.
+    source_score: str = ""
 
 
 @dataclass

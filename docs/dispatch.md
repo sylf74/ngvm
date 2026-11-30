@@ -1,7 +1,8 @@
 # Remediation tickets (pillar 4, v0.20.0)
 
 After each daily run, the tenant's dispatch service groups the decisions into remediation tickets,
-one per asset and fix, and sends them to the ITSM of the teams that patch (iTop first). It follows
+one per asset and fix, and sends them to the ITSM of the teams that patch (iTop, or ServiceNow since
+v0.31.0: `docs/servicenow.md` §3, a target `type: servicenow`). It follows
 each ticket: it writes into it the vulnerabilities a scan confirmed fixed, resolves it when none is
 left, and reopens it when it was closed while a scan still sees one. A person allowed to ask for
 remediation can also send tickets from a dashboard: the link opens a page of NGVM, which shows

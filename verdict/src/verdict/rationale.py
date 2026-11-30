@@ -28,6 +28,7 @@ SOURCE_EN = {
     "cisa-adp": "CISA Vulnrichment assessment",
     "references": "exploit link in the references",
     "defender": "Microsoft Defender Vulnerability Management",
+    "tenable": "Tenable",
     "cvss-heuristic": "derived from the CVSS vector",
     "llm": "estimated by the LLM",
     "default": "default value",
