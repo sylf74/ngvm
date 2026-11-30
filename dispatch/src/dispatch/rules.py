@@ -11,6 +11,9 @@
       exclude_zones: [lab]
       resolve_when_fixed: true     # resolved in the tool when a scan confirms every fix
       reopen_when_still_seen: true # reopened in the tool when closed there and still seen
+      chokepoints:                 # v0.32.1: an asset that is a chokepoint of attack paths
+        group: true                # its decisions in one ticket `<asset> / attack paths` (default false)
+        levels: [ACT, ATTEND]      # the levels that leave for it, even beyond `automatic`
     requests:                      # what a person may send from a dashboard (D18)
       targets: [itsm]
       levels: [ACT, ATTEND, TRACK]
@@ -56,6 +59,8 @@ class Rules:
     exclude_zones: tuple[str, ...] = ()
     resolve_when_fixed: bool = True
     reopen_when_still_seen: bool = True
+    chokepoint_group: bool = False
+    chokepoint_levels: tuple[str, ...] = ("ACT", "ATTEND")
     request_targets: tuple[str, ...] = ()
     request_levels: tuple[str, ...] = LEVELS
     max_tickets: int = 50
@@ -93,6 +98,8 @@ class Rules:
             exclude_zones=tuple(tickets.get("exclude_zones") or ()),
             resolve_when_fixed=bool(tickets.get("resolve_when_fixed", True)),
             reopen_when_still_seen=bool(tickets.get("reopen_when_still_seen", True)),
+            chokepoint_group=bool((tickets.get("chokepoints") or {}).get("group", False)),
+            chokepoint_levels=tuple((tickets.get("chokepoints") or {}).get("levels") or ("ACT", "ATTEND")),
             request_targets=tuple(requests.get("targets") or ()),
             request_levels=tuple(requests.get("levels") or LEVELS),
             max_tickets=int(requests.get("max_tickets", 50)),

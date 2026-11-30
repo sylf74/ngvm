@@ -118,7 +118,13 @@ def attack_path_reason(asset: Asset, exploitation: str) -> str:
     target = p.get("target") or ""
     to = f" to {target}" if target and target not in p["name"] else ""
     source = p.get("source") or "ngvm"
-    return f"{p['role']} of the attack path {p['name']}{to} ({source}), exploit {exploitation}{more}: to check"
+    choke = asset.chokepoint
+    cut = f", chokepoint of {choke['paths']} paths" if choke and choke.get("paths", 0) > 1 else ""
+    if choke and choke.get("must_pass"):
+        cut += f", on every path to {', '.join(choke['must_pass'][:3])}"
+    if cut:
+        more = ""  # the chokepoint says how many
+    return f"{p['role']} of the attack path {p['name']}{to} ({source}), exploit {exploitation}{more}{cut}: to check"
 
 
 def scanner_disagreement(finding: Finding, delivery: str) -> str:
@@ -179,6 +185,7 @@ def run_asset(asset: Asset) -> dict[str, Any]:
         **({"services": list(asset.services[:50])} if asset.services else {}),
         **({"exposure_path": list(asset.exposure_path)} if asset.exposure_path else {}),
         **({"attack_paths": list(asset.attack_paths[:10])} if asset.attack_paths else {}),
+        **({"chokepoint": dict(asset.chokepoint)} if asset.chokepoint else {}),
     }
 
 

@@ -430,6 +430,10 @@
             "type": "array",
             "description": "The attack paths the asset is on (since v0.32.0): name, role, position, length, entry, target, score, source"
           },
+          "chokepoint": {
+            "type": "object",
+            "description": "Since v0.32.1: the asset is a chokepoint of attack paths: paths, targets, must_pass (the targets every path to which goes through it), sources"
+          },
           "exposure_path": {
             "type": "array",
             "description": "The path the exposure rests on, from the asset graph, step by step from the internet or a zone: node, kind, label, via, source, seen (since v0.24.0); absent when the exposure is assumed"

@@ -232,6 +232,10 @@ class RunIndex:
             card["last_seen"] = known.get("last_seen", "")
             if known.get("cmdb"):
                 card["cmdb"] = known["cmdb"]  # its configuration items (v0.19.0)
+            if known.get("attack_paths"):
+                card["attack_paths"] = known["attack_paths"]  # v0.32.1: the paths it is on
+            if known.get("chokepoint"):
+                card["chokepoint"] = known["chokepoint"]  # v0.32.1: a chokepoint of attack paths
         covered = self.coverage_by_asset.get(asset)
         if covered:
             card["coverage"] = covered["state"]

@@ -349,6 +349,9 @@ class Asset:
     # v0.32.0: the attack paths the asset is on ({name, role: entry|pivot|target, position, length,
     # entry, target, score, source}), computed by NGVM from the flows or read from a tool
     attack_paths: list[dict[str, Any]] = field(default_factory=list)
+    # v0.32.1: the asset is a chokepoint of attack paths ({paths, targets, must_pass, sources}): on
+    # several paths, or on every path to a target; fixing it cuts them. {} otherwise.
+    chokepoint: dict[str, Any] = field(default_factory=dict)
 
     def attr(self, name: str) -> Attribute:
         return self.attributes[name]

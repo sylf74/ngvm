@@ -676,7 +676,7 @@ reached (§5.5); an attack path says where an attacker goes from it. A signal, n
 | On the asset | `Asset.attack_paths` (at most 10), role `entry`, `pivot` or `target`; in the triage document's asset entries |
 | Review | A finding on an entry or a pivot whose Exploitation is `poc` or `active` is always reviewed: "entry of the attack path web01 to db01 (ngvm), exploit active: to check" |
 | Mission | `attack_paths.raise_mission: true`: an entry or a pivot counts as `essential`, source `attack-path`, the path in the note; a declaration stands; an essential assumed by the worst case gets the reason |
-| Not done | Tickets grouped by the chokepoint of an attack path |
+| Chokepoints (v0.32.1) | `graph.chokepoints`: an asset (entry or pivot) or a flow (a zone hop of a computed path, its `via`) on `chokepoint_min_paths` (2) paths or more, or on every path to a target that two paths or more reach (`must_pass`); on the asset (`chokepoint`: paths, targets, must_pass, sources), in the triage document and the asset's card; the review reason says it and drops "(and n other paths)". 200 at most, the most paths first. Dispatch groups on it (LLD dispatch §2) |
 
 ## 6. Configuration
 
