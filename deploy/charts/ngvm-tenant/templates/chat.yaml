@@ -23,6 +23,7 @@ oidc.admins the local admin keeps the login form.
 {{- $configs := dict "0" (dict "enable" true "model_ids" (list $chat.llm.model)) }}
 {{- $tls := $ing.tlsSecret | default (ternary (printf "%s-chat-tls" $name) "" (ne $ing.clusterIssuer "")) }}
 {{- $o := .Values.oidc }}
+{{- $cp := .Values.copilot }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -110,6 +111,21 @@ spec:
             - --daily-timezone={{ .Values.daily.timeZone | default "UTC" }}
             - --timezone={{ $chat.timezone | default "Europe/Paris" }}
             - --port=8080
+            {{- if $cp.enabled }}
+            # v0.34.0: NGVM in Teams through Copilot Studio, on its own port (docs/copilot.md)
+            - --copilot-port=8081
+            - --entra-tenant-id={{ required "copilot.entraTenantId" $cp.entraTenantId }}
+            - --entra-audience={{ required "copilot.audience" $cp.audience }}
+            - --entra-scope={{ $cp.scope | default "NGVM.Read" }}
+            - --entra-groups={{ $cp.groups }}
+            - --entra-roles={{ $cp.roles }}
+            {{- if $cp.tools }}
+            - --copilot-tools={{ $cp.tools }}
+            {{- end }}
+            {{- if $cp.proxy }}
+            - --entra-proxy={{ $cp.proxy }}   # for Entra ID's keys only, never the tenant's services
+            {{- end }}
+            {{- end }}
           {{- if .Values.database.enabled }}
           env:   # the audit journal and the actions (v0.23.10)
             {{- include "ngvm-tenant.dbEnv" . | nindent 12 }}
@@ -117,6 +133,10 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+            {{- if $cp.enabled }}
+            - name: copilot
+              containerPort: 8081
+            {{- end }}
           readinessProbe:
             httpGet: {path: /readyz, port: http}
             periodSeconds: 10
@@ -185,6 +205,11 @@ spec:
     - name: http
       port: 8080
       targetPort: http
+    {{- if $cp.enabled }}
+    - name: copilot
+      port: 8081
+      targetPort: copilot
+    {{- end }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -514,6 +539,45 @@ spec:
                 name: {{ $name }}-chat
                 port:
                   name: http
+{{- if $cp.enabled }}
+---
+# v0.34.0: Copilot Studio, through the on-premises data gateway: /t/<tenant>/ of one host shared by
+# every tenant, each tenant's ingress publishing its own path to its tool server's Copilot port.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}-copilot
+  labels:
+    {{- include "ngvm-tenant.labels" . | nindent 4 }}
+    app.kubernetes.io/component: tools
+  annotations:
+    {{- if and (eq $ing.controller "nginx") $cp.allowFrom }}
+    nginx.ingress.kubernetes.io/whitelist-source-range: {{ join "," $cp.allowFrom | quote }}
+    {{- end }}
+    {{- if $ing.clusterIssuer }}
+    cert-manager.io/cluster-issuer: {{ $ing.clusterIssuer | quote }}
+    {{- end }}
+spec:
+  {{- if $ing.className }}
+  ingressClassName: {{ $ing.className | quote }}
+  {{- end }}
+  tls:
+    - hosts: [{{ $cp.host | quote }}]
+      {{- if or $ing.tlsSecret $ing.clusterIssuer }}
+      secretName: {{ $ing.tlsSecret | default (printf "%s-copilot-tls" $name) | quote }}
+      {{- end }}
+  rules:
+    - host: {{ required "copilot.host" $cp.host | quote }}
+      http:
+        paths:
+          - path: {{ printf "/t/%s/" .Values.tenant }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $name }}-tools
+                port:
+                  name: copilot
+{{- end }}
 {{- if $chat.networkPolicy.enabled }}
 ---
 # The tool server: from Open WebUI, from the review page's oauth2-proxy (the supervision page of the
@@ -547,6 +611,9 @@ spec:
               kubernetes.io/metadata.name: {{ $chat.networkPolicy.ingressNamespace | quote }}
       ports:
         - {port: 8080, protocol: TCP}
+        {{- if $cp.enabled }}
+        - {port: 8081, protocol: TCP}
+        {{- end }}
   egress:
     - to:
         - podSelector:
@@ -554,6 +621,15 @@ spec:
               {{- include "ngvm-tenant.selector" (dict "root" . "component" "verdict") | nindent 14 }}
       ports:
         - {port: 8080, protocol: TCP}
+    {{- if $cp.enabled }}
+    {{- range $cp.egress }}
+    - to:   # v0.34.0: Entra ID's keys (directly, or the proxy)
+        - ipBlock:
+            cidr: {{ .cidr | quote }}
+      ports:
+        - {port: {{ .port }}, protocol: TCP}
+    {{- end }}
+    {{- end }}
     {{- if .Values.watch.enabled }}
     - to:
         - podSelector:

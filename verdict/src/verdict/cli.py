@@ -36,7 +36,7 @@ from .triage import Triage
 UNDECIDED_WARN = 0.10  # v0.28.2: a share of findings without a record worth a WARN line
 
 RESTITUTION = {"publish", "db", "grafana"}
-SERVICE = {"serve", "push", "sla-state", "tools", "chat-retention"}
+SERVICE = {"serve", "push", "sla-state", "tools", "chat-retention", "copilot"}
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -99,6 +99,12 @@ if [ ! -s /secrets/via-run-token ]; then echo "No via-run-token: the watch servi
 
 {{/* Checks of the values that templates cannot express alone. */}}
 {{- define "ngvm-tenant.checks" -}}
+{{- if and .Values.copilot.enabled (not .Values.chat.enabled) -}}
+{{- fail "copilot.enabled needs the chat's tool server (chat.enabled, NGVM_CHAT_HOST)" -}}
+{{- end -}}
+{{- if and .Values.copilot.enabled (not .Values.copilot.groups) (not .Values.copilot.roles) -}}
+{{- fail "copilot: copilot.groups or copilot.roles, who is allowed for this tenant" -}}
+{{- end -}}
 {{- if not (has .Values.collect.mode (list "local" "intake")) -}}
 {{- fail "collect.mode must be local or intake" -}}
 {{- end -}}

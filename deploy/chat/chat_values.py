@@ -22,6 +22,19 @@ NetworkPolicy. Endpoints given by name are resolved here, in the job, to their a
                                     the tools and the LLM (default true, v0.23.11)
     NGVM_CHAT_INGRESS_CONTROLLER, NGVM_CHAT_INGRESS_CLASS, NGVM_CHAT_TLS_SECRET,
     NGVM_CHAT_CLUSTER_ISSUER        optional; default to the NGVM_INTAKE_* ones
+
+NGVM in Teams through Copilot Studio (v0.34.0, docs/copilot.md), on the chat's tool server:
+
+    NGVM_COPILOT_HOST               host the on-premises data gateway reaches (one for every tenant)
+    NGVM_ENTRA_TENANT_ID            the Entra tenant (GUID)
+    NGVM_COPILOT_AUDIENCE           NGVM's API: api://… and/or its client id, comma-separated
+    NGVM_COPILOT_GROUPS             object ids of the Entra groups allowed for this tenant, or
+    NGVM_COPILOT_ROLES              the app roles allowed for it (NGVM.Reader.<tenant>)
+    NGVM_COPILOT_PROXY              optional: the proxy towards login.microsoftonline.com (http://…:3128)
+    NGVM_COPILOT_EGRESS             optional: `cidr:port,...` the tool server may reach for Entra's keys;
+                                    default: the proxy's address, else 0.0.0.0/0:443
+    NGVM_COPILOT_ALLOW              optional: the gateway's networks (CIDR), the only sources let in
+    NGVM_COPILOT_TOOLS              optional: core or tool names; default every reading tool
 """
 
 from __future__ import annotations
@@ -113,7 +126,48 @@ def values(env: dict[str, str]) -> dict:
         if forward not in ("true", "false"):
             raise ValueError("NGVM_CHAT_FORWARD_USER_INFO: true or false")
         chat["forwardUserInfo"] = forward == "true"
-    return {"chat": chat}
+    out = {"chat": chat}
+    if env.get("NGVM_COPILOT_HOST", "").strip():
+        out["copilot"] = copilot(env)
+    return out
+
+
+def copilot(env: dict[str, str]) -> dict:
+    """The values of Copilot (v0.34.0); refused without the Entra tenant, the audience and who is allowed."""
+    tid = env.get("NGVM_ENTRA_TENANT_ID", "").strip()
+    if not re.fullmatch(r"[0-9a-fA-F-]{36}", tid):
+        raise ValueError("NGVM_ENTRA_TENANT_ID: the Entra tenant id (a GUID)")
+    audience = _list(env.get("NGVM_COPILOT_AUDIENCE", ""))
+    groups, roles = _list(env.get("NGVM_COPILOT_GROUPS", "")), _list(env.get("NGVM_COPILOT_ROLES", ""))
+    if not audience:
+        raise ValueError("NGVM_COPILOT_AUDIENCE: NGVM's API (api://ngvm and/or its client id)")
+    if not groups and not roles:
+        raise ValueError("NGVM_COPILOT_GROUPS or NGVM_COPILOT_ROLES: who is allowed for this tenant")
+    proxy = env.get("NGVM_COPILOT_PROXY", "").strip()
+    if env.get("NGVM_COPILOT_EGRESS", "").strip():
+        egress = egress_of([], env["NGVM_COPILOT_EGRESS"])
+    elif proxy:
+        egress = egress_of([proxy])
+    else:
+        egress = [{"cidr": "0.0.0.0/0", "port": 443}]
+    for cidr in _list(env.get("NGVM_COPILOT_ALLOW", "")):
+        ipaddress.ip_network(cidr, strict=False)
+    tools = _list(env.get("NGVM_COPILOT_TOOLS", ""))
+    if any(not re.fullmatch(r"[a-z][a-z_]{2,40}", t) for t in tools):
+        raise ValueError("NGVM_COPILOT_TOOLS: core, all, or tool names")
+    return {
+        "enabled": True,
+        "host": env["NGVM_COPILOT_HOST"].strip(),
+        "entraTenantId": tid,
+        "audience": ",".join(audience),
+        "scope": env.get("NGVM_COPILOT_SCOPE", "").strip() or "NGVM.Read",
+        "groups": ",".join(groups),
+        "roles": ",".join(roles),
+        "proxy": proxy,
+        "egress": egress,
+        "allowFrom": _list(env.get("NGVM_COPILOT_ALLOW", "")),
+        "tools": ",".join(tools),
+    }
 
 
 def main(argv: list[str]) -> int:
@@ -133,6 +187,10 @@ def main(argv: list[str]) -> int:
         f"chat: https://{c['host']}, model {c['llm']['model']} on {len(c['llm']['endpoints'])} endpoint(s), "
         f"egress {egress}"
     )
+    if "copilot" in v:
+        k = v["copilot"]
+        who = f"{len(_list(k['groups']))} group(s), {len(_list(k['roles']))} role(s)"
+        print(f"copilot: https://{k['host']}/t/<tenant>/, Entra {k['entraTenantId']}, {who}")
     return 0
 
 
