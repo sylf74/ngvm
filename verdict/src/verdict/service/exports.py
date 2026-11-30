@@ -32,7 +32,19 @@ FORMATS = {
 LEVELS = ("ACT", "ATTEND", "TRACK")
 COLUMNS = ["level", "cve", "asset", "ssvc", "kev", "epss", "cvss", "due_date", "product", "title"]
 DOCX_WIDTHS_CM = (1.6, 2.9, 3.4, 1.3, 1.1, 1.4, 1.2, 2.0, 3.0, 8.8)  # 26.7 cm: A4 landscape, 1.5 cm margins
-FILTERS = ("level", "cve", "asset", "exposure", "zone", "kev", "needs_review", "source", "min_epss", "min_cvss")
+FILTERS = (
+    "level",
+    "cve",
+    "asset",
+    "exposure",
+    "zone",
+    "kev",
+    "needs_review",
+    "accepted",
+    "source",
+    "min_epss",
+    "min_cvss",
+)
 FILTERS += ("product", "q", "priority", "sla_overdue")
 CSV_EXTRA = ["priority", "sla_due"]  # the client's SLA (v0.21.0), in the CSV only (the tables keep their width)
 SSVC_INPUTS = ("exploitation", "automatable", "technical_impact")

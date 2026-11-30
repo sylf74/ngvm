@@ -5,6 +5,33 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.33.0 — 2026-11-30
+
+- **Accepted risks** (`docs/accepted-risks.md`): `exceptions.yaml` in the tenant project — CVEs,
+  assets (name, id or pattern), justification, approver, approved, expires (at most 365 days),
+  reference —, checked by `verdict exceptions` (the job `validate`) and `ngvm tenant check`. An
+  accepted finding keeps its decision and carries `risk_accepted`; it leaves the report's ACT and
+  ATTEND tables (counted apart, a section Accepted risks), the tickets and the deadlines until the
+  expiry, then comes back by itself; `expiring` 14 days before, said in the run's log. A file that
+  does not read accepts nothing. The decision service filters on `accepted`.
+- **Downgrades**: each run against the previous one — a finding ACT before, still detected, no longer
+  ACT, with the facts that moved; an asset whose exposure or mission went down while it carries an
+  exploited vulnerability, with where the new value comes from. A security event each, in
+  `triage.json`, the report, the run's log and the reporting database.
+- **Probe of a connector** (`docs/probe.md`): `detect probe <kind> --config <settings>` makes the
+  connector's reading of a real instance (30 answers, or `--full`) and reports each request, its
+  status and the names of the fields answered — never a value —, with the fields the connector reads
+  that no answer carried. To qualify Sentinel, Defender, Tenable, ServiceNow, Tenable ASM, Tenable
+  One APA and BloodHound.
+- Reporting database schema 7: `risk_accepted`, `risk_expires` of the decisions; `risk_accepted`,
+  `downgrades` of the runs.
+
+**Upgrade**: the portal first (its schema job brings the reporting database to schema 7; without
+it `publish` stops with "schema version 6 … run `verdict db init`"), then `ref` and `NGVM_REF` to
+`v0.33.0`, the collectors' image to `detect:v0.33.0` (`systemctl daemon-reload`, no restart). The
+downgrades start with the second run of v0.33.0. To accept risks: `exceptions.yaml` at the root of
+the tenant project, and a `CODEOWNERS` for the client's approver.
+
 ## v0.32.1 — 2026-11-30
 
 - **Chokepoints of the attack paths** (`docs/attack-paths.md` §4): an asset (the entry or a pivot)

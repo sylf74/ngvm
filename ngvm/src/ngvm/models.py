@@ -508,6 +508,9 @@ class TriageRow:
     # finding), decide_ms, llm_ms (its group's rationale), llm (off, not asked, cache, llm, timeout,
     # rejected, error, budget, stopped).
     timing: dict[str, Any] = field(default_factory=dict)
+    # v0.33.0: the client accepted the risk (exceptions.yaml): {id, approver, expires, reference}; {}
+    # otherwise. The decision stays; the finding leaves the lists to handle until the expiry.
+    risk_accepted: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -535,3 +538,7 @@ class TriageRun:
     timing: dict[str, Any] = field(default_factory=dict)
     # v0.28.2: the ids of the findings read but not decided (no record): still detected, never closed.
     undecided: list[str] = field(default_factory=list)
+    # v0.33.0: the client's accepted risks with their state on the day of the run and the findings
+    # each accepts; the downgrades since the previous run (a security event each, never a correction)
+    exceptions: list[dict[str, Any]] = field(default_factory=list)
+    downgrades: list[dict[str, Any]] = field(default_factory=list)

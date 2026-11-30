@@ -24,6 +24,7 @@ files:
   contacts: ""    # contacts.yaml: who receives the alerts, by level (watch.enabled)
   watchSources: ""  # watch-sources.yaml: without it, the catalogue of the version (watch.enabled)
   dispatch: ""    # dispatch.yaml: where the decisions go (dispatch.enabled)
+  exceptions: ""  # exceptions.yaml: the risks the client accepts (v0.33.0)
 
 # First step of the daily run (LLD detection §8.4):
 # - local: the run collects itself from the cluster (targets.yaml: SSH, OpenVAS), as in v0.12;

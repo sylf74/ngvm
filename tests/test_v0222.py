@@ -328,7 +328,7 @@ def test_fix_status_from_the_interval_and_the_declared_date(settings, sources, t
             a["scans"] = {"inventory": "2100-01-01T00:00:00+00:00"}  # first clean scan long after the deadline
         if a["id"] == other["asset"]:
             a["scans"] = {"inventory": "2026-11-03T06:00:00+00:00"}  # the next day: on time
-    assert db.init(ADMIN, rdb["writer"]).startswith("schema ngvm version 6")
+    assert db.init(ADMIN, rdb["writer"]).startswith(f"schema ngvm version {db.SCHEMA_VERSION}")
     for i, d in enumerate((day1, day2)):
         p = tmp_path / f"r{i}.json"
         p.write_text(json.dumps(d))

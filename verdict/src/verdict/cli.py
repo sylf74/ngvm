@@ -16,6 +16,7 @@ verdict chat-retention … delete the analysts' chats older than the tenant's re
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime as dt
 import sys
 import time
@@ -26,7 +27,7 @@ from ngvm.io import ExchangeError, read_assets, read_findings, read_records
 from ngvm.llm import LlmClient
 from ngvm.profile import ProfileError, load_profile
 
-from . import priority
+from . import downgrades, exceptions, priority
 from .assets.coverage import read_coverage
 from .assets.gaps import read_gaps
 from .report import write_all
@@ -48,6 +49,8 @@ def main(argv: list[str] | None = None) -> int:
         from .restitution.cli import main as restitution_main
 
         return restitution_main(args_in)
+    if args_in[:1] == ["exceptions"]:
+        return _exceptions(args_in[1:])
     if args_in[:1] and args_in[0] in SERVICE:
         from .service.cli import main as service_main
 
@@ -57,6 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("assets", help="asset inventory: `verdict assets build -h`", add_help=False)
+    sub.add_parser("exceptions", help="check the tenant's accepted risks: `verdict exceptions -h`", add_help=False)
     for name, text in (
         ("publish", "load reporting datasets into the reporting database"),
         ("db", "administer the reporting database"),
@@ -90,6 +94,17 @@ def main(argv: list[str] | None = None) -> int:
         help="when the daily run started (v0.23.18): epoch seconds or ISO 8601; the run's duration up to the "
         "decisions goes into triage.json (`timing`). Empty or unreadable: the triage's own duration only",
     )
+    r.add_argument(
+        "--exceptions",
+        default="",
+        help="the tenant's accepted risks (exceptions.yaml, v0.33.0); absent: none. A file that does not read "
+        "accepts nothing (the findings stay in the lists) and the run says why",
+    )
+    r.add_argument(
+        "--previous",
+        default="",
+        help="the previous run's triage.json, for the downgrades (v0.33.0); default: the newest under --out",
+    )
     args = parser.parse_args(args_in)
 
     started, clock = dt.datetime.now(dt.UTC).isoformat(timespec="seconds"), time.monotonic()  # v0.23.19
@@ -103,6 +118,12 @@ def main(argv: list[str] | None = None) -> int:
     except (ProfileError, ExchangeError, OSError) as exc:
         print(exc, file=sys.stderr)
         return 2
+
+    try:
+        accepted = exceptions.load(args.exceptions)
+    except exceptions.ExceptionsError as exc:
+        print(f"WARN {exc}: no risk accepted in this run", file=sys.stderr)
+        accepted = []
 
     llm = LlmClient(settings.llm) if settings.llm.enabled else None
     try:
@@ -135,6 +156,9 @@ def main(argv: list[str] | None = None) -> int:
                 seconds=round(time.monotonic() - clock, 1),
             )
             run_started(run, args.run_started)
+            exceptions.apply(run, [copy.deepcopy(a) for a in accepted])  # v0.33.0
+            previous = args.previous or _newest_triage(Path(args.out) / profile.id)
+            downgrades.apply(run, downgrades.read_previous(previous, profile.id))
             target = write_all(run, Path(args.out), settings.policy)
             counts = {d: sum(r.delivery_decision == d for r in run.rows) for d in ("ACT", "ATTEND", "TRACK")}
             llm_failures = [r for r in run.rows if r.rationale_source.startswith("template (LLM")]
@@ -187,6 +211,20 @@ def main(argv: list[str] | None = None) -> int:
                         f"(inputs {s.get('inputs_ms', 0):.0f}, decision {s.get('decide_ms', 0):.0f}, "
                         f"rationale {s.get('llm_ms', 0):.0f}, {s.get('llm', '')})"
                     )
+            if run.exceptions:  # v0.33.0
+                by = exceptions.counts(run)
+                print(
+                    f"  accepted risks: {sum(1 for r in run.rows if r.risk_accepted)} findings, "
+                    + ", ".join(f"{n} {state}" for state, n in sorted(by.items()))
+                )
+                for e in run.exceptions:
+                    if e["state"] in ("expiring", "expired"):
+                        print(f"WARN accepted risk {e['id']} {e['state']} on {e['expires']} ({e['approver']})")
+            for d in run.downgrades[:20]:  # v0.33.0: a security event each
+                print(f"WARN downgrade {d['kind']} {d['name']}{' ' + d['cve'] if d.get('cve') else ''}: "
+                      f"{d['from']} -> {d['to']} ({'; '.join(d['why'])})")  # fmt: skip
+            if len(run.downgrades) > 20:
+                print(f"WARN ... and {len(run.downgrades) - 20} more downgrades (triage.json)")
             if triage.llm_stopped:
                 print(f"  LLM not used for the rest of the run: {triage.llm_stopped}", file=sys.stderr)
             for row in llm_failures[:20]:
@@ -196,6 +234,34 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         if llm:
             llm.close()
+    return 0
+
+
+def _newest_triage(folder: Path) -> str:
+    """The newest triage.json of a tenant's output folder, "" without one (v0.33.0)."""
+    found = sorted(folder.glob("*/triage.json"))
+    return str(found[-1]) if found else ""
+
+
+def _exceptions(argv: list[str]) -> int:
+    """`verdict exceptions exceptions.yaml`: check the file, list each acceptance and its state today."""
+    p = argparse.ArgumentParser(prog="verdict exceptions", description="check the accepted risks (v0.33.0)")
+    p.add_argument("file")
+    p.add_argument("--today", default="", help="the day of the states (default: today, UTC)")
+    a = p.parse_args(argv)
+    try:
+        accepted = exceptions.load(a.file)
+    except exceptions.ExceptionsError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    if not Path(a.file).exists():
+        print(f"{a.file}: missing", file=sys.stderr)
+        return 2
+    today = a.today or dt.datetime.now(dt.UTC).date().isoformat()
+    for e in accepted:
+        print(f"{e.id}: {e.state(today)}, until {e.expires}, {len(e.cves)} CVE(s) on {', '.join(e.assets)} "
+              f"({e.approver})")  # fmt: skip
+    print(f"{a.file}: {len(accepted)} accepted risk(s), valid")
     return 0
 
 

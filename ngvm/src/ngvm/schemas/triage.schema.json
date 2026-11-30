@@ -582,6 +582,16 @@
         }
       }
     },
+    "exceptions": {
+      "type": "array",
+      "description": "Since v0.33.0: the client's accepted risks (exceptions.yaml) with their state on the day of the run (future, active, expiring, expired) and the findings each accepts",
+      "items": {"type": "object", "required": ["id", "cves", "assets", "approver", "approved", "expires", "state", "findings"]}
+    },
+    "downgrades": {
+      "type": "array",
+      "description": "Since v0.33.0: what went down since the previous run without a fix: kind decision (a finding out of ACT), exposure or mission (an asset carrying an exploited vulnerability); from, to, why",
+      "items": {"type": "object", "required": ["kind", "asset", "name", "from", "to", "why"]}
+    },
     "undecided": {
       "type": "array",
       "items": {

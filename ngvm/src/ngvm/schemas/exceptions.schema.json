@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "ngvm/exceptions.schema.json",
+  "title": "NGVM accepted risks of a tenant",
+  "description": "exceptions.yaml of a tenant project (since v0.33.0, LLD triage §5.7): the risks the client accepts, each with its justification, its approver and its expiry. An accepted finding keeps its decision and leaves the lists to handle until the expiry. Changed by merge request, approved by the risk approver (CODEOWNERS).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "exceptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "cves", "assets", "justification", "approver", "approved", "expires"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", "description": "a reference of the acceptance, unique in the file, e.g. RA-2026-001"},
+          "cves": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^CVE-\\d{4}-\\d{4,}$"}, "uniqueItems": true},
+          "assets": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "description": "the assets: a name, an id or a pattern (*, ?), case ignored; [\"*\"]: every asset of the tenant"},
+          "justification": {"type": "string", "minLength": 10, "maxLength": 2000, "description": "why the risk is accepted: the compensating measure, the constraint"},
+          "approver": {"type": "string", "minLength": 2, "description": "who accepts the risk on the client's side, by name or role"},
+          "approved": {"type": "string", "format": "date", "pattern": "^\\d{4}-\\d{2}-\\d{2}$"},
+          "expires": {"type": "string", "format": "date", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "description": "at most 365 days after approved"},
+          "reference": {"type": "string", "description": "optional: the ticket or the decision record of the acceptance"}
+        }
+      }
+    }
+  }
+}

@@ -19,6 +19,10 @@ data:
   contacts.yaml: |
     {{- .Values.files.contacts | nindent 4 }}
   {{- end }}
+  {{- if .Values.files.exceptions }}
+  exceptions.yaml: |
+    {{- .Values.files.exceptions | nindent 4 }}
+  {{- end }}
   {{- if .Values.files.dispatch }}
   dispatch.yaml: |
     {{- .Values.files.dispatch | nindent 4 }}

@@ -132,12 +132,15 @@ def build(run: TriageRun, policy: dict[str, Any] | None = None, today: dt.date |
                 "sources": _sources(r),
                 "seen_by": dict(r.seen_by),
                 **_sla(r, today),
+                # v0.33.0: the accepted risk (exceptions.yaml) and its expiry; null without
+                "risk_accepted": (r.risk_accepted or {}).get("id") or None,
+                "risk_expires": (r.risk_accepted or {}).get("expires") or None,
             }
         )
 
     deadlines = {"overdue": 0, "due_soon": 0, "by_timeline": {}}
     for d in decisions:
-        if d["level"] not in ("ACT", "ATTEND"):
+        if d["level"] not in ("ACT", "ATTEND") or d["risk_accepted"]:  # an accepted risk has no deadline
             continue
         deadlines["by_timeline"][d["bod_timeline"]] = deadlines["by_timeline"].get(d["bod_timeline"], 0) + 1
         if d["due_date"]:
@@ -148,7 +151,7 @@ def build(run: TriageRun, policy: dict[str, Any] | None = None, today: dt.date |
     if run.sla:  # the client's SLA (v0.21.0): open decisions per priority, overdue, due within 7 days
         by: dict[str, dict[str, int]] = {}
         for d in decisions:
-            if not d["priority"]:
+            if not d["priority"] or d["risk_accepted"]:
                 continue
             c = by.setdefault(d["priority"], {"rank": d["priority_rank"], "open": 0, "overdue": 0, "due_soon": 0})
             left = (dt.date.fromisoformat(d["sla_due"]) - today).days
@@ -222,6 +225,8 @@ def build(run: TriageRun, policy: dict[str, Any] | None = None, today: dt.date |
             "assumed_inputs": sum(bool(r.assumptions) for r in rows),
             "not_affected": len(run.not_affected),
             "errors": len(run.errors),
+            "risk_accepted": sum(1 for r in rows if r.risk_accepted),  # v0.33.0
+            "downgrades": len(run.downgrades),
         },
         "by_exposure": {e: _counts([r for r in rows if r.exposure == e]) for e in EXPOSURES},
         "by_zone": {z: _counts([r for r in rows if r.zone == z]) for z in zones},

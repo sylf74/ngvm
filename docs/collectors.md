@@ -524,3 +524,8 @@ Once the collector pushes, the whole chain runs from the collector to the decisi
    missing on one side explains a difference; anything else is worth a look before the GitLab
    schedule is switched off (`docs/kubernetes.md` §3).
 
+## Qualifying a connector (v0.33.0)
+
+Before the first real reading of a tool, `detect probe <kind> --config <settings>` makes the
+connector's reading and reports the requests, their statuses and the names of the fields answered,
+never a value (`docs/probe.md`).

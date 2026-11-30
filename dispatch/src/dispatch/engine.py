@@ -157,6 +157,11 @@ class Dispatcher:
                 notes.append(note)
         return notes
 
+    def _wanted(self, d: dict[str, Any]) -> bool:
+        """A decision that may leave: its zone is not excluded and, since v0.33.0, its risk is not
+        accepted by the client (it comes back by itself at the expiry)."""
+        return self.rules.dispatchable(d.get("zone") or "") and not d.get("risk_accepted")
+
     def _link_cmdb(
         self,
         wanted: dict[str, tk.Ticket],
@@ -184,7 +189,7 @@ class Dispatcher:
         if not asked:
             return set()
         _, items = self.decisions.decisions({"level": ",".join(sorted(asked, key=lambda lv: tk.LEVEL_RANK[lv]))})
-        items = [d for d in items if self.rules.dispatchable(d.get("zone") or "")]
+        items = [d for d in items if self._wanted(d)]
         cards: dict[str, dict[str, Any]] = {}
         grouped: set[str] = set()
         taken: set[str] = set()
@@ -213,7 +218,7 @@ class Dispatcher:
                 continue  # sent or tried by the rules in this run already
             if t.asset not in current:
                 _, items = self.decisions.decisions({"asset": t.asset})
-                current[t.asset] = {d["id"]: d for d in items if self.rules.dispatchable(d.get("zone") or "")}
+                current[t.asset] = {d["id"]: d for d in items if self._wanted(d)}
             still = current[t.asset]
             for fid in [fid for fid in t.findings if fid not in still]:
                 del t.findings[fid]
@@ -392,8 +397,8 @@ class Dispatcher:
             return {"run": None, "filters": filters, "target": target, "tickets": [], "excluded": 0, "capped": False}
         cap = self.rules.max_tickets
         run, items = self.decisions.decisions(filters)
-        excluded = [d for d in items if not self.rules.dispatchable(d.get("zone") or "")]
-        items = [d for d in items if self.rules.dispatchable(d.get("zone") or "")]
+        excluded = [d for d in items if not self._wanted(d)]
+        items = [d for d in items if self._wanted(d)]
         built = tk.build(items, target, {})
         keys = sorted(built, key=lambda k: (tk.LEVEL_RANK.get(built[k].level, 9), built[k].due or "9999", k))
         out = []
@@ -446,7 +451,7 @@ class Dispatcher:
         if not wanted:
             return {"changed": False, "view": view, "results": []}
         _, items = self.decisions.decisions(view["filters"])
-        items = [d for d in items if self.rules.dispatchable(d.get("zone") or "")]
+        items = [d for d in items if self._wanted(d)]
         built = {k: t for k, t in tk.build(items, view["target"]).items() if k in wanted}
         known = {k: self.store.get(k) for k in built}
         self._link_cmdb(built, known)

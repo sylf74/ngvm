@@ -14,7 +14,7 @@ Restitution is part of pillar 3 (`verdict.restitution`): it publishes the decisi
 reads nothing but the reporting dataset, and computes no rule of its own. Design: LLD
 triage-prioritization §13.
 
-## Tables (schema `ngvm`, version 6)
+## Tables (schema `ngvm`, version 7)
 
 | Table / view | Content |
 | --- | --- |
@@ -28,6 +28,7 @@ triage-prioritization §13.
 | `coverage`, `coverage_facts`, `latest_coverage` (version 4) | The scan coverage of each host asset of a run against the CMDB: state, class, CMDB status, criticality, means expected and missing, scans, last scan (`docs/cmdb.md`) |
 | Priorities and SLA (version 5, v0.21.0) | `decisions`: `priority`, `priority_rank`, `sla_rule`, `sla_since`, `sla_due`, `sla_since_source` (`due_date` stays the BOD 26-04 due date); `runs`: `sla_overdue`, `sla_due_soon`, `sla_unclassified`; `decision_facts`: `priority`, `sla_due`, `sla_status` (`overdue`, `on-track`), `deadline`; `finding_closures`: `priority`, `sla_due`, `within_sla` (`docs/sla.md`) |
 | When a fix happened (version 6, v0.22.2) | `declared_fixes`: the date the team declared each finding fixed in the ITSM (from the dispatch service); `finding_closures`: `last_vulnerable`, `first_clean`, `declared_at`, `deadline`, `fix_status` (`met (observed)`, `met (declared, verified)`, `missed`, `to verify`, `docs/sla.md` §4) |
+| Accepted risks and downgrades (version 7, v0.33.0) | `decisions`: `risk_accepted` (the reference of `exceptions.yaml`), `risk_expires`; `runs`: `risk_accepted` (findings), `downgrades`; `decision_facts`: `risk_accepted`, `risk_expires` (`docs/accepted-risks.md`). An accepted risk counts in no deadline (`overdue`, `due_soon`, the SLA's) |
 | `tenant_roles` | Which tenants a reading role sees (`*` = all) |
 
 The writer role owns the tables. Reading roles get `SELECT` and see only their tenants (row-level
@@ -78,6 +79,13 @@ Run `verdict db init` once, as above, before the first daily run of v0.19.0: it 
 the configuration item of each asset, keeps every run and re-grants the reading roles. Until then
 `publish` stops with "schema version 3 … run `verdict db init`" (exit code 3, a warning). Then
 import the dashboard `coverage` (and its French version).
+
+### Upgrading to schema version 7 (v0.33.0)
+
+Run `verdict db init` once, before the first daily run of v0.33.0 — with the portal chart, upgrade
+the portal first: its schema job runs it. It adds the columns `risk_accepted` and `risk_expires` of
+`decisions` and of the view `decision_facts`, and `risk_accepted` and `downgrades` of `runs`. Until
+then `publish` stops with "schema version 6 … run `verdict db init`" (exit code 3, a warning).
 
 ### Upgrading to schema version 6 (v0.22.2)
 

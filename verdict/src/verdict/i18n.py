@@ -24,6 +24,20 @@ LABELS: dict[str, dict[str, str]] = {
         "report.gaps.text": "The external scan reaches assets the client profile does not describe as exposed. "
         "Update `published` or the declared exposure in `client.yaml`, or close the access.",
         "report.gaps.head": "| Asset | Gap | Detail |",
+        "report.accepted": "accepted risks: {n}",
+        "report.downgrades": "Downgrades",
+        "report.downgrades.text": "What went down since the previous run without a fix: a decision out of ACT, or "
+        "the exposure or the mission of an asset carrying an exploited vulnerability. To check: each is a security "
+        "event, not a correction.",
+        "report.downgrades.head": "| Asset | CVE | Change | Why |",
+        "report.exceptions": "Accepted risks",
+        "report.exceptions.text": "The client accepted these risks (`exceptions.yaml`): the findings keep their "
+        "decision and leave the lists above until the expiry.",
+        "report.exceptions.head": "| Reference | CVEs | Assets | Approver | Expires | State | Findings |",
+        "exc.future": "not yet approved",
+        "exc.active": "active",
+        "exc.expiring": "expiring",
+        "exc.expired": "expired",
         "gap.unlisted": "public host not declared",
         "gap.declared-not-open": "declared not exposed, seen from the internet",
         "gap.declared-small-but-reachable": "declared isolated, reached on the network",
@@ -176,6 +190,20 @@ LABELS: dict[str, dict[str, str]] = {
         "report.gaps.text": "Le scan externe atteint des actifs que le profil client ne décrit pas comme exposés. "
         "Mettre à jour `published` ou l'exposition déclarée dans `client.yaml`, ou fermer l'accès.",
         "report.gaps.head": "| Actif | Écart | Détail |",
+        "report.accepted": "risques acceptés : {n}",
+        "report.downgrades": "Déclassements",
+        "report.downgrades.text": "Ce qui a baissé depuis le run précédent sans correction : une décision sortie "
+        "d'ACT, ou l'exposition ou la mission d'un actif portant une vulnérabilité exploitée. À vérifier : chacun est "
+        "un événement de sécurité, pas une correction.",
+        "report.downgrades.head": "| Actif | CVE | Changement | Pourquoi |",
+        "report.exceptions": "Risques acceptés",
+        "report.exceptions.text": "Le client a accepté ces risques (`exceptions.yaml`) : les findings gardent leur "
+        "décision et sortent des listes ci-dessus jusqu'à l'échéance.",
+        "report.exceptions.head": "| Référence | CVE | Actifs | Approbateur | Échéance | État | Findings |",
+        "exc.future": "pas encore approuvée",
+        "exc.active": "active",
+        "exc.expiring": "proche de l'échéance",
+        "exc.expired": "expirée",
         "gap.unlisted": "hôte public non déclaré",
         "gap.declared-not-open": "déclaré non exposé, vu d'Internet",
         "gap.declared-small-but-reachable": "déclaré isolé, joint par le réseau",

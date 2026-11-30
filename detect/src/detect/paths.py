@@ -141,9 +141,15 @@ def from_rows(rows: list[dict[str, Any]]) -> list[Path_]:
     return out
 
 
-def tenable_apa(cfg: PathsConfig, transport: httpx.BaseTransport | None = None) -> list[Path_]:
+def _client(cfg: PathsConfig, transport: httpx.BaseTransport | None, hooks: dict | None) -> httpx.Client:
+    return httpx.Client(timeout=cfg.timeout_seconds, verify=tls.verify(cfg.ca_file), transport=transport,
+                        event_hooks=hooks)  # fmt: skip
+
+
+def tenable_apa(cfg: PathsConfig, transport: httpx.BaseTransport | None = None,
+                hooks: dict | None = None) -> list[Path_]:  # fmt: skip
     keys = f"accessKey={_read(cfg.access_key_file)};secretKey={_read(cfg.secret_key_file)};"
-    with httpx.Client(timeout=cfg.timeout_seconds, verify=tls.verify(cfg.ca_file), transport=transport) as http:
+    with _client(cfg, transport, hooks) as http:
         try:
             r = http.post(f"{cfg.url}/api/v1/t1/apa/top-attack-paths/search", json={"limit": MAX_PATHS},
                           headers={"X-ApiKeys": keys, "Accept": "application/json"})  # fmt: skip
@@ -165,8 +171,9 @@ def tenable_apa(cfg: PathsConfig, transport: httpx.BaseTransport | None = None) 
     return from_rows([x for x in rows if isinstance(x, dict)])
 
 
-def bloodhound(cfg: PathsConfig, transport: httpx.BaseTransport | None = None) -> list[Path_]:
-    with httpx.Client(timeout=cfg.timeout_seconds, verify=tls.verify(cfg.ca_file), transport=transport) as http:
+def bloodhound(cfg: PathsConfig, transport: httpx.BaseTransport | None = None,
+               hooks: dict | None = None) -> list[Path_]:  # fmt: skip
+    with _client(cfg, transport, hooks) as http:
         try:
             login = {"login_method": "secret", "username": cfg.user, "secret": _read(cfg.secret_file)}
             r = http.post(f"{cfg.url}/api/v2/login", json=login)
@@ -276,7 +283,8 @@ def observations(paths: list[Path_], cfg: PathsConfig, observed_at: str) -> tupl
     return out, skipped
 
 
-def fetch(cfg: PathsConfig, tenant: str, transport: httpx.BaseTransport | None = None, log=print) -> Detection:
+def fetch(cfg: PathsConfig, tenant: str, transport: httpx.BaseTransport | None = None, log=print,
+          hooks: dict | None = None) -> Detection:  # fmt: skip
     observed_at = now()
     if cfg.input == "files":
         path = latest(Path(cfg.folder))
@@ -288,9 +296,9 @@ def fetch(cfg: PathsConfig, tenant: str, transport: httpx.BaseTransport | None =
         except (OSError, TabularError) as exc:
             raise PathsError(str(exc)) from exc
     elif cfg.input == "tenable-apa":
-        found = tenable_apa(cfg, transport)
+        found = tenable_apa(cfg, transport, hooks)
     else:
-        found = bloodhound(cfg, transport)
+        found = bloodhound(cfg, transport, hooks)
     obs, skipped = observations(found, cfg, observed_at)
     log(f"paths ({cfg.observer}): {len(found)} attack paths, {len(obs)} hosts on them")
     return Detection(tenant, SOURCE, obs, [], skipped=skipped)
