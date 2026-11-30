@@ -1128,6 +1128,12 @@ def check_files(project: Path, name: str = "", keys: set[str] | None = None) -> 
     if dispatch.exists():
         errors = _schema_errors(yaml.safe_load(dispatch.read_text(encoding="utf-8")), "dispatch.schema.json")
         out += [Problem("ERROR", f"dispatch.yaml: {e}") for e in errors] or [Problem("OK", "dispatch.yaml valid")]
+    accepted = project / "exceptions.yaml"  # v0.33.0
+    if accepted.exists():
+        errors = _schema_errors(yaml.safe_load(accepted.read_text(encoding="utf-8")) or {}, "exceptions.schema.json")
+        out += [Problem("ERROR", f"exceptions.yaml: {e}") for e in errors] or [
+            Problem("OK", "exceptions.yaml valid (`verdict exceptions` checks the dates)")
+        ]
     collectors = project / "collectors.yaml"
     if collectors.exists():
         data = yaml.safe_load(collectors.read_text(encoding="utf-8")) or {}

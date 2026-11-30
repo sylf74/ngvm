@@ -80,6 +80,9 @@ rm -rf /data/work/assets && mv /data/work/assets.new /data/work/assets
 
 {{- define "ngvm-tenant.step.triage" -}}
 {{ include "ngvm-tenant.settings" . }}
+PREV=$(ls /data/output/*/*/triage.json 2>/dev/null | sort | tail -1)
+rm -f /data/work/previous-triage.json
+if [ -n "$PREV" ]; then cp "$PREV" /data/work/previous-triage.json; fi
 rm -rf /data/output
 {{- if .Values.verdict.enabled }}
 # The client's SLA (v0.21.0): when each decision entered its priority, from the tenant's database.
@@ -91,10 +94,12 @@ if [ -s /secrets/verdict-publish-token ]; then
   if [ "$src" -ne 0 ]; then echo "WARN no SLA state (exit $src): the SLA delays of this run start at the first observation"; fi
 fi
 verdict run /config/client.yaml --settings "$SETTINGS" --records /data/work/records.json --assets /data/work/assets --out /data/output \
-  --sla-state /data/work/sla-state.json --run-started "$(cat /data/.ngvm-run/started 2>/dev/null)"
+  --sla-state /data/work/sla-state.json --run-started "$(cat /data/.ngvm-run/started 2>/dev/null)" \
+  --exceptions /config/exceptions.yaml --previous /data/work/previous-triage.json
 {{- else }}
 verdict run /config/client.yaml --settings "$SETTINGS" --records /data/work/records.json --assets /data/work/assets --out /data/output \
-  --run-started "$(cat /data/.ngvm-run/started 2>/dev/null)"
+  --run-started "$(cat /data/.ngvm-run/started 2>/dev/null)" \
+  --exceptions /config/exceptions.yaml --previous /data/work/previous-triage.json
 {{- end }}
 {{- end -}}
 

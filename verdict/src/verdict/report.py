@@ -93,6 +93,10 @@ def write_json(run: TriageRun, path: Path) -> None:
         data["sla"] = run.sla
     if run.undecided:
         data["undecided"] = sorted(run.undecided)
+    if run.exceptions:
+        data["exceptions"] = run.exceptions  # v0.33.0
+    if run.downgrades:
+        data["downgrades"] = run.downgrades
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
@@ -225,8 +229,10 @@ def render_markdown(run: TriageRun, language: str | None = None) -> str:
     """The daily report; labels in `language`, else the client's (rationales stay in English)."""
     lang = lang_of(language or getattr(run.client, "language", "en"))
     decisions = ("ACT", "ATTEND", "TRACK")
-    rows_by = {d: [r for r in run.rows if r.delivery_decision == d] for d in decisions}
+    # v0.33.0: an accepted risk leaves the lists to handle; it is counted apart
+    rows_by = {d: [r for r in run.rows if r.delivery_decision == d and not r.risk_accepted] for d in decisions}
     cves_by = {d: _by_cve(rows_by[d]) for d in decisions}
+    accepted = sum(1 for r in run.rows if r.risk_accepted)
     review = [r for r in run.rows if r.needs_review]
 
     def count(d: str) -> str:
@@ -243,7 +249,8 @@ def render_markdown(run: TriageRun, language: str | None = None) -> str:
         + (t(lang, "report.by_llm", model=run.llm_model) if run.llm_model else ""),
         "",
         " · ".join(count(d) for d in decisions)
-        + f" · {t(lang, 'report.review', n=len(review))} · {t(lang, 'report.not_affected', n=len(run.not_affected))}",
+        + f" · {t(lang, 'report.review', n=len(review))} · {t(lang, 'report.not_affected', n=len(run.not_affected))}"
+        + (f" · {t(lang, 'report.accepted', n=accepted)}" if accepted else ""),
         "",
         t(lang, "report.finding"),
         "",
@@ -263,6 +270,17 @@ def render_markdown(run: TriageRun, language: str | None = None) -> str:
         for g in run.exposure_gaps:
             kind = t(lang, f"gap.{g['kind']}") if _has(f"gap.{g['kind']}") else g["kind"]
             lines.append(f"| {_md_escape(g['name'])} | {kind} | {_md_escape(g.get('detail', ''))} |")
+        lines.append("")
+
+    if run.downgrades:  # v0.33.0
+        lines += ["## " + t(lang, "report.downgrades"), "", t(lang, "report.downgrades.text"), "",
+                  t(lang, "report.downgrades.head"), "|---|---|---|---|"]  # fmt: skip
+        for d in run.downgrades[:LIST_LIMIT]:
+            cves = d.get("cve") or ", ".join(d.get("exploited") or [])
+            lines.append(f"| {_md_escape(d['name'])} | {cves} | {d['kind']}: {d['from']} -> {d['to']} "
+                         f"| {_md_escape('; '.join(d['why']))} |")  # fmt: skip
+        if len(run.downgrades) > LIST_LIMIT:
+            lines.append(t(lang, "report.more_json", n=len(run.downgrades) - LIST_LIMIT))
         lines.append("")
 
     # Per asset: where the work is.
@@ -317,6 +335,16 @@ def render_markdown(run: TriageRun, language: str | None = None) -> str:
             lines += [t(lang, "report.more_attend", n=rest), ""]
         if len(cves_by["ATTEND"]) <= ATTEND_DETAIL_LIMIT:
             lines += _details(cves_by["ATTEND"], lang)
+
+    if run.exceptions:  # v0.33.0
+        lines += ["## " + t(lang, "report.exceptions"), "", t(lang, "report.exceptions.text"), "",
+                  t(lang, "report.exceptions.head"), "|---|---|---|---|---|---|---|"]  # fmt: skip
+        for e in run.exceptions:
+            lines.append(
+                f"| {_md_escape(e['id'])} | {', '.join(e['cves'])} | {_md_escape(', '.join(e['assets']))} "
+                f"| {_md_escape(e['approver'])} | {e['expires']} | {t(lang, 'exc.' + e['state'])} | {e['findings']} |"
+            )
+        lines.append("")
 
     lines += [
         "## " + t(lang, "report.track"),

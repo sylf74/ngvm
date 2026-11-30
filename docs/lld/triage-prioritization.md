@@ -55,6 +55,7 @@ repository is in this table of its pillar and in HLD §6.
 | Consumes | Watch service, for `list_alerts`, `get_alert` (§16) | API | `via.v1.yaml` | via (`via serve`) | Read token | The tools answer that the alerts are not available |
 | Consumes | Shared intelligence service, for `list_radar_events` (§16, v0.23.2) and `list_new_cves` (v0.23.4) | API | `intel.v1.yaml` | via (`via intel-serve`, the watch team's namespace) | The tenant's read token (`intel-token`) | The tool answers that there is no radar (503) |
 | Consumes | Client profile | Exchange file (tenant project) | `client_profile.schema.json` | Tenant project | File of the project or ConfigMap | Refused (exit 2) |
+| Consumes | Accepted risks (`exceptions.yaml`, §5.7, v0.33.0) | Exchange file (tenant project) | `exceptions.schema.json` | Tenant project | File of the project or ConfigMap | No risk accepted: the findings stay in the lists; a file that does not read is said in the run's log |
 
 ## 2. Interfaces
 
@@ -678,6 +679,31 @@ reached (§5.5); an attack path says where an attacker goes from it. A signal, n
 | Mission | `attack_paths.raise_mission: true`: an entry or a pivot counts as `essential`, source `attack-path`, the path in the note; a declaration stands; an essential assumed by the worst case gets the reason |
 | Chokepoints (v0.32.1) | `graph.chokepoints`: an asset (entry or pivot) or a flow (a zone hop of a computed path, its `via`) on `chokepoint_min_paths` (2) paths or more, or on every path to a target that two paths or more reach (`must_pass`); on the asset (`chokepoint`: paths, targets, must_pass, sources), in the triage document and the asset's card; the review reason says it and drops "(and n other paths)". 200 at most, the most paths first. Dispatch groups on it (LLD dispatch §2) |
 
+### 5.7 Accepted risks (v0.33.0)
+
+Code: `verdict/src/verdict/exceptions.py`. Operator guide: [`../accepted-risks.md`](../accepted-risks.md).
+
+| Item | Design |
+| --- | --- |
+| File | `exceptions.yaml` of the tenant project (`exceptions.schema.json`): id, cves, assets (name, id or pattern, case ignored; `*` on purpose), justification, approver, approved, expires (at most 365 days after), reference. Checked by `verdict exceptions` (the pipeline's `validate`) and `ngvm tenant check`; mounted from the ConfigMap (`files.exceptions`); `verdict run --exceptions` |
+| States | On the day of the run: `future` (before approved), `active`, `expiring` (14 days before the expiry), `expired` (after) |
+| Applied | After the decisions and the SLA: each finding an active or expiring acceptance covers carries `risk_accepted` (id, approver, expires, reference); its decision, its SLA and its review stay. `run.exceptions`: every acceptance with its state and the findings it accepts (`triage.json` `exceptions`) |
+| Leaves | The ACT and ATTEND tables of the report (counted apart, a section Accepted risks); the dispatch (`risk_accepted` on the decision items of `verdict.v1`: no ticket; an open one followed as before); the deadlines of the reporting dataset (overdue, due soon, the SLA's). The decision service filters on `accepted` |
+| Fail safe | A file that does not read: no acceptance, `WARN` in the run's log; nothing accepted before `approved` or after `expires` |
+
+### 5.8 Downgrades (v0.33.0)
+
+Code: `verdict/src/verdict/downgrades.py`.
+
+| Item | Design |
+| --- | --- |
+| Previous run | `verdict run --previous` (default: the newest `triage.json` under `--out/<tenant>/`); on Kubernetes the daily job copies the previous one to `/data/work/previous-triage.json` before clearing the output; another tenant's or an unreadable file: no comparison |
+| `decision` | A finding (`row_id`) ACT before, present now, no longer ACT; why: the decision service's reasons (KEV, EPSS, exposure, exploitation, automatable, technical impact, SSVC, the record's update), else "policy or rule changed" |
+| `exposure`, `mission` | An asset of both runs whose exposure (open 3 > controlled 2 > small 1) or mission prevalence (essential > support > minimal) went down, carrying in this run a finding in KEV or with exploitation `active`; why: the new value and its origin; the exploited CVEs (10) |
+| Not | A finding gone (fixed, or not seen); an accepted risk (its decision stays) |
+| Out | `triage.json` `downgrades` (500 at most), the report's section Downgrades, `WARN downgrade` lines (20), the summary of the decision service, `runs.downgrades` of the reporting database |
+| Not done | The append-only, hash-chained journal of the decisions (P1) |
+
 ## 6. Configuration
 
 `config/settings.yaml` of the NGVM version in use; a `settings.yaml` in the client project replaces it as a whole:
@@ -800,9 +826,9 @@ Agreed for the next versions; each moves into the sections above when built.
 | --- | --- | --- |
 | Policy version and run manifest | Each decision carries the policy version; `triage.json` gets a manifest with the hash of every input and output and the versions of code, policy and SSVC tables. A CI test enumerates every combination leading to ACT; a policy change comes with a report of the decisions it changes | v0.9.x |
 | Run checks | Before publication: share of decisions that change without a new policy, volume drop of a source, drop of assets at stable volume. Alert first; blocking once the history exists | v0.9.x (alert), P1 (blocking) |
-| Risk acceptance | An `exceptions.yaml` in the client project: CVE, asset, justification, approver, expiry date. An accepted finding keeps its decision but leaves the lists to handle until expiry; changed by merge request approved by the risk approver | v0.9.x or P1 |
+| Risk acceptance | Built in v0.33.0: §5.7 | — |
 | Finding lifecycle | Stable identity (asset, CVE, component) and states: open, reclassified, remediation claimed, remediation verified, reopened, risk accepted. A finding closes only when a new observation confirms the absence | P1 (history database) |
-| Downgrade alert | An exit from ACT without verified remediation, or a drop of exposure or criticality on an asset carrying exploited findings, raises a security event; the decision journal is append-only and hash-chained | P1 |
+| Downgrade alert | Built in v0.33.0 (§5.8); still planned: the decision journal append-only and hash-chained | P1 (journal) |
 
 ## 12. Reporting dataset (v0.11.3)
 

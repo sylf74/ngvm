@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: LicenseRef-ngvm-proprietary
--- Reporting database of NGVM (schema ngvm, version 6): the reporting datasets of every run and
+-- Reporting database of NGVM (schema ngvm, version 7): the reporting datasets of every run and
 -- tenant, read by dashboarding and reporting tools. Idempotent: run again on every init; an
 -- upgrade only adds (columns, views, functions), so a database of an earlier version is kept.
 -- Objects are owned by the writer role (the NGVM jobs); readers get SELECT, limited to their
@@ -8,7 +8,7 @@
 CREATE SCHEMA IF NOT EXISTS ngvm;
 
 CREATE TABLE IF NOT EXISTS ngvm.schema_version (version integer PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now());
-INSERT INTO ngvm.schema_version (version) VALUES (1), (2), (3), (4), (5), (6) ON CONFLICT DO NOTHING;
+INSERT INTO ngvm.schema_version (version) VALUES (1), (2), (3), (4), (5), (6), (7) ON CONFLICT DO NOTHING;
 
 -- Which tenants a reading role may see; tenant '*' = all of them (the Grafana of the MSSP).
 CREATE TABLE IF NOT EXISTS ngvm.tenant_roles (
@@ -165,6 +165,14 @@ CREATE TABLE IF NOT EXISTS ngvm.declared_fixes (
     published_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (tenant, finding_id)
 );
+-- Version 7 (v0.33.0): the accepted risk of a decision (the reference of exceptions.yaml) and its
+-- expiry; the accepted findings and the downgrades of each run. NULL for runs published before.
+ALTER TABLE ngvm.decisions
+    ADD COLUMN IF NOT EXISTS risk_accepted text,
+    ADD COLUMN IF NOT EXISTS risk_expires  date;
+ALTER TABLE ngvm.runs
+    ADD COLUMN IF NOT EXISTS risk_accepted integer,
+    ADD COLUMN IF NOT EXISTS downgrades    integer;
 CREATE TABLE IF NOT EXISTS ngvm.sources (
     run_id           bigint NOT NULL REFERENCES ngvm.runs ON DELETE CASCADE,
     tenant           text NOT NULL,
@@ -216,7 +224,9 @@ CREATE OR REPLACE VIEW ngvm.decision_facts AS
            nullif(d.priority, '') AS priority, d.priority_rank, d.sla_rule, d.sla_since, d.sla_due,
            CASE WHEN d.sla_due IS NULL THEN NULL WHEN r.generated_at::date > d.sla_due THEN 'overdue'
                 ELSE 'on-track' END AS sla_status,
-           coalesce(d.sla_due, d.due_date) AS deadline
+           coalesce(d.sla_due, d.due_date) AS deadline,
+           -- Version 7 (v0.33.0): the accepted risk and its expiry, NULL without
+           d.risk_accepted, d.risk_expires
     FROM ngvm.decisions d JOIN ngvm.runs r USING (run_id);
 ALTER VIEW ngvm.decision_facts SET (security_invoker = true);
 

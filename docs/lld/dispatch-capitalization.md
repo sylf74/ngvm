@@ -48,6 +48,9 @@ among the fixes of its asset, the one that clears the most ACT, then ATTEND, the
 name. The decisions of an asset without a known fix make one ticket `<asset> / no known fix`
 (mitigation or acceptance, for the team to decide).
 
+Since v0.33.0, a decision whose risk the client accepted (`risk_accepted` of the decision item,
+LLD triage §5.7) leaves no ticket, automatic or requested; an open ticket is followed as before.
+
 Since v0.32.1, with `tickets.chokepoints.group`, the decisions of an asset that is a chokepoint of
 attack paths (its card's `chokepoint`, LLD triage §5.6) at the levels of `tickets.chokepoints.levels`
 (default ACT, ATTEND, even beyond `automatic`) go to one ticket `<asset> / attack paths`, each

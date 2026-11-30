@@ -5,6 +5,7 @@
 #   targets.yaml     read-only SSH collection targets and/or an OpenVAS network scan (optional:
 #                    without it, declared inventory only)
 #   contacts.yaml    who receives the alerts, with their role and levels (optional)
+#   exceptions.yaml  optional (v0.33.0): the risks the client accepts, with approver and expiry
 #   watch-sources.yaml  optional, replaces the code's catalogue of watch sources for this client
 #   settings.yaml    optional, overrides the default settings of the NGVM version in use
 #   collectors.yaml  optional: the collectors that push this client's detections to its detection
@@ -13,7 +14,7 @@
 #
 #     include:
 #       - project: vulnops/ngvm
-#         ref: v0.32.1
+#         ref: v0.33.0
 #         file: templates/client-pipeline.yml
 #     variables:
 #       NGVM_REF: v0.19.0        # same version as the include
@@ -183,6 +184,7 @@ validate:
     - if [ -f contacts.yaml ]; then via contacts "$NGVM_PROFILE" --contacts contacts.yaml; fi
     - for t in templates/alert*.docx; do if [ -f "$t" ]; then via check-template "$t" || exit 1; fi; done
     - if [ -f dispatch.yaml ]; then pip install --quiet .ngvm/dispatch && dispatch check dispatch.yaml; fi
+    - if [ -f exceptions.yaml ]; then verdict exceptions exceptions.yaml; fi
 
 # -- Kubernetes (HLD D15, step 1): the daily run as a CronJob in the cluster -----------------------
 # When NGVM_K8S_CONTEXT names a GitLab agent context allowed for this project (e.g.
@@ -569,6 +571,7 @@ deploy-k8s:
       FILES="--set-file files.profile=$NGVM_PROFILE"
       if [ -f "$NGVM_TARGETS" ]; then FILES="$FILES --set-file files.targets=$NGVM_TARGETS"; fi
       if [ -f settings.yaml ]; then FILES="$FILES --set-file files.settings=settings.yaml"; fi
+      if [ -f exceptions.yaml ]; then FILES="$FILES --set-file files.exceptions=exceptions.yaml"; fi
       helm upgrade --install ngvm .ngvm/deploy/charts/ngvm-tenant -n "$NS" \
         --set tenant="$(echo "$CI_PROJECT_NAME" | tr 'A-Z_' 'a-z-')" \
         --set image.registry="${NGVM_IMAGE_REGISTRY:-$CI_REGISTRY/$NGVM_PROJECT}" \
@@ -686,7 +689,7 @@ triage:
     - {key: sources, paths: [.cache/]}
     - {key: inventory, paths: [work/assets/], policy: push}
   script:
-    - verdict run "$NGVM_PROFILE" --settings "$SETTINGS" --records work/records.json --assets work/assets --out output --run-started "$CI_PIPELINE_CREATED_AT"
+    - verdict run "$NGVM_PROFILE" --settings "$SETTINGS" --records work/records.json --assets work/assets --out output --run-started "$CI_PIPELINE_CREATED_AT" --exceptions exceptions.yaml
   artifacts:
     name: "triage-$CI_PROJECT_NAME-$CI_PIPELINE_ID"
     paths: [output/, work/assets/]

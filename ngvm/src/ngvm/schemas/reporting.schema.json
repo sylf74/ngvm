@@ -49,7 +49,9 @@
         "needs_review": {"type": "integer", "minimum": 0},
         "assumed_inputs": {"type": "integer", "minimum": 0},
         "not_affected": {"type": "integer", "minimum": 0},
-        "errors": {"type": "integer", "minimum": 0}
+        "errors": {"type": "integer", "minimum": 0},
+        "risk_accepted": {"type": "integer", "minimum": 0, "description": "Since v0.33.0: findings of an accepted risk"},
+        "downgrades": {"type": "integer", "minimum": 0, "description": "Since v0.33.0: downgrades since the previous run"}
       }
     },
     "by_exposure": {
@@ -104,7 +106,7 @@
           "cvss_score": {"type": ["number", "null"], "description": "Base score of the CVSS metric used (since v0.11.6)"},
           "cvss_version": {"type": "string"},
           "severity": {"enum": ["Critical", "High", "Medium", "Low", "Unknown"], "description": "CVSS qualitative rating; Unknown without a score"},
-          "fix_available": {"type": "boolean", "description": "A fixed version or a patch is known (scanner or CVE record)"},
+          "fix_available": {"type": "boolean", "description": "A fixed version or a patch is known (scanner or CVE record)"}, "risk_accepted": {"type": ["string", "null"], "description": "Since v0.33.0: the reference of the accepted risk (exceptions.yaml); null without"}, "risk_expires": {"type": ["string", "null"], "description": "Since v0.33.0: its expiry"},
           "vendor": {"type": "string"},
           "product": {"type": "string"},
           "product_type": {"enum": ["application", "os", "hardware", "unknown"], "description": "CPE part of the vulnerable product"},

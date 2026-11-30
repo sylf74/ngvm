@@ -545,6 +545,25 @@ def cmd_sentinel(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_probe(args: argparse.Namespace) -> int:
+    """v0.33.0: the probe of a connector (detect/probe.py); 0 when the instance answered without error."""
+    import json
+
+    from .probe import probe, summary
+
+    try:
+        report = probe(args.kind, args.config, max_requests=None if args.full else args.max_requests)
+    except (OSError, ValueError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    print("\n".join(summary(report)))
+    if args.out:
+        Path(args.out).write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        print(f"report: {args.out}")
+    failed = report["outcome"] == "failed" or any(r["status"] >= 400 for r in report["requests"])
+    return 1 if failed else 0
+
+
 def cmd_defender(args: argparse.Namespace) -> int:
     import yaml
 
@@ -807,6 +826,16 @@ def main(argv: list[str] | None = None) -> int:
     df.add_argument("--tenant", required=True)
     df.add_argument("--out", default="work/detect")
     df.set_defaults(func=cmd_defender)
+
+    from .probe import KINDS
+
+    pr = sub.add_parser("probe", help="a first reading of a real instance, to qualify a connector (v0.33.0)")
+    pr.add_argument("kind", choices=KINDS)
+    pr.add_argument("--config", required=True, help="YAML with the settings of the connector, as for fetch")
+    pr.add_argument("--max-requests", type=int, default=30, help="answers read before stopping (default 30)")
+    pr.add_argument("--full", action="store_true", help="read to the end, as fetch does")
+    pr.add_argument("--out", default="", help="the report as JSON (field names only, no value)")
+    pr.set_defaults(func=cmd_probe)
 
     args = parser.parse_args(argv)
     return args.func(args)

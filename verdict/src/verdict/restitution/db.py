@@ -21,7 +21,7 @@ from typing import Any
 
 from ngvm.config import env
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 PEM = "-----BEGIN CERTIFICATE-----"
 
 
@@ -187,6 +187,7 @@ RUN_COLUMNS = (
     "cve_count", "act", "attend", "track", "assets_act", "assets_attend", "assets_track", "needs_review",
     "assumed_inputs", "not_affected", "errors", "overdue", "due_soon", "exposure_gaps",
     "cmdb", "expected_assets", "covered_assets", "coverage_gaps", "sla_overdue", "sla_due_soon", "sla_unclassified",
+    "risk_accepted", "downgrades",
 )  # fmt: skip
 COVERAGE_COLUMNS = (
     "asset", "name", "state", "cmdb_class", "cmdb_key", "cmdb_status", "criticality", "cmdb_type", "owner",
@@ -197,6 +198,7 @@ DECISION_COLUMNS = (
     "bod_timeline", "first_seen", "due_date", "kev", "epss", "needs_review", "rationale",
     "cvss_score", "cvss_version", "severity", "fix_available", "vendor", "product", "product_type", "sources",
     "seen_by", "priority", "priority_rank", "sla_rule", "sla_since", "sla_due", "sla_since_source",
+    "risk_accepted", "risk_expires",
 )  # fmt: skip
 JSON_COLUMNS = {"seen_by"}
 
@@ -225,6 +227,8 @@ def run_row(data: dict[str, Any]) -> dict[str, Any]:
         "overdue": data["deadlines"]["overdue"],
         "due_soon": data["deadlines"]["due_soon"],
         "exposure_gaps": len(data.get("exposure_gaps", [])),
+        "risk_accepted": totals.get("risk_accepted"),  # v0.33.0; NULL for a dataset made before
+        "downgrades": totals.get("downgrades"),
         **_coverage_totals(data.get("coverage") or {}),
         **_sla_totals(data["deadlines"].get("sla")),
     }

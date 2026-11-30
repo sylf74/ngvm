@@ -113,6 +113,8 @@ def compact(row: dict[str, Any]) -> dict[str, Any]:
         "priority": (priority(row) or {}).get("priority", ""),
         "priority_rank": (priority(row) or {}).get("rank"),
         "sla_due": sla_due(row),
+        # v0.33.0: the reference of the accepted risk, "" without (the finding leaves the tickets)
+        "risk_accepted": (row.get("risk_accepted") or {}).get("id", ""),
     }
 
 
@@ -295,6 +297,9 @@ class RunIndex:
                 for e in EXPOSURES
             },
             "needs_review": sum(1 for r in self.rows if r.get("needs_review")),
+            "risk_accepted": sum(1 for r in self.rows if r.get("risk_accepted")),  # v0.33.0
+            "exceptions": self.document.get("exceptions") or [],
+            "downgrades": self.document.get("downgrades") or [],
             "top_act_assets": [{"asset": a, "act": n} for a, n in top_assets],
             "top_act_cves": [{"cve": c, "assets": n} for c, n in top_cves],
             "not_affected": len(self.document.get("not_affected") or []),
@@ -354,6 +359,9 @@ class RunIndex:
         if "needs_review" in query:
             want = _bool(query["needs_review"], "needs_review")
             rows = [r for r in rows if bool(r.get("needs_review")) == want]
+        if "accepted" in query:  # v0.33.0
+            want = _bool(query["accepted"], "accepted")
+            rows = [r for r in rows if bool(r.get("risk_accepted")) == want]
         if "source" in query:
             rows = [r for r in rows if query["source"] in (r.get("seen_by") or {})]
         if "min_epss" in query:

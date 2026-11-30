@@ -121,6 +121,7 @@ _SEARCH: list[dict[str, Any]] = [
     _q("exposure", "string", "open, controlled or small", enum=["open", "controlled", "small"]),
     _q("kev", "boolean", "true: only CVEs in the CISA KEV catalogue"),
     _q("needs_review", "boolean", "true: only decisions flagged for an analyst's review"),
+    _q("accepted", "boolean", "true: only the findings of a risk the client accepted; false: none of them"),
     _q("product", "string", "Part of the vendor or product name, e.g. openssl"),
     _q("q", "string", "Free text found in the CVE id, the asset or the description"),
     _q("min_epss", "number", "Lowest EPSS probability, 0 to 1"),
