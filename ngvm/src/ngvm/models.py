@@ -250,6 +250,8 @@ class ClientProfile:
     off_premises_days: int = 7  # v0.24.0: seen off the premises within these days -> open
     # v0.31.0: Tenable's ACR (1-10) -> mission prevalence: {essential: 8, support: 5}, the lowest score of each
     acr: dict[str, float] = field(default_factory=dict)
+    # v0.32.0: the attack paths: {computed: true, raise_mission: false, max_per_target: 3}
+    attack_paths: dict[str, Any] = field(default_factory=dict)
 
     def declared(self, asset_id: str) -> DeclaredAsset:
         for a in self.assets:
@@ -344,6 +346,9 @@ class Asset:
     # its exposure rests on, step by step ({node, kind, label, via, source, seen}), first the internet.
     services: list[dict[str, str]] = field(default_factory=list)
     exposure_path: list[dict[str, str]] = field(default_factory=list)
+    # v0.32.0: the attack paths the asset is on ({name, role: entry|pivot|target, position, length,
+    # entry, target, score, source}), computed by NGVM from the flows or read from a tool
+    attack_paths: list[dict[str, Any]] = field(default_factory=list)
 
     def attr(self, name: str) -> Attribute:
         return self.attributes[name]

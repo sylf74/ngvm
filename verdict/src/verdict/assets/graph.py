@@ -43,6 +43,12 @@ SCHEMA = "ngvm.asset_graph/1"
 GRAPH = "graph"  # the source of an exposure computed from the graph
 EXTERNAL = "external-scan"
 TRAFFIC = "traffic"  # v0.30.0: the source of an exposure seen in the traffic from the internet
+CONFIGURATION = "configuration"  # v0.32.0: the source of an exposure a configuration asserts (CSPM)
+ATTACK_PATH = "attack-path"  # v0.32.0: the source of a mission prevalence raised by an attack path
+# v0.32.0: the sources that see the client from the internet, ranked as the external scan
+EXTERNAL_OBSERVERS = frozenset({EXTERNAL, "easm"})
+PATHS_MAX = 1000  # computed attack paths kept in a run
+PATHS_PER_ASSET = 10
 # Sources whose addresses do not say where a machine is: the CMDB (an inventory), the external scan
 # (public addresses), the network scanner (it reached the machine, so it is on the premises) and the
 # declared inventory.
@@ -83,6 +89,8 @@ class AssetGraph:
     flows: list[dict[str, Any]] = field(default_factory=list)  # the declared flows and their state
     observed_flows: list[dict[str, Any]] = field(default_factory=list)  # zone -> zone, port, assets
     checks: list[dict[str, str]] = field(default_factory=list)  # declared exposures: confirmed, contradicted...
+    # v0.32.0: the attack paths computed from the flows: {name, entry, target, zones, via, source}
+    attack_paths: list[dict[str, Any]] = field(default_factory=list)
     off_premises: dict[str, str] = field(default_factory=dict)  # asset id -> last seen off the premises
     external_scan: str = ""  # date of the newest external observation of the run, "" without
     _keys: set[tuple[str, ...]] = field(default_factory=set, repr=False, compare=False)
@@ -114,6 +122,7 @@ class AssetGraph:
             "observed_flows": self.observed_flows,
             "checks": self.checks,
             "off_premises": dict(sorted(self.off_premises.items())),
+            "attack_paths": self.attack_paths,
         }
 
     @classmethod
@@ -126,6 +135,7 @@ class AssetGraph:
         g.flows = list(data.get("flows") or [])
         g.observed_flows = list(data.get("observed_flows") or [])
         g.checks = list(data.get("checks") or [])
+        g.attack_paths = list(data.get("attack_paths") or [])
         g.off_premises = dict(data.get("off_premises") or {})
         g.external_scan = data.get("external_scan", "")
         return g
@@ -300,7 +310,7 @@ def build_graph(
     for z in profile.zones:
         graph.node(f"zone:{z.id}", "zone", z.id, declared=True, open=z.open, networks=list(z.networks))
     graph.node(f"zone:{OFF_PREMISES}", "zone", OFF_PREMISES, declared=False, open=True)
-    externals = [o.observed_at for f in facts for o in f.group if o.source == EXTERNAL]
+    externals = [o.observed_at for f in facts for o in f.group if o.source in EXTERNAL_OBSERVERS]
     graph.external_scan = max(externals, default="")
     recent_external = profile.external is not None and bool(graph.external_scan)
 
@@ -344,10 +354,14 @@ def build_graph(
                 )
                 if src:
                     graph.edge(src, sid, "reaches", "observed", origin=s["source"], seen=s["seen"], port=s["port"])
+            elif s["view"] == "config" and s.get("from_zone") == INTERNET:  # v0.32.0: a CSPM's deduction
+                graph.edge(INTERNET, sid, "reaches", "configured", origin=s["source"], seen=s["seen"], port=s["port"],
+                           note=s.get("evidence", ""))  # fmt: skip
         if f.endpoint:
             eid = f"endpoint:{f.endpoint}"
             graph.node(eid, "endpoint", f.endpoint)
-            seen = max((o.observed_at for o in by_id.get(f.front or a.id, f).group if o.source == EXTERNAL), default="")
+            front = by_id.get(f.front or a.id, f).group
+            seen = max((o.observed_at for o in front if o.source in EXTERNAL_OBSERVERS), default="")
             graph.edge(INTERNET, eid, "publishes", "observed", origin=EXTERNAL, seen=seen)
             graph.edge(eid, f.front or a.id, "publishes", "declared" if f.published else "observed",
                        origin="published" if f.published else EXTERNAL)  # fmt: skip
@@ -398,6 +412,7 @@ def build_graph(
                     + (", ..." if len(names) > 10 else ""),
                 }
             )
+    attack_paths(profile, facts, graph)
     if profile.external is None and any(
         f.asset.kind != "image" and f.asset.attributes["exposure"].source == "default" for f in facts
     ):
@@ -413,11 +428,94 @@ def build_graph(
     return graph, gaps
 
 
+def _zone_hops(profile: ClientProfile, graph: AssetGraph) -> dict[str, dict[str, set[str]]]:
+    """zone -> next zone -> ports, from the declared flows and the flows observed in the run (the
+    internet left out: it is the way in, not a pivot). A wildcard flow joins every known zone."""
+    zones = {n.label for n in graph.nodes.values() if n.kind == "zone" and n.label not in ("*", OFF_PREMISES)}
+    hops: dict[str, dict[str, set[str]]] = {}
+
+    def add(src: str, dst: str, ports: list[str]) -> None:
+        for a in sorted(zones) if src == "*" else [src]:
+            for b in sorted(zones) if dst == "*" else [dst]:
+                if a != b and a != INTERNET:
+                    hops.setdefault(a, {}).setdefault(b, set()).update(ports or ["any port"])
+
+    for flow in profile.flows:
+        add(flow.source, flow.target, list(flow.ports))
+    for flow in graph.observed_flows:
+        add(flow["from"], flow["to"], [flow["port"]])
+    return hops
+
+
+def attack_paths(profile: ClientProfile, facts: list[AssetFacts], graph: AssetGraph) -> None:
+    """The network pivots (v0.32.0): from each `open` asset, zone to zone along the flows, to the
+    essential assets (not those essential by the worst-case default); the shortest `max_per_target` for
+    each target, on both ends' `attack_paths`. Then, when the profile says so, an entry or a pivot of
+    a path to an essential asset counts as essential."""
+    settings = profile.attack_paths or {}
+    if settings.get("computed", True):
+        hops = _zone_hops(profile, graph)
+        keep = int(settings.get("max_per_target", 3))
+        assets = [f.asset for f in facts if f.asset.kind != "image" and f.asset.attributes.get("zone")]
+        entries = [a for a in assets if a.attributes["exposure"].value == "open"]
+        # an essential asset the client said so of (declaration, CMDB, rule, a source), not the worst case
+        targets = [a for a in assets if a.attributes["mission_prevalence"].value == "essential"
+                   and a.attributes["mission_prevalence"].source != "default"]  # fmt: skip
+        reverse: dict[str, set[str]] = {}
+        for a, nexts in hops.items():
+            for b in nexts:
+                reverse.setdefault(b, set()).add(a)
+        for t in sorted(targets, key=lambda a: a.name):
+            tz = t.attributes["zone"].value
+            nxt: dict[str, str | None] = {tz: None}  # zone -> the next zone towards the target
+            queue = [tz]
+            while queue:
+                cur = queue.pop(0)
+                for prev in sorted(reverse.get(cur, ())):
+                    if prev not in nxt:
+                        nxt[prev] = cur
+                        queue.append(prev)
+            found = []
+            for e in entries:
+                ez = e.attributes["zone"].value
+                if e.id == t.id or ez not in nxt:
+                    continue
+                zones, cur = [ez], ez
+                while nxt[cur] is not None:
+                    cur = nxt[cur]
+                    zones.append(cur)
+                found.append((len(zones), e.name, e, zones))
+            for _, _, e, zones in sorted(found, key=lambda x: (x[0], x[1]))[:keep]:
+                if len(graph.attack_paths) >= PATHS_MAX:
+                    break
+                via = [f"{a} -> {b} ({', '.join(sorted(hops[a][b]))})" for a, b in zip(zones, zones[1:], strict=False)]
+                name = f"{e.name} to {t.name}"
+                graph.attack_paths.append({"name": name, "entry": e.id, "target": t.id, "zones": zones, "via": via,
+                                           "source": "ngvm"})  # fmt: skip
+                common = {"name": name, "length": 2, "entry": e.name, "target": t.name, "zones": zones,
+                          "score": "", "source": "ngvm"}  # fmt: skip
+                if len(e.attack_paths) < PATHS_PER_ASSET:
+                    e.attack_paths.append({**common, "role": "entry", "position": 1})
+                if len(t.attack_paths) < PATHS_PER_ASSET:
+                    t.attack_paths.append({**common, "role": "target", "position": 2})
+    if settings.get("raise_mission"):
+        for f in facts:
+            a = f.asset
+            on = next((p for p in a.attack_paths if p.get("role") in ("entry", "pivot")), None)
+            current = a.attributes.get("mission_prevalence")
+            # an assumed essential (the worst case) becomes one with a reason; a declaration stands
+            raise_it = current is not None and (current.value != "essential" or current.source == "default")
+            if on and raise_it and current.source != "declared":
+                a.attributes["mission_prevalence"] = Attribute(
+                    "essential", ATTACK_PATH, f"{on['role']} of the attack path {on['name']} ({on.get('source', '')})"
+                )
+
+
 def _internet_traffic(a: Asset) -> list[dict[str, str]]:
     """The services of the asset a source saw reached from the internet by traffic (a firewall log,
     v0.30.0), the external scan left out (its path is its own), most connections first."""
     found = [s for s in a.services if s.get("view") == "network" and s.get("from_zone") == INTERNET
-             and s.get("source") != EXTERNAL]  # fmt: skip
+             and s.get("source") not in EXTERNAL_OBSERVERS]  # fmt: skip
     return sorted(found, key=lambda s: (-_connections(s), s["port"]))
 
 
@@ -505,6 +603,25 @@ def _exposure(
                 "declared": current.value,
                 "detail": f"{current.source} {current.value}, but {note}",
             }
+        return out, gap
+
+    # 1c. A configuration opens one of its ports to the internet (v0.32.0, a CSPM): open, asserted with
+    # its proof; it wins over a declaration and the rules (raise only: open is the highest).
+    configured = sorted((s for s in a.services if s.get("view") == "config" and s.get("from_zone") == INTERNET),
+                        key=lambda s: _port_number(s["port"]))  # fmt: skip
+    if configured:
+        s = configured[0]
+        sid = f"service:{a.id}:{s['port']}"
+        port = "every port" if s["port"].startswith("0/") else s["port"]
+        note = f"{port} open to the internet by configuration: {s.get('evidence') or s['source']}"
+        out["attribute"] = Attribute("open", CONFIGURATION, note)
+        out["path"] = [_step(graph, INTERNET), _step(graph, sid, "reaches", s["source"], s["seen"]),
+                       _step(graph, a.id, "listens")]  # fmt: skip
+        gap = None
+        if declared and current.value != "open":
+            out["check"] = _check(a, current, "contradicted", note)
+            gap = {"kind": "declared-not-open", "asset": a.id, "name": a.name, "declared": current.value,
+                   "detail": f"{current.source} {current.value}, but {note}"}  # fmt: skip
         return out, gap
 
     # 2. Seen off the premises within the window: open, observed; it wins over a declaration.

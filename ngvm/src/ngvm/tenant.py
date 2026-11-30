@@ -54,6 +54,9 @@ CONNECTORS: dict[str, dict[str, Any]] = {
     "itop": {"sources": ["cmdb"], "secrets": {"password_file": "itop-password"}},
     # v0.31.0
     "servicenow": {"sources": ["cmdb"], "secrets": {"secret_file": "servicenow-password"}},
+    # v0.32.0: exports dropped in a folder of the collector
+    "easm": {"sources": ["easm"], "secrets": {}},
+    "cspm": {"sources": ["cspm"], "secrets": {}},
     "tenable": {
         "sources": ["tenable"],
         "secrets": {"access_key_file": "tenable-access-key", "secret_key_file": "tenable-secret-key"},
@@ -412,6 +415,9 @@ def questionnaire(p: Prompter) -> dict[str, Any]:
             p.ask(f"{base}.servicenow.url", "ServiceNow: URL of the instance", None, check=is_https)
             p.ask(f"{base}.servicenow.user", "ServiceNow: read-only user (cmdb_read)", "ngvm-cmdb")
             p.ask(f"{base}.servicenow.query", "ServiceNow: encoded query of the CIs (empty: all)", "", required=False)
+        for kind, label in (("easm", "EASM (Tenable ASM, ShadowMap…)"), ("cspm", "CSPM (Tenable Cloud Security…)")):
+            if kind in kinds:  # v0.32.0
+                p.ask(f"{base}.{kind}.observer", f"{label}: its name, as the provenance says it", label.split(" (")[0])
         if "tenable" in kinds:  # v0.31.0
             p.ask(f"{base}.tenable.url", "Tenable: URL", "https://cloud.tenable.com", check=is_https)
             p.ask(f"{base}.tenable.api", "Tenable: API", "vm", choices=["vm", "one"])
@@ -624,7 +630,11 @@ def connectors_yaml(a: dict[str, Any], c: dict[str, Any]) -> str:
             continue
         conf = dict(c.get(kind) or {})
         entry: dict[str, Any] = {"name": f"{c['name']}-{kind}", "type": kind}
-        if kind != "sentinel":
+        if kind in ("easm", "cspm"):  # v0.32.0: the newest export of a folder of the collector
+            entry["folder"] = f"/var/lib/ngvm/import/{kind}"
+            if conf.get("observer"):
+                entry["observer"] = conf["observer"]
+        elif kind != "sentinel":
             entry["url"] = conf.get("url")
         if kind in ("sentinel", "defender"):
             entry.update(tenant_id=conf.get("tenant_id"), client_id=(c.get("azure") or {}).get("client_id"))

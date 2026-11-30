@@ -35,7 +35,9 @@ from __future__ import annotations
 import datetime as dt
 import fnmatch
 import ipaddress
+import json
 from dataclasses import dataclass, field
+from typing import Any
 
 from ngvm.io import Detection
 from ngvm.models import (
@@ -63,13 +65,18 @@ from .graph import (
 )
 
 EXTERNAL = "external-scan"
+EASM, CSPM, PATHS = "easm", "cspm", "paths"  # v0.32.0
+# The sources that see the client from the internet (v0.32.0): their observations rank as the
+# external scan's, raise only towards open, and a host they see that no internal source knows is a gap.
+EXTERNAL_OBSERVERS = frozenset({EXTERNAL, EASM})
 CMDB = "cmdb"
 WAZUH = "wazuh"  # the software inventory of an EDR (v0.23.1): components, no finding
 SENTINELONE = "sentinelone"  # the application inventory of an EDR (v0.23.3): components, no finding
 SENTINEL = "sentinel"  # a SIEM (v0.30.0): machines, software, traffic from the internet, no finding
 SNMP = "snmp"  # appliances and network devices (v0.23.6): their firmware, no finding
 SBOM, OSV = "sbom", "osv"  # v0.23.11: SBOMs list libraries; OSV matches them, it scans nothing
-NOT_SCANS = {CMDB, WAZUH, SENTINELONE, SENTINEL, SNMP, SBOM, OSV}  # sources that list assets without scanning them
+# The sources that list assets without scanning them
+NOT_SCANS = {CMDB, WAZUH, SENTINELONE, SENTINEL, SNMP, SBOM, OSV, EASM, CSPM, PATHS}
 
 WORST_CASE = {
     "exposure": "open",
@@ -117,7 +124,7 @@ def _names(o: AssetObservation) -> set[str]:
 
 def _endpoint_of(o: AssetObservation, published: list[PublishedEndpoint]) -> PublishedEndpoint | None:
     """The `published` entry whose endpoint is this external host (name or address)."""
-    if o.source != EXTERNAL:
+    if o.source not in EXTERNAL_OBSERVERS:
         return None
     ids = o.identifiers
     seen = {str(ids[k]).lower() for k in ("fqdn", "hostname") if ids.get(k)} | {ip.lower() for ip in ids.get("ips", [])}
@@ -291,6 +298,20 @@ def _attributes(
     return out
 
 
+def _attack_paths(group: list[AssetObservation]) -> list[dict[str, Any]]:
+    """The attack paths a source put on the observations of the asset (v0.32.0, source `paths`)."""
+    out: dict[tuple, dict[str, Any]] = {}
+    for o in group:
+        try:
+            entries = json.loads(o.attributes.get("attack_paths") or "[]")
+        except ValueError:
+            continue
+        for e in entries if isinstance(entries, list) else []:
+            if isinstance(e, dict) and e.get("name") and e.get("role") in ("entry", "pivot", "target"):
+                out.setdefault((e["name"], e["role"], e.get("position")), e)
+    return list(out.values())
+
+
 def _acr(profile: ClientProfile, group: list[AssetObservation]) -> Attribute | None:
     """The mission prevalence of a Tenable ACR (`<n> (set by the client)` or `(calculated by Tenable)`)
     through the profile's `acr:` thresholds (v0.31.0); None without thresholds or ACR."""
@@ -413,11 +434,13 @@ def build_inventory(
     for root, members in groups.items():
         for i in members:
             o = observations[i]
-            if o.source != EXTERNAL:
+            if o.source not in EXTERNAL_OBSERVERS:
                 continue
             entry = _endpoint_of(o, profile.published)
-            where = entry.endpoint if entry else ", ".join(o.identifiers.get("ips", [])) or o.ref
-            reached.setdefault(root, f"seen from the internet at {where}")
+            ips = ", ".join(o.identifiers.get("ips", []))
+            where = entry.endpoint if entry else ips or o.identifiers.get("fqdn") or o.ref
+            by = f" by {o.attributes.get('observer') or o.source}" if o.source != EXTERNAL else ""
+            reached.setdefault(root, f"seen from the internet{by} at {where}")
             via.setdefault(root, (where, None, entry is not None))
             if entry is None:
                 continue
@@ -440,10 +463,10 @@ def build_inventory(
     for root, members in groups.items():
         group = [observations[i] for i in members]
         # The internal observations name the asset; an external one only adds reachability.
-        group.sort(key=lambda o: (o.source == EXTERNAL, o.kind != "declared"))
+        group.sort(key=lambda o: (o.source in EXTERNAL_OBSERVERS, o.kind != "declared"))
         kind = group[0].kind
-        internal = [o for o in group if o.source != EXTERNAL]
-        external = [o for o in group if o.source == EXTERNAL]
+        internal = [o for o in group if o.source not in EXTERNAL_OBSERVERS]
+        external = [o for o in group if o.source in EXTERNAL_OBSERVERS]
         # Public names and addresses describe how the asset is reached, not the asset itself: they
         # never name it nor feed the rules, and are kept apart.
         ids = _merge_identifiers(internal or external)
@@ -481,6 +504,7 @@ def build_inventory(
         )
         asset.components, asset.components_seen = consolidate_components(group)
         asset.services = consolidate_services(group)
+        asset.attack_paths = _attack_paths(group)
         asset_of_root[root] = asset
         facts.append(AssetFacts(asset, group, off_premises=off_premises_sighting(zones, group)))
         before = asset.attributes.pop("_before", None)

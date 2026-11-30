@@ -426,6 +426,10 @@
             "type": "array",
             "description": "The network services seen on the asset: port, view (network: reached by a scanner from from_zone; local: listening on bind), source, seen (since v0.24.0)"
           },
+          "attack_paths": {
+            "type": "array",
+            "description": "The attack paths the asset is on (since v0.32.0): name, role, position, length, entry, target, score, source"
+          },
           "exposure_path": {
             "type": "array",
             "description": "The path the exposure rests on, from the asset graph, step by step from the internet or a zone: node, kind, label, via, source, seen (since v0.24.0); absent when the exposure is assumed"

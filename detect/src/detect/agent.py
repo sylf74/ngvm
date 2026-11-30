@@ -56,6 +56,18 @@ collector.yaml, on the collector's machine (secrets in files readable by the age
       type: tenable                        # Tenable's assets and vulnerabilities (exports, v0.31.0)
       access_key_file: /etc/ngvm/collector/tenable-access-key
       secret_key_file: /etc/ngvm/collector/tenable-secret-key
+    - name: surface
+      type: easm                           # what an EASM sees from the internet (exports or Tenable ASM, v0.32.0)
+      folder: /var/lib/ngvm/import/easm
+    - name: posture
+      type: cspm                           # resources a CSPM says open to the internet (exports, v0.32.0)
+      folder: /var/lib/ngvm/import/cspm
+    - name: ad-paths
+      type: paths                          # attack paths (a file, Tenable One APA, BloodHound CE, v0.32.0)
+      input: bloodhound
+      url: https://bloodhound.example.org
+      user: ngvm
+      secret_file: /etc/ngvm/collector/bloodhound-secret
     - name: siem
       type: sentinel                       # Microsoft Sentinel: machines, software, internet traffic (v0.30.0)
       tenant_id: 00000000-0000-0000-0000-000000000000
@@ -102,13 +114,19 @@ from .azure import AzureError
 from .cmdb import CmdbError, ItopConfig
 from .cmdb import fetch as fetch_cmdb
 from .collect import collect, load_targets
+from .cspm import CspmConfig, CspmError
+from .cspm import fetch as fetch_cspm
 from .cyberwatch import CyberwatchConfig, CyberwatchError
 from .cyberwatch import fetch as fetch_cyberwatch
 from .defender import DefenderConfig, DefenderError
 from .defender import fetch as fetch_defender
+from .easm import EasmConfig, EasmError
+from .easm import fetch as fetch_easm
 from .intake.client import IntakeError, push
 from .intake.registry import ID
 from .openvas import load_openvas_file
+from .paths import PathsConfig, PathsError
+from .paths import fetch as fetch_paths
 from .sbom import SbomConfig
 from .sbom import read as read_sbom
 from .scanners import load_dnf_file, load_trivy_file, merge
@@ -242,6 +260,26 @@ class TenableConnector:
             return [], [f"{self.name}: {exc}"]
         log(f"ok   tenable [{self.config.url}]: {len(detection.observations)} assets, {len(detection.findings)} "
             f"findings ({time.monotonic() - started:.0f} s)")  # fmt: skip
+        return [detection], []
+
+
+@dataclass
+class ExportConnector:
+    """v0.32.0: an EASM (`easm`), a CSPM (`cspm`) or attack paths (`paths`): one detection, no finding."""
+
+    name: str
+    kind: str
+    config: Any
+
+    def run(self, tenant: str, work: Path, log: Callable[[str], None] = print) -> tuple[list[Detection], list[str]]:
+        started = time.monotonic()
+        fetchers = {"easm": fetch_easm, "cspm": fetch_cspm, "paths": fetch_paths}
+        try:
+            detection = fetchers[self.kind](self.config, tenant, log=log)
+        except (EasmError, CspmError, PathsError, OSError) as exc:
+            log(f"FAIL {self.kind} [{self.name}]: {exc} ({time.monotonic() - started:.0f} s)")
+            return [], [f"{self.name}: {exc}"]
+        log(f"ok   {self.kind} [{self.name}]: {len(detection.observations)} hosts ({time.monotonic() - started:.0f} s)")
         return [detection], []
 
 
@@ -438,6 +476,12 @@ def load_config(path: str | Path) -> AgentConfig:
                 connectors.append(CmdbConnector(name, ItopConfig.from_dict(c, where)))
             except ValueError as exc:
                 raise AgentError(str(exc)) from exc
+        elif kind in ("easm", "cspm", "paths"):  # v0.32.0
+            configs = {"easm": EasmConfig, "cspm": CspmConfig, "paths": PathsConfig}
+            try:
+                connectors.append(ExportConnector(name, kind, configs[kind].from_dict(c, where)))
+            except ValueError as exc:
+                raise AgentError(str(exc)) from exc
         elif kind == "servicenow":
             try:
                 connectors.append(ServiceNowCmdbConnector(name, ServiceNowConfig.from_dict(c, where)))
@@ -495,7 +539,7 @@ def load_config(path: str | Path) -> AgentConfig:
             raise AgentError(
                 f"{where}: unknown type {kind!r}"
                 " (targets, file-import, itop, servicenow, wazuh, sentinelone, cyberwatch, tenable, sentinel,"
-                " defender, snmp, sbom)"
+                " defender, easm, cspm, paths, snmp, sbom)"
             )
     if not connectors:
         raise AgentError(f"{path}: at least one connector is required")

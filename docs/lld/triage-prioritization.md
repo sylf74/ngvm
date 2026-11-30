@@ -318,7 +318,7 @@ Computed once per CVE and reused for every asset and client of the run.
 
 | Decision point | Values | Sources, in order | When nothing is known |
 | --- | --- | --- | --- |
-| Exploitation | `none`, `poc`, `active` | Every source with an opinion; the highest value wins, a source never lowers another; ties go to the first listed: CISA KEV (`active`), GTI, CISA ADP (Vulnrichment), a reference tagged `exploit` (`poc`, flagged for review). Then, per client (v0.30.0), a scanner that knows an exploit of the CVE on one of its assets (Defender's `exploitabilityLevel`: public, verified, in a kit; Tenable's exploit flags and VPR drivers, v0.31.0): `poc`, source `defender` or `tenable`, over `none` or a reference; a kit, short of active, flagged for review; exploited by malware (Tenable, v0.31.0): `active`. A scanner's own score of 9 or more (Tenable's VPR) against a decision TRACK is always reviewed | `none`, flagged for review |
+| Exploitation | `none`, `poc`, `active` | Every source with an opinion; the highest value wins, a source never lowers another; ties go to the first listed: CISA KEV (`active`), GTI, CISA ADP (Vulnrichment), a reference tagged `exploit` (`poc`, flagged for review). Then, per client (v0.30.0), a scanner that knows an exploit of the CVE on one of its assets (Defender's `exploitabilityLevel`: public, verified, in a kit; Tenable's exploit flags and VPR drivers, v0.31.0): `poc`, source `defender` or `tenable`, over `none` or a reference; a kit, short of active, flagged for review; exploited by malware (Tenable, v0.31.0): `active`. A scanner's own score of 9 or more (Tenable's VPR) against a decision TRACK is always reviewed; and (v0.32.0) a finding with an exploit on the entry or a pivot of an attack path (§5.6) | `none`, flagged for review |
 | Automatable | `yes`, `no` | CISA ADP; else the CVSS heuristic on the record's best vector (CNA first, newest version), else on the scanner's vector (a v4 or v3 vector before a v2 one); else the LLM (flagged) | `yes` if `policy.unknown_inputs: conservative`, `no` if `optimistic`; flagged |
 | Technical Impact | `partial`, `total` | Same as Automatable, from the same source | `total` / `partial`, same rule; flagged |
 
@@ -622,6 +622,8 @@ an asset has one edge to its zone, flows go from zone to zone. Measured: 70,000 
 | Value | Path |
 | --- | --- |
 | `open`, source `external-scan` | The external scan reached it, directly or behind a `published` endpoint (section 5.3) |
+| `open`, source `external-scan`, by an EASM (v0.32.0) | An external observer (`easm`: Tenable ASM, ShadowMap, any EASM's export) saw it from the internet, ranked as the external scan: "seen from the internet by ShadowMap at portal.acme.example"; a public name or address no internal source knows is the gap `unlisted` |
+| `open`, source `configuration` (v0.32.0) | A configuration a CSPM read opens one of its ports to the internet (`view: config`): a deduction with its proof, above the rules, raise only, after the traffic: "5432/tcp open to the internet by configuration: sg-0a1b allows 0.0.0.0/0 (Tenable Cloud Security, prod-123)", port 0 "every port"; a declaration it contradicts is a gap `declared-not-open` |
 | `open`, source `traffic` | Traffic from the internet was seen reaching one of its ports (v0.30.0, a firewall log through Sentinel): the port with the most connections is the path, `internet -> <asset> <port> -> <asset>`, its proof the note. It wins over a declaration: a declared `controlled` or `small` is contradicted (a check, gap `declared-not-open`) |
 | `open`, source `graph` | Seen off the premises within `off_premises_days`; in a zone declared `open`; or in a zone a flow from the internet reaches, on a port the asset serves (or whose ports are not known) |
 | `small`, source `graph` | A source listed its sockets (SSH) and none listens beyond the loopback, and no scanner reached it. Only on proof |
@@ -661,6 +663,20 @@ the triage document: no graph database. The algorithms of v0.24.1 (the chokepoin
 ACT decisions, the reach of a compromise) run in the run, in memory, on this graph (rustworkx,
 Apache 2.0, when plain Python is not enough). A graph database (Apache AGE first, in PostgreSQL)
 would come only for interactive exploration.
+
+### 5.6 Attack paths (v0.32.0)
+
+Operator guide: [`../attack-paths.md`](../attack-paths.md). The exposure path says how an asset is
+reached (§5.5); an attack path says where an attacker goes from it. A signal, never a decision point.
+
+| Item | Design |
+| --- | --- |
+| Computed (`graph.attack_paths`) | Unless `attack_paths.computed: false`: the zone hops of the declared flows and of the flows observed in the run (a wildcard joins every known zone; the internet is never a step); for each target — an asset `essential` by a declaration, the CMDB, a rule or a source, not by the worst-case default — a breadth-first search back through the hops; each entry — an asset `open` with a zone — at its distance, the `max_per_target` (3) shortest kept, 1 000 a run. A path: name `<entry> to <target>`, the zones, the flows between them (`dmz -> app (8080/tcp)`), source `ngvm` |
+| Read | Source `paths` (LLD detection §3.16): each host on a path carries it (`attack_paths`: name, role, position, length, entry, target, score, tool), merged on its asset |
+| On the asset | `Asset.attack_paths` (at most 10), role `entry`, `pivot` or `target`; in the triage document's asset entries |
+| Review | A finding on an entry or a pivot whose Exploitation is `poc` or `active` is always reviewed: "entry of the attack path web01 to db01 (ngvm), exploit active: to check" |
+| Mission | `attack_paths.raise_mission: true`: an entry or a pivot counts as `essential`, source `attack-path`, the path in the note; a declaration stands; an essential assumed by the worst case gets the reason |
+| Not done | Tickets grouped by the chokepoint of an attack path |
 
 ## 6. Configuration
 

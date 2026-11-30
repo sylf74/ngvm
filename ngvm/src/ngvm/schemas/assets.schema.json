@@ -395,7 +395,7 @@
             "required": ["port", "view"],
             "properties": {
               "port": {"type": "string", "pattern": "^[0-9]{1,5}/(tcp|udp)$"},
-              "view": {"enum": ["network", "local"]},
+              "view": {"enum": ["network", "local", "config"], "description": "network: reached by a scanner or traffic; local: listening, seen on the host; config (since v0.32.0): open to the internet by a configuration a CSPM read"},
               "from_zone": {"type": "string"},
               "bind": {"type": "string"},
               "source": {"type": "string"},
@@ -403,6 +403,11 @@
               "evidence": {"type": "string", "description": "How the source knows the port is reached (since v0.30.0): the connections a firewall log saw from internet addresses."}
             }
           }
+        },
+        "attack_paths": {
+          "type": "array",
+          "description": "The attack paths the asset is on (since v0.32.0): name, role (entry, pivot, target), position, length, entry, target, score, source (ngvm when computed from the flows, else the tool)",
+          "items": {"type": "object", "required": ["name", "role"], "properties": {"name": {"type": "string"}, "role": {"enum": ["entry", "pivot", "target"]}, "position": {"type": "integer"}, "length": {"type": "integer"}, "entry": {"type": "string"}, "target": {"type": "string"}, "score": {"type": "string"}, "source": {"type": "string"}, "zones": {"type": "array", "items": {"type": "string"}}}}
         },
         "exposure_path": {
           "type": "array",
