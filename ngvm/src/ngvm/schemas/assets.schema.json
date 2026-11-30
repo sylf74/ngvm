@@ -409,6 +409,12 @@
           "description": "The attack paths the asset is on (since v0.32.0): name, role (entry, pivot, target), position, length, entry, target, score, source (ngvm when computed from the flows, else the tool)",
           "items": {"type": "object", "required": ["name", "role"], "properties": {"name": {"type": "string"}, "role": {"enum": ["entry", "pivot", "target"]}, "position": {"type": "integer"}, "length": {"type": "integer"}, "entry": {"type": "string"}, "target": {"type": "string"}, "score": {"type": "string"}, "source": {"type": "string"}, "zones": {"type": "array", "items": {"type": "string"}}}}
         },
+        "chokepoint": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Since v0.32.1: the asset is a chokepoint of attack paths: on several paths (paths), or on every path to a target (must_pass); fixing it cuts them",
+          "properties": {"paths": {"type": "integer"}, "targets": {"type": "array", "items": {"type": "string"}}, "must_pass": {"type": "array", "items": {"type": "string"}}, "sources": {"type": "array", "items": {"type": "string"}}}
+        },
         "exposure_path": {
           "type": "array",
           "description": "The path the exposure of the asset rests on, step by step, from the internet or from a zone (since v0.24.0): node, kind, label, via (the edge that leads to it), source and seen.",

@@ -48,11 +48,19 @@ among the fixes of its asset, the one that clears the most ACT, then ATTEND, the
 name. The decisions of an asset without a known fix make one ticket `<asset> / no known fix`
 (mitigation or acceptance, for the team to decide).
 
+Since v0.32.1, with `tickets.chokepoints.group`, the decisions of an asset that is a chokepoint of
+attack paths (its card's `chokepoint`, LLD triage §5.6) at the levels of `tickets.chokepoints.levels`
+(default ACT, ATTEND, even beyond `automatic`) go to one ticket `<asset> / attack paths`, each
+finding with its own fix (`fix`); a decision already in an open ticket of another key stays there.
+The automatic step reads the card of every asset of its decisions to know them. Requests (§3.2) keep
+one ticket per fix.
+
 | Field | Content |
 | --- | --- |
 | `key`, `asset`, `asset_name`, `fix`, `zone` | Identity |
 | `findings` | The decisions it covers by finding id, each with its CVE, level, KEV, EPSS, CVSS, due date, product and state: `open`, `unverified` (absent from the newest run, its asset not scanned again), `fixed` (closed by a scan, with the day); since v0.21.0 its priority in the client's SLA (`priority`, `priority_rank`) and `bod_due`; its `due` is its SLA due date when it has a priority, else the BOD 26-04 one |
 | `level`, `priority`, `due` | Highest level, most urgent priority of the client's SLA (v0.21.0, HLD D19; "" without one) and earliest due date of its open findings |
+| `chokepoint` | Since v0.32.1: the asset's chokepoint (`paths`, `targets`, `must_pass`, `sources`), from its card when the ticket is created; in the text: "this asset is on 3 attack paths to db01; on every path to db01. Fixing it cuts them." |
 | `cmdb` | Class and key of the CMDB item of the asset (v0.19.0), read from the asset's card when the ticket is created: the ticket is linked to it |
 | `origin`, `requested_by`, `requested_at`, `comment` | `rule` (§3.1) or `request` (§3.2): who asked, when, their comment |
 | `target`, `external` | The target of `dispatch.yaml`; the tool's reference, URL and status |
@@ -74,7 +82,8 @@ Title: `[NGVM <level>] <asset name>: apply <fix> (<n> CVEs)`, `[NGVM <level> <pr
 finding has a priority (v0.21.0). Text (HTML): asset, fix, level, due date (with a priority: the
 priority, the SLA due date and, for comparison, the BOD 26-04 one), that closing the ticket does not
 close the vulnerabilities, the requester and comment, and a table of the CVEs (level, priority, KEV,
-EPSS, CVSS, due date, product, state).
+EPSS, CVSS, due date, product, state). A chokepoint's ticket (v0.32.1): `[NGVM <level>] <asset name>:
+cut <n> attack paths, apply <k> fixes (<n> CVEs)`, its fixes listed and a column Fix in the table.
 
 ## 3. Flows
 
@@ -174,6 +183,9 @@ tickets:
   exclude_zones: [lab]
   resolve_when_fixed: true
   reopen_when_still_seen: true
+  chokepoints:             # v0.32.1: one ticket per chokepoint of attack paths
+    group: false           # default false
+    levels: [ACT, ATTEND]  # default ACT, ATTEND
 requests:
   targets: [itsm]
   levels: [ACT, ATTEND, TRACK]

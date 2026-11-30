@@ -23,7 +23,8 @@
         "automatic": {"enum": ["none", "act", "act-attend"], "description": "what leaves after each run by itself (default act)"},
         "exclude_zones": {"type": "array", "items": {"type": "string"}},
         "resolve_when_fixed": {"type": "boolean"},
-        "reopen_when_still_seen": {"type": "boolean"}
+        "reopen_when_still_seen": {"type": "boolean"},
+        "chokepoints": {"type": "object", "additionalProperties": false, "description": "Since v0.32.1: the assets that are chokepoints of attack paths. group (default false): their decisions in one ticket <asset> / attack paths, every fix in it; levels (default ACT, ATTEND): the levels that leave for them, even beyond automatic", "properties": {"group": {"type": "boolean"}, "levels": {"type": "array", "items": {"enum": ["ACT", "ATTEND", "TRACK"]}, "minItems": 1}}}
       }
     },
     "requests": {

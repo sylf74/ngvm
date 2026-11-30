@@ -5,6 +5,23 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.32.1 — 2026-11-30
+
+- **Chokepoints of the attack paths** (`docs/attack-paths.md` §4): an asset (the entry or a pivot)
+  or a flow (a zone hop of a computed path) on two attack paths or more
+  (`attack_paths.chokepoint_min_paths`), or on every path to a target that several paths reach. On
+  the asset (`chokepoint`, in the triage document and the asset's card), in the graph of the run
+  (`chokepoints`, assets and flows), and in the review reason ("…, chokepoint of 3 paths, on every
+  path to db01: to check").
+- **Tickets by chokepoint** (`docs/dispatch.md`): a ticket whose asset is a chokepoint says so and
+  that fixing it cuts the paths. With `tickets.chokepoints: {group: true}` in `dispatch.yaml`, the
+  decisions of a chokepoint asset at `levels` (default ACT, ATTEND, even beyond `automatic`) go to one
+  ticket `<asset> / attack paths`, every fix listed; a decision already in an open ticket stays there.
+
+**Upgrade**: `ref` and `NGVM_REF` to `v0.32.1`, the collectors' image to `detect:v0.32.1`
+(`systemctl daemon-reload`, no restart). Nothing changes in the tickets until
+`tickets.chokepoints.group` is set; the chokepoints appear with the next run.
+
 ## v0.32.0 — 2026-11-30
 
 - **External observers** (`type: easm`, source `easm`, `docs/exposure-sources.md`): what an attack

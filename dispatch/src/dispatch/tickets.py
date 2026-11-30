@@ -6,6 +6,10 @@ goes to one ticket only: the fix of its asset that clears the most ACT, then ATT
 then by name. Decisions without a known fix make one ticket per asset, `no known fix`. The key of
 a ticket is stable from run to run: `<asset id> / <fix>`.
 
+v0.32.1: with `tickets.chokepoints.group`, the decisions of an asset that is a chokepoint of attack
+paths go to one ticket of their own, `<asset id> / attack paths`, every fix of it in the text: fixing
+the asset cuts the paths. A decision already in an open ticket stays there.
+
 The title and the text come from templates; the facts from the decisions (D11: no LLM here).
 """
 
@@ -19,6 +23,7 @@ from typing import Any
 
 LEVEL_RANK = {"ACT": 0, "ATTEND": 1, "TRACK": 2}
 NO_FIX = "no known fix"
+CHOKEPOINT = "attack paths"  # v0.32.1: the fix of a ticket gathering a chokepoint's decisions
 STATES = ("proposed", "sent", "in-progress", "claimed-fixed", "fixed", "dropped", "lost")
 OPEN_STATES = ("sent", "in-progress", "claimed-fixed")
 UNSENT_STATES = ("proposed", "fixed", "dropped", "lost")  # a ticket in these is (re)created when wanted
@@ -42,6 +47,7 @@ class Finding:
     priority: str = ""
     priority_rank: int | None = None
     bod_due: str | None = None
+    fix: str = ""  # v0.32.1: the fix that clears it, in a chokepoint's ticket
 
     @classmethod
     def from_decision(cls, d: dict[str, Any]) -> Finding:
@@ -99,6 +105,8 @@ class Ticket:
     # before it counts), and the due date last written into the ticket.
     declared_fixed_at: str = ""
     due_pushed: str = ""
+    # v0.32.1: the asset is a chokepoint of attack paths ({paths, targets, must_pass, sources})
+    chokepoint: dict[str, Any] = field(default_factory=dict)
 
     @property
     def open_findings(self) -> list[Finding]:
@@ -192,34 +200,59 @@ def build(
     decisions: list[dict[str, Any]],
     target: str,
     cards: dict[str, dict[str, Any]] | None = None,
+    grouped: set[str] | None = None,
+    taken: set[str] | None = None,
 ) -> dict[str, Ticket]:
-    """The tickets of these decisions, by key; `cards`: asset id -> its card (`cmdb`), when read."""
+    """The tickets of these decisions, by key; `cards`: asset id -> its card (`cmdb`, `chokepoint`),
+    when read; `grouped`: the chokepoint assets whose decisions make one ticket (v0.32.1), save those
+    in `taken` (the findings of an open ticket, which stay in it)."""
     cards = cards or {}
+    grouped = grouped or set()
+    taken = taken or set()
     fixes = assign_fixes(decisions)
     out: dict[str, Ticket] = {}
     for d in decisions:
         fix = fixes[d["id"]]
-        key = ticket_key(d["asset"], fix)
+        together = d["asset"] in grouped and d["id"] not in taken
+        key = ticket_key(d["asset"], CHOKEPOINT if together else fix)
         t = out.get(key)
         if t is None:
-            items = (cards.get(d["asset"]) or {}).get("cmdb") or []
+            card = cards.get(d["asset"]) or {}
+            items = card.get("cmdb") or []
             item = items[0] if items else {}
             t = out[key] = Ticket(
                 key=key,
                 asset=d["asset"],
                 asset_name=d.get("asset_name") or d["asset"],
-                fix=fix,
+                fix=CHOKEPOINT if together else fix,
                 target=target,
                 zone=d.get("zone") or "",
                 cmdb={k: item[k] for k in ("class", "key") if item.get(k)},
+                chokepoint=dict(card.get("chokepoint") or {}),
             )
-        t.findings[d["id"]] = Finding.from_decision(d)
+        f = t.findings[d["id"]] = Finding.from_decision(d)
+        f.fix = fix
     return out
+
+
+def chokepoint_text(c: dict[str, Any]) -> str:
+    """ "on 3 attack paths to db01, dc01; on every path to db01"."""
+    n = int(c.get("paths") or 0)
+    text = f"on {n} attack path{'s' if n != 1 else ''}"
+    if c.get("targets"):
+        text += " to " + ", ".join(c["targets"][:5]) + (", ..." if len(c["targets"]) > 5 else "")
+    if c.get("must_pass"):
+        text += "; on every path to " + ", ".join(c["must_pass"][:5])
+    return text
 
 
 # -- texts -------------------------------------------------------------------------------------
 def title(t: Ticket) -> str:
     what = f"apply {t.fix}" if t.fix != NO_FIX else "mitigate, no known fix"
+    if t.fix == CHOKEPOINT:
+        n = int(t.chokepoint.get("paths") or 0)
+        fixes = {f.fix for f in (t.open_findings or t.findings.values()) if f.fix and f.fix != NO_FIX}
+        what = f"cut {n} attack path{'s' if n != 1 else ''}, apply {len(fixes)} fix{'es' if len(fixes) != 1 else ''}"
     cves = len(t.open_findings) or len(t.findings)
     tag = f"{t.level} {t.priority}" if t.priority else t.level
     return f"[NGVM {tag}] {t.asset_name}: {what} ({cves} CVE{'s' if cves > 1 else ''})"[:250]
@@ -245,14 +278,27 @@ def description(t: Ticket, base_url: str = "") -> str:
     ]
     if t.comment:
         lines.append(f"<p><b>Comment</b>: {e(t.comment)}</p>")
+    if t.chokepoint:  # v0.32.1
+        lines.append(
+            f"<p><b>Chokepoint</b>: this asset is {e(chokepoint_text(t.chokepoint))}"
+            f" ({e(', '.join(t.chokepoint.get('sources') or []))}). Fixing it cuts them.</p>"
+        )
+    if t.fix == CHOKEPOINT:
+        fixes = sorted({f.fix for f in t.findings.values() if f.fix})
+        lines.append("<p><b>Fixes</b>:<br>" + "<br>".join(e(f) for f in fixes) + "</p>")
+    together = t.fix == CHOKEPOINT
     lines.append(
-        "<table><tr><th>CVE</th><th>Level</th>"
+        "<table><tr><th>CVE</th>"
+        + ("<th>Fix</th>" if together else "")
+        + "<th>Level</th>"
         + ("<th>Priority</th>" if t.priority else "")
         + "<th>KEV</th><th>EPSS</th><th>CVSS</th><th>Due</th><th>Product</th><th>State</th></tr>"
     )
     for f in rows:
         lines.append(
-            f"<tr><td>{e(f.cve)}</td><td>{e(f.level)}</td>"
+            f"<tr><td>{e(f.cve)}</td>"
+            + (f"<td>{e(f.fix)}</td>" if together else "")
+            + f"<td>{e(f.level)}</td>"
             + (f"<td>{e(f.priority)}</td>" if t.priority else "")
             + f"<td>{'yes' if f.kev else ''}</td>"
             f"<td>{'' if f.epss is None else f'{f.epss:.3f}'}</td><td>{'' if f.cvss is None else f.cvss}</td>"

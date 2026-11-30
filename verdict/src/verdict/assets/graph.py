@@ -91,6 +91,9 @@ class AssetGraph:
     checks: list[dict[str, str]] = field(default_factory=list)  # declared exposures: confirmed, contradicted...
     # v0.32.0: the attack paths computed from the flows: {name, entry, target, zones, via, source}
     attack_paths: list[dict[str, Any]] = field(default_factory=list)
+    # v0.32.1: the chokepoints of the attack paths, assets and flows: {kind, name, asset|flow, paths,
+    # targets, must_pass, sources}, the most paths first
+    chokepoints: list[dict[str, Any]] = field(default_factory=list)
     off_premises: dict[str, str] = field(default_factory=dict)  # asset id -> last seen off the premises
     external_scan: str = ""  # date of the newest external observation of the run, "" without
     _keys: set[tuple[str, ...]] = field(default_factory=set, repr=False, compare=False)
@@ -123,6 +126,7 @@ class AssetGraph:
             "checks": self.checks,
             "off_premises": dict(sorted(self.off_premises.items())),
             "attack_paths": self.attack_paths,
+            "chokepoints": self.chokepoints,
         }
 
     @classmethod
@@ -136,6 +140,7 @@ class AssetGraph:
         g.observed_flows = list(data.get("observed_flows") or [])
         g.checks = list(data.get("checks") or [])
         g.attack_paths = list(data.get("attack_paths") or [])
+        g.chokepoints = list(data.get("chokepoints") or [])
         g.off_premises = dict(data.get("off_premises") or {})
         g.external_scan = data.get("external_scan", "")
         return g
@@ -413,6 +418,7 @@ def build_graph(
                 }
             )
     attack_paths(profile, facts, graph)
+    chokepoints(profile, facts, graph)
     if profile.external is None and any(
         f.asset.kind != "image" and f.asset.attributes["exposure"].source == "default" for f in facts
     ):
@@ -509,6 +515,63 @@ def attack_paths(profile: ClientProfile, facts: list[AssetFacts], graph: AssetGr
                 a.attributes["mission_prevalence"] = Attribute(
                     "essential", ATTACK_PATH, f"{on['role']} of the attack path {on['name']} ({on.get('source', '')})"
                 )
+
+
+def chokepoints(profile: ClientProfile, facts: list[AssetFacts], graph: AssetGraph) -> None:
+    """The chokepoints of the attack paths (v0.32.1): an asset (an entry or a pivot) or a flow (a zone
+    hop of a computed path) on `chokepoint_min_paths` (2) paths or more, or on every path to a target
+    reached by two paths or more. On the asset (`chokepoint`) and in the graph (`chokepoints`)."""
+    minimum = int((profile.attack_paths or {}).get("chokepoint_min_paths", 2))
+    by_id = {f.asset.id: f.asset for f in facts}
+    # a path: (name, source) -> (target name, the assets on it before the target, the flows)
+    paths: dict[tuple[str, str], tuple[str, set[str], set[str]]] = {}
+    for p in graph.attack_paths:
+        target = by_id[p["target"]].name if p["target"] in by_id else p["target"]
+        paths[(p["name"], p.get("source") or "ngvm")] = (target, {p["entry"]}, set(p.get("via") or []))
+    for f in facts:
+        for p in f.asset.attack_paths:
+            source = p.get("source") or "ngvm"
+            if source == "ngvm" or p.get("role") not in ("entry", "pivot"):
+                continue
+            target, members, flows = paths.setdefault((p["name"], source), (p.get("target") or "", set(), set()))
+            members.add(f.asset.id)
+    on: dict[tuple[str, str], list[tuple[str, str, str]]] = {}  # (kind, key) -> [(path, source, target)]
+    to: dict[str, list[tuple[set[str], set[str]]]] = {}  # target -> the members and flows of its paths
+    for (name, source), (target, members, flows) in paths.items():
+        to.setdefault(target, []).append((members, flows))
+        for m in members:
+            on.setdefault(("asset", m), []).append((name, source, target))
+        for fl in flows:
+            on.setdefault(("flow", fl), []).append((name, source, target))
+    must: dict[tuple[str, str], set[str]] = {}
+    for target, rows in to.items():
+        if len(rows) < 2:
+            continue
+        for key in {("asset", m) for m in set.intersection(*(r[0] for r in rows))} | {
+            ("flow", fl) for fl in set.intersection(*(r[1] for r in rows))
+        }:
+            must.setdefault(key, set()).add(target)
+    found = []
+    for (kind, key), rows in on.items():
+        must_pass = sorted(must.get((kind, key), ()))
+        if len(rows) < minimum and not must_pass:
+            continue
+        entry = {
+            "kind": kind,
+            "name": by_id[key].name if kind == "asset" and key in by_id else key,
+            "paths": len(rows),
+            "targets": sorted({t for _, _, t in rows if t}),
+            "must_pass": must_pass,
+            "sources": sorted({s for _, s, _ in rows}),
+        }
+        if kind == "asset":
+            entry["asset"] = key
+            if key in by_id:
+                by_id[key].chokepoint = {k: entry[k] for k in ("paths", "targets", "must_pass", "sources")}
+        else:
+            entry["flow"] = key
+        found.append(entry)
+    graph.chokepoints = sorted(found, key=lambda c: (-c["paths"], -len(c["must_pass"]), c["kind"], c["name"]))[:200]
 
 
 def _internet_traffic(a: Asset) -> list[dict[str, str]]:

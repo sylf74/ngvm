@@ -157,25 +157,45 @@ class Dispatcher:
                 notes.append(note)
         return notes
 
-    def _link_cmdb(self, wanted: dict[str, tk.Ticket], known: dict[str, tk.Ticket | None]) -> None:
-        """The CMDB item of the asset of each ticket about to be sent (one read per asset)."""
+    def _link_cmdb(
+        self,
+        wanted: dict[str, tk.Ticket],
+        known: dict[str, tk.Ticket | None],
+        cards: dict[str, dict[str, Any]] | None = None,
+    ) -> None:
+        """The CMDB item of the asset of each ticket about to be sent (one read per asset), and since
+        v0.32.1 whether the asset is a chokepoint of attack paths."""
         sending = [t for k, t in wanted.items() if known.get(k) is None or known[k].state in tk.UNSENT_STATES]
-        cards = {a: self.decisions.asset(a) or {} for a in sorted({t.asset for t in sending})}
+        cards = dict(cards or {})
+        for a in sorted({t.asset for t in sending} - set(cards)):
+            cards[a] = self.decisions.asset(a) or {}
         for t in sending:
             items = cards[t.asset].get("cmdb") or []
             if items:
                 t.cmdb = {k: items[0][k] for k in ("class", "key") if items[0].get(k)}
+            if cards[t.asset].get("chokepoint"):
+                t.chokepoint = dict(cards[t.asset]["chokepoint"])
 
     def _automatic(self, at: str, summary: dict[str, int]) -> set[str]:
         """The tickets the rules send by themselves; the keys they touched."""
         levels = self.rules.automatic_levels
-        if not levels:
+        group = self.rules.chokepoint_group and bool(self.rules.ticket_target)
+        asked = set(levels) | (set(self.rules.chokepoint_levels) if group else set())
+        if not asked:
             return set()
-        _, items = self.decisions.decisions({"level": ",".join(levels)})
+        _, items = self.decisions.decisions({"level": ",".join(sorted(asked, key=lambda lv: tk.LEVEL_RANK[lv]))})
         items = [d for d in items if self.rules.dispatchable(d.get("zone") or "")]
-        wanted = tk.build(items, self.rules.ticket_target or "")
+        cards: dict[str, dict[str, Any]] = {}
+        grouped: set[str] = set()
+        taken: set[str] = set()
+        if group:  # v0.32.1: the chokepoints of attack paths, from the assets' cards
+            cards = {a: self.decisions.asset(a) or {} for a in sorted({d["asset"] for d in items})}
+            grouped = {a for a, c in cards.items() if c.get("chokepoint")}
+            taken = {fid for t in self.store.tickets(open_only=True) if t.fix != tk.CHOKEPOINT for fid in t.findings}
+        items = [d for d in items if d["level"] in levels or (d["asset"] in grouped and d["level"] in asked)]
+        wanted = tk.build(items, self.rules.ticket_target or "", cards, grouped, taken)
         known = {k: self.store.get(k) for k in wanted}
-        self._link_cmdb(wanted, known)
+        self._link_cmdb(wanted, known, cards)
         for key, t in wanted.items():
             self._apply(known[key], t, at, summary)
         return set(wanted)

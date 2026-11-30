@@ -85,8 +85,27 @@ for BloodHound, a critical asset for Tenable One.
 - **Never the Exposure**: an attack path does not make an asset `open`.
 - **Shown**: `attack_paths` on each asset of the triage document, the paths in the graph of the run.
 
-Not yet: tickets grouped by the chokepoint of a path (one ticket for the pivot that carries several
-paths) — the chokepoints of the exposure paths (v0.27.0) stay as they are.
+## 4. Chokepoints (v0.32.1)
+
+A chokepoint is where cutting breaks the most paths: an asset (the entry or a pivot) or a flow (a
+zone hop of a computed path) on two attack paths or more (`attack_paths.chokepoint_min_paths`), or
+on every path to a target reached by two paths or more ("on every path to db01").
+
+- **On the asset**: `chokepoint` (`paths`, `targets`, `must_pass`, `sources`) in the triage document
+  and on the asset's card of the decision service; the review reason says it ("…, exploit active,
+  chokepoint of 3 paths, on every path to db01: to check").
+- **In the graph of the run**: `chokepoints`, assets and flows, the most paths first (200 at most). A
+  flow chokepoint is a network change to propose (filter `dmz -> app (8080/tcp)`), not a ticket.
+- **On the tickets** (`docs/dispatch.md`): a ticket of a chokepoint asset says so ("this asset is on
+  3 attack paths to db01, dc01; on every path to db01. Fixing it cuts them."). With
+  `tickets.chokepoints.group: true` in `dispatch.yaml`, the decisions of a chokepoint asset at the
+  levels of `tickets.chokepoints.levels` (default ACT and ATTEND, even beyond `automatic`) go to one
+  ticket `<asset> / attack paths`, every fix in it; a decision already in an open ticket stays there.
+
+```yaml
+attack_paths:
+  chokepoint_min_paths: 2
+```
 
 Not verified on a real tool: Tenable One APA's answer and BloodHound CE's are read tolerantly (the
 usual keys); check the first reading (`detect paths fetch`).

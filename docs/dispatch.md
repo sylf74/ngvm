@@ -122,6 +122,24 @@ dashboard: when a link "Remediate" leads nowhere, set it in Edit > Settings > Va
 link gives no right, the page refuses anyone outside `NGVM_OIDC_REMEDIATORS`, but a reader has no
 use for it.
 
+### Chokepoints of attack paths (v0.32.1)
+
+A ticket whose asset is a chokepoint of attack paths (`docs/attack-paths.md` §4) says so in its text.
+To gather such an asset's decisions in one ticket, `<asset> / attack paths`, with every fix in it:
+
+```yaml
+tickets:
+  target: itsm
+  automatic: act
+  chokepoints:
+    group: true
+    levels: [ACT, ATTEND]
+```
+
+The levels of `chokepoints.levels` leave for a chokepoint even when `automatic` would not send them.
+A decision already in an open ticket stays in it: switching `group` on does not split open tickets.
+The tickets a person asks for from a dashboard stay one per fix.
+
 ## 4. Follow
 
 ```bash
