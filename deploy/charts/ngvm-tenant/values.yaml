@@ -175,6 +175,24 @@ dispatch:
 pages:
   links: []
 
+# NGVM in Teams through Copilot Studio (v0.34.0, docs/copilot.md): the chat's tool server answers,
+# on a port of its own, the reading tools to an agent of Copilot Studio, reached through the
+# on-premises data gateway at https://<host>/t/<tenant>/; each call carries the analyst's Entra ID
+# token, checked against the Entra tenant's keys. Needs the chat (chat.enabled). deploy-k8s: set
+# when NGVM_COPILOT_HOST is (deploy/chat/chat_values.py).
+copilot:
+  enabled: false
+  host: ""              # one host for every tenant, e.g. ngvm-copilot.apps.example.org
+  entraTenantId: ""     # the Entra tenant (GUID)
+  audience: ""          # NGVM's API: api://ngvm and/or its client id, comma-separated
+  scope: NGVM.Read      # the delegated scope a token must carry
+  groups: ""            # object ids of the Entra groups allowed for this tenant, comma-separated
+  roles: ""             # or the app roles allowed for it (NGVM.Reader.<tenant>), comma-separated
+  proxy: ""             # the proxy towards login.microsoftonline.com, if any (http://proxy:3128)
+  egress: []            # [{cidr, port}] the tool server may reach for Entra's keys (the proxy, or 0.0.0.0/0:443)
+  allowFrom: []         # the gateway's networks (CIDR); empty: every source the ingress lets in
+  tools: ""             # core or names; empty: every reading tool
+
 chat:
   enabled: false
   host: ""              # e.g. chat-lab.apps.example.org

@@ -4,7 +4,8 @@ Since v0.15.0 the analysts of a tenant ask in plain language for a CVE, an asset
 of a level, and get the answer from the tenant's latest run (HLD §8, LLD triage-prioritization
 §16). Everything runs in the tenant's namespace except the model, which stays on the tenant's
 approved LLM endpoints (one VM or several). The questions the analysts can ask, by theme:
-[`chat-questions.md`](chat-questions.md).
+[`chat-questions.md`](chat-questions.md). The same tools in Teams, through Copilot Studio (v0.34.0):
+[`copilot.md`](copilot.md).
 
 ```mermaid
 flowchart LR

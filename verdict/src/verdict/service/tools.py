@@ -882,13 +882,19 @@ class Tools:
         """A call of the chat, journaled with who asked (the user Open WebUI forwards) and how it went."""
         self.tokens.require(token, "chat")
         who, kind = (actor, "user") if actor else ("chat (user not forwarded)", "token")
+        return self.answer(path, query, who, kind, "chat", method)
+
+    def answer(self, path: str, query: dict[str, str], who: str, kind: str, channel: str, method: str = "GET") -> Any:
+        """A call already authenticated — by the chat's token, or since v0.34.0 by an Entra ID token
+        (channel `copilot`, `verdict/service/copilot.py`) —, journaled with who asked."""
         tool = next((op for p, op, _s, _q, _u in OPERATIONS if self._match(p, path)), path)
         try:
-            answer = self.call(token, path, query, actor=who, method=method)
+            answer = self._call(path, query, actor=who, method=method)
         except Problem as p:
-            self.audit.write(self.tenant, who, kind, f"chat:{tool}", path, dict(query), str(int(p.status)), p.detail)
+            status = str(int(p.status))
+            self.audit.write(self.tenant, who, kind, f"{channel}:{tool}", path, dict(query), status, p.detail)
             raise
-        self.audit.write(self.tenant, who, kind, f"chat:{tool}", path, dict(query))
+        self.audit.write(self.tenant, who, kind, f"{channel}:{tool}", path, dict(query))
         if isinstance(answer, dict) and "today" not in answer:
             # v0.28.2: the model judged a CVE of 2026 "in the future" against its training date
             answer = {"today": dt.datetime.now(dt.UTC).date().isoformat(), **answer}
@@ -900,6 +906,9 @@ class Tools:
 
     def call(self, token: str | None, path: str, query: dict[str, str], actor: str = "", method: str = "GET") -> Any:
         self.tokens.require(token, "chat")
+        return self._call(path, query, actor, method)
+
+    def _call(self, path: str, query: dict[str, str], actor: str = "", method: str = "GET") -> Any:
         for pattern, upstream in self._routes:
             m = pattern.match(path)
             if not m:

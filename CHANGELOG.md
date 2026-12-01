@@ -5,6 +5,27 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.34.0 — 2026-11-30
+
+- **NGVM in Teams through Copilot Studio** (`docs/copilot.md`): the analysts ask NGVM in Teams or
+  Microsoft 365 Copilot. The chat's tool server answers, on a port of its own (8081), the reading
+  tools of the chat to an agent of Copilot Studio, through a custom connector and the on-premises
+  data gateway, at `https://<copilot host>/t/<tenant>/` (one host and one connector for every
+  tenant). Each call carries the analyst's Entra ID token, checked by NGVM: signature against the
+  Entra tenant's keys, audience, issuer, expiry, the delegated scope `NGVM.Read`, an app role
+  (`NGVM.Reader.<tenant>`) or a group of the tenant; journaled with his name (`copilot:<tool>`).
+  Nothing that changes something, no document to download.
+- `verdict copilot spec` writes the connector's definition (OpenAPI 2.0, the tenants as a
+  parameter, OAuth 2 on Entra ID); `verdict copilot check` says whether a token passes, before
+  Copilot is open.
+- deploy-k8s: `NGVM_COPILOT_HOST`, `NGVM_ENTRA_TENANT_ID`, `NGVM_COPILOT_AUDIENCE`,
+  `NGVM_COPILOT_ROLES` or `_GROUPS`, `NGVM_COPILOT_PROXY`, `_ALLOW`, `_EGRESS`, `_TOOLS`. verdict
+  depends on `PyJWT[crypto]`.
+
+**Upgrade**: `ref` and `NGVM_REF` to `v0.34.0`, the collectors' image to `detect:v0.34.0`
+(`systemctl daemon-reload`, no restart). Nothing changes without `NGVM_COPILOT_HOST`. Copilot is
+for the tenants whose contract allows the questions and the answers to go through Microsoft's cloud.
+
 ## v0.33.0 — 2026-11-30
 
 - **Accepted risks** (`docs/accepted-risks.md`): `exceptions.yaml` in the tenant project — CVEs,

@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import logging
 import sys
+import threading
 from pathlib import Path
 
 
@@ -185,6 +186,22 @@ def cmd_tools(args: argparse.Namespace) -> int:
         f"{len(tools.spec['paths'])} tool(s) offered",
         flush=True,
     )
+    copilot = None
+    if args.entra_tenant_id:  # v0.34.0: Copilot Studio, on a port of its own
+        from ngvm.service import serve as http_serve
+
+        from .copilot import EntraAuth, make_handler
+
+        try:
+            auth = EntraAuth(_entra(args))
+            only = offered_tools(args.copilot_tools) if args.copilot_tools else None
+        except ValueError as exc:
+            print(f"copilot: {exc}", file=sys.stderr)
+            return 2
+        copilot = http_serve(make_handler(tools, auth, only), args.host, args.copilot_port)
+        threading.Thread(target=copilot.serve_forever, daemon=True, name="copilot").start()
+        print(f"{args.tenant}: Copilot on port {args.copilot_port}, Entra tenant {args.entra_tenant_id}, "
+              f"{len(auth.config.groups)} group(s), {len(auth.config.roles)} role(s) allowed", flush=True)  # fmt: skip
     httpd = serve(tools, args.host, args.port)
     try:
         httpd.serve_forever()
@@ -192,7 +209,75 @@ def cmd_tools(args: argparse.Namespace) -> int:
         pass
     finally:
         httpd.server_close()
+        if copilot is not None:
+            copilot.shutdown()
+            copilot.server_close()
         tools.close()
+    return 0
+
+
+def _split(value: str) -> list[str]:
+    return [v.strip() for v in (value or "").replace(";", ",").split(",") if v.strip()]
+
+
+def _entra(args: argparse.Namespace):  # noqa: ANN202 - EntraConfig, imported late
+    from .copilot import EntraConfig
+
+    return EntraConfig(
+        directory=args.entra_tenant_id,
+        audiences=tuple(_split(args.entra_audience)),
+        scope=args.entra_scope,
+        groups=frozenset(_split(args.entra_groups)),
+        roles=frozenset(_split(args.entra_roles)),
+        proxy=args.entra_proxy,
+    )
+
+
+def _entra_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--entra-tenant-id", default="", help="v0.34.0: the Entra tenant (GUID); set, Copilot is served")
+    p.add_argument("--entra-audience", default="", help="NGVM's API: api://… and/or its client id, comma-separated")
+    p.add_argument("--entra-scope", default="NGVM.Read", help="the delegated scope a token must carry")
+    p.add_argument("--entra-groups", default="", help="object ids of the Entra groups allowed for this tenant")
+    p.add_argument("--entra-roles", default="", help="or the app roles allowed for this tenant (NGVM.Reader.lab)")
+    p.add_argument("--entra-proxy", default="", help="the proxy towards login.microsoftonline.com, for its keys only")
+
+
+def cmd_copilot(args: argparse.Namespace) -> int:
+    """`verdict copilot spec`: the connector's definition; `verdict copilot check`: a token, as the
+    tool server would take it (v0.34.0, docs/copilot.md)."""
+    import json
+
+    from ngvm.service import Problem
+
+    from .copilot import EntraAuth, swagger
+    from .tools import offered as offered_tools
+
+    if args.action == "spec":
+        try:
+            only = offered_tools(args.tools) if args.tools else None
+        except ValueError as exc:
+            print(f"--tools: {exc}", file=sys.stderr)
+            return 2
+        spec = swagger(args.host, _split(args.tenants), args.entra_tenant_id, args.api_uri, args.entra_scope, only)
+        text = json.dumps(spec, indent=2, ensure_ascii=False) + "\n"
+        if args.out:
+            Path(args.out).write_text(text, encoding="utf-8")
+            print(f"{args.out}: {len(spec['paths'])} tools for {', '.join(_split(args.tenants))}")
+        else:
+            print(text, end="")
+        return 0
+    try:
+        auth = EntraAuth(_entra(args))
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    token = (sys.stdin.read() if args.token_file == "-" else Path(args.token_file).read_text()).strip()
+    try:
+        who = auth.verify(token)
+    except Problem as p:
+        print(f"refused ({int(p.status)}): {p.detail}")
+        return 1
+    print(f"accepted: {who.name} ({who.oid}), allowed by {who.allowed_by}")
     return 0
 
 
@@ -254,6 +339,19 @@ def main(argv: list[str]) -> int:
     )
     t.add_argument("--host", default="0.0.0.0")  # noqa: S104 - in a pod
     t.add_argument("--port", type=int, default=8080)
+    _entra_options(t)
+    t.add_argument("--copilot-port", type=int, default=8081, help="the port Copilot is served on (v0.34.0)")
+    t.add_argument("--copilot-tools", default="", help="the tools offered to Copilot: all reading ones, core or names")
     t.set_defaults(func=cmd_tools)
+    c = sub.add_parser("copilot", help="NGVM in Teams through Copilot Studio (v0.34.0): `spec`, `check`")
+    c.add_argument("action", choices=("spec", "check"))
+    c.add_argument("--host", default="", help="spec: the host Copilot reaches (ngvm-copilot.example.org)")
+    c.add_argument("--tenants", default="", help="spec: the NGVM tenants, comma-separated")
+    c.add_argument("--api-uri", default="api://ngvm", help="spec: the application id URI of NGVM's API")
+    c.add_argument("--tools", default="", help="spec: core or names; default every reading tool")
+    c.add_argument("--out", default="", help="spec: the file (default: printed)")
+    c.add_argument("--token-file", default="-", help="check: the access token (default: read on stdin)")
+    _entra_options(c)
+    c.set_defaults(func=cmd_copilot)
     args = parser.parse_args(argv)
     return args.func(args)

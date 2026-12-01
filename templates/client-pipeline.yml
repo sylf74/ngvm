@@ -5,7 +5,7 @@
 #   targets.yaml     read-only SSH collection targets and/or an OpenVAS network scan (optional:
 #                    without it, declared inventory only)
 #   contacts.yaml    who receives the alerts, with their role and levels (optional)
-#   exceptions.yaml  optional (v0.33.0): the risks the client accepts, with approver and expiry
+#   exceptions.yaml  optional (v0.34.0): the risks the client accepts, with approver and expiry
 #   watch-sources.yaml  optional, replaces the code's catalogue of watch sources for this client
 #   settings.yaml    optional, overrides the default settings of the NGVM version in use
 #   collectors.yaml  optional: the collectors that push this client's detections to its detection
@@ -14,7 +14,7 @@
 #
 #     include:
 #       - project: vulnops/ngvm
-#         ref: v0.33.0
+#         ref: v0.34.0
 #         file: templates/client-pipeline.yml
 #     variables:
 #       NGVM_REF: v0.19.0        # same version as the include
@@ -42,6 +42,9 @@
 #                            their volumes; NGVM_DATABASE_SIZE, _STORAGE_CLASS, _INSTANCES (docs/kubernetes.md §5)
 #   NGVM_CHAT_HOST        the analysts' chat on the decision service (Open WebUI); NGVM_CHAT_ALLOW,
 #                            NGVM_CHAT_ADMIN_EMAIL, NGVM_CHAT_RETENTION_DAYS, NGVM_CHAT_LLM_EGRESS... (docs/chat.md)
+#   NGVM_COPILOT_HOST     v0.34.0: NGVM in Teams through Copilot Studio, on the chat's tool server;
+#                            NGVM_ENTRA_TENANT_ID, NGVM_COPILOT_AUDIENCE, NGVM_COPILOT_GROUPS or _ROLES,
+#                            NGVM_COPILOT_PROXY, NGVM_COPILOT_ALLOW... (docs/copilot.md)
 #   NGVM_OIDC_ISSUER, NGVM_OIDC_CLIENT_ID, NGVM_OIDC_CLIENT_SECRET (masked), NGVM_OIDC_READERS,
 #                            NGVM_OIDC_VALIDATORS, NGVM_OIDC_CA (File)...   sign-in of the analysts with
 #                            the tenant's identity provider; NGVM_ALERTS_HOST: the review page of the
