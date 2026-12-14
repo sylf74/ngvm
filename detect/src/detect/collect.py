@@ -40,6 +40,7 @@ import yaml
 
 from ngvm.io import Detection
 
+from .hostcheck import TargetError, check_host, check_ssh_options, check_user, is_ip
 from .openvas import GmpError, OpenvasConfig, parse_gmp_report, run_scan
 from .openvas import connect as gmp_connect
 from .scanners import Target, load_dnf_file, load_trivy_file, merge
@@ -123,8 +124,16 @@ def load_targets(path: str | Path) -> TargetsFile:
     data: dict[str, Any] = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
     ssh = data.get("ssh") or {}
     targets = []
-    for t in data.get("targets") or []:
+    for n, t in enumerate(data.get("targets") or []):
         ht = HostTarget(**t)
+        where = f"{path}: targets[{n}]"
+        # v0.34.1: a host or a user goes on the command line of ssh: never an option
+        ht.host = check_host(ht.host, where)
+        if ht.user is not None:
+            ht.user = check_user(ht.user, where)
+        for ip in [ht.ip, *ht.ips]:
+            if ip is not None and not is_ip(str(ip)):
+                raise TargetError(f"{where}: {ip!r} is not an IP address")
         if ht.method not in METHODS:
             raise ValueError(f"{path}: {ht.host}: unknown method {ht.method!r} (expected one of {METHODS})")
         targets.append(ht)
@@ -133,9 +142,9 @@ def load_targets(path: str | Path) -> TargetsFile:
         raise ValueError(f"{path}: 'client' and at least one target (or an openvas section) are required")
     return TargetsFile(
         client=data["client"],
-        user=ssh.get("user"),
+        user=check_user(ssh["user"], f"{path}: ssh") if ssh.get("user") is not None else None,
         identity_file=ssh.get("identity_file"),
-        ssh_options=list(ssh.get("options") or DEFAULT_SSH_OPTIONS),
+        ssh_options=check_ssh_options(list(ssh.get("options") or DEFAULT_SSH_OPTIONS), f"{path}: ssh.options"),
         timeout_seconds=int(ssh.get("timeout_seconds", 600)),
         targets=targets,
         openvas=openvas,
@@ -147,8 +156,8 @@ def ssh_command(tf: TargetsFile, t: HostTarget, remote: str) -> list[str]:
     if tf.identity_file:
         cmd += ["-i", str(Path(tf.identity_file).expanduser())]
     user = t.user or tf.user
-    cmd.append(f"{user}@{t.host}" if user else t.host)
-    cmd.append(remote)
+    # v0.34.1: `--` ends the options, so the destination is never read as one
+    cmd += ["--", f"{user}@{t.host}" if user else t.host, remote]
     return cmd
 
 

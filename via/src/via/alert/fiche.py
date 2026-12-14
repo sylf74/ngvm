@@ -221,6 +221,8 @@ def build(
     if alert.marked:  # v0.29.3: the title says what touches the assets, through which publication
         headline = through_title(alert, lang)
     title = f"[{t(lang, 'kind.' + kind)}] {headline}"
+    if alert.update:  # v0.34.1: an update of an alert sent before, said in its title
+        title = f"[{t(lang, 'kind.update')}] {title}"
     fiche = Fiche(alert, title, prose_source=source)
     fiche.facts["prose"] = dict(prose)
     fiche.facts["kind"] = kind
@@ -545,6 +547,8 @@ def assets_why(alert: Alert, lang: str = "en") -> list[str]:
     for cve, seen in sorted(alert.already.items()):
         about = f" ({seen['title']})" if seen.get("title") else ""
         out.append("- " + t(lang, "why.already", cve=cve, day=_day(seen.get("on", ""), lang), about=about))
+    if alert.update:  # v0.34.1: what changed since the alert sent before
+        out.append("- " + t(lang, "why.update", changes="; ".join(alert.update)))
     return out
 
 

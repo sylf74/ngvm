@@ -317,20 +317,39 @@ one; it never stops the step (`|| true`), and nothing is pushed without the publ
 {{- define "ngvm-tenant.progress" -}}
 {{- $root := .root -}}
 {{- if $root.Values.daily.progress }}
+# v0.34.1: the step's output also goes to a file, read at its end for the run page (its WARN lines).
+NGVM_LOG=/tmp/ngvm-step.log
+NGVM_TEE=
+ngvm_capture() {
+  rm -f /tmp/ngvm-step.fifo
+  if mkfifo /tmp/ngvm-step.fifo 2>/dev/null; then
+    tee "$NGVM_LOG" < /tmp/ngvm-step.fifo &
+    NGVM_TEE=$!
+    exec 3>&1 4>&2 >/tmp/ngvm-step.fifo 2>&1
+  fi
+}
+ngvm_uncapture() {
+  if [ -n "$NGVM_TEE" ]; then exec 1>&3 2>&4; wait "$NGVM_TEE" 2>/dev/null || true; NGVM_TEE=; fi
+}
 ngvm_progress() {
-  python -m ngvm.progress "$1" --step {{ .name }} --code "${2:-0}" --dir /data/progress \
+  if [ "$1" = end ]; then ngvm_uncapture; fi
+  python -m ngvm.progress "$1" --step {{ .name }} --code "${2:-0}" --dir /data/progress --log "$NGVM_LOG" \
     --run-file /data/.ngvm-run/started{{ if .output }} --output {{ .output }}{{ end }}{{ if $root.Values.verdict.enabled }} \
     --url {{ include "ngvm-tenant.verdictUrl" $root | quote }} --tenant {{ $root.Values.tenant | quote }} \
     --token-file /secrets/verdict-publish-token{{ end }} || true
 }
 {{- if $root.Values.verdict.enabled }}
 if [ ! -s /secrets/verdict-publish-token ]; then
-  ngvm_progress() { python -m ngvm.progress "$1" --step {{ .name }} --code "${2:-0}" --dir /data/progress \
-    --run-file /data/.ngvm-run/started{{ if .output }} --output {{ .output }}{{ end }} || true; }
+  ngvm_progress() {
+    if [ "$1" = end ]; then ngvm_uncapture; fi
+    python -m ngvm.progress "$1" --step {{ .name }} --code "${2:-0}" --dir /data/progress --log "$NGVM_LOG" \
+      --run-file /data/.ngvm-run/started{{ if .output }} --output {{ .output }}{{ end }} || true
+  }
 fi
 {{- end }}
 {{- else }}
 ngvm_progress() { :; }
+ngvm_capture() { :; }
 {{- end }}
 {{- end -}}
 
@@ -425,4 +444,36 @@ reach it: the connection string (the cluster's secret <db>-app, key uri) and the
     - {port: 53, protocol: UDP}
     - {port: 53, protocol: TCP}
 {{- end }}
+{{- end -}}
+
+{{/*
+v0.34.1: HSTS on the pages a browser opens, where TLS ends (the Ingress). ingress-nginx sends it by
+default on TLS hosts; Traefik does not, so a `headers` Middleware per page, beside its allow-list.
+Arguments: root, name (the release's name), component (review, chat, dispatch, idp-dev), ing.
+*/}}
+{{- define "ngvm-tenant.hstsMiddleware" -}}
+{{- if and (eq .ing.controller "traefik") .root.Values.hsts.enabled }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ .name }}-{{ .component }}-hsts
+  labels:
+    {{- include "ngvm-tenant.labels" .root | nindent 4 }}
+    app.kubernetes.io/component: {{ .component }}
+spec:
+  headers:
+    stsSeconds: {{ .root.Values.hsts.maxAgeSeconds | int }}
+    stsIncludeSubdomains: {{ .root.Values.hsts.includeSubDomains }}
+{{- end }}
+{{- end -}}
+
+{{/* The Traefik middlewares of a page: its allow-list (when allowFrom) and HSTS (when enabled). */}}
+{{- define "ngvm-tenant.traefikMiddlewares" -}}
+{{- $mw := list }}
+{{- if eq .ing.controller "traefik" }}
+{{- if .ing.allowFrom }}{{ $mw = append $mw (printf "%s-%s-%s-allow@kubernetescrd" .root.Release.Namespace .name .component) }}{{ end }}
+{{- if .root.Values.hsts.enabled }}{{ $mw = append $mw (printf "%s-%s-%s-hsts@kubernetescrd" .root.Release.Namespace .name .component) }}{{ end }}
+{{- end }}
+{{- join "," $mw }}
 {{- end -}}

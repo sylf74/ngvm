@@ -239,6 +239,18 @@ def filename(alert_id: str) -> str:
     return SAFE.sub("-", alert_id) + ".docx"
 
 
+NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
+
+
+def checked_name(name: object, suffix: str) -> str:
+    """A file name read back from the watch's index (v0.34.1): one plain name ending in `suffix`, as
+    `filename` makes them; never a path, a `..` or something that starts with `-`."""
+    value = str(name or "")
+    if not NAME.fullmatch(value) or ".." in value or not value.endswith(suffix):
+        raise ValueError(f"file name {value!r} of the alert's index is not a plain {suffix} name")
+    return value
+
+
 class ConversionError(RuntimeError):
     """The Word sheet could not be turned into a PDF."""
 
@@ -250,6 +262,9 @@ def to_pdf(docx: str | Path, out_dir: str | Path, timeout: int = 120) -> Path:
     import subprocess
     import tempfile
 
+    docx = Path(docx)
+    if docx.name.startswith("-") or docx.suffix != ".docx" or not docx.is_file():  # v0.34.1
+        raise ConversionError(f"{docx.name}: not a Word file of the job")
     office = shutil.which("soffice") or shutil.which("libreoffice")
     if not office:
         raise ConversionError("LibreOffice is not installed in the job (needed for alerts.attach: [pdf])")

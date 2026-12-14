@@ -68,7 +68,9 @@ policy:
   escalations:
     bod_3_days_to_act: true        # BOD 26-04 "3 days" (exposed + automatable + total, or KEV...) -> ACT
     bod_14_days_min_attend: true   # BOD 26-04 "14 days" -> at least ATTEND
-    epss_attend_threshold: 0.1     # EPSS >= threshold -> at least ATTEND (null to disable)
+    # v0.34.1: EPSS >= high -> at least ATTEND; inside [low, high] the previous run's state is kept;
+    # below low the raise is withdrawn (reported). One number: a threshold; null: EPSS never decides.
+    epss_attend_range: [0.10, 0.20]
   # Missing Automatable / Technical Impact: conservative = yes/total, optimistic = no/partial.
   unknown_inputs: conservative
   # Fuzzy product match when the LLM is disabled: review (keep, flagged) or drop.

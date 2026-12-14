@@ -244,6 +244,23 @@
               }
             }
           },
+          "escalations": {
+            "type": "array",
+            "description": "Since v0.34.1: each policy rule that raised the level above the SSVC outcome, in order; empty when nothing raised it. The policy never lowers a level.",
+            "items": {
+              "type": "object",
+              "required": ["rule", "from", "to"],
+              "properties": {
+                "rule": {"enum": ["mapping", "bod-3d", "bod-14d", "epss"]},
+                "from": {"enum": ["TRACK", "ATTEND", "ACT"]},
+                "to": {"enum": ["TRACK", "ATTEND", "ACT"]},
+                "bod": {"type": "string"},
+                "value": {"type": ["number", "null"], "description": "epss: the EPSS of the run"},
+                "range": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2, "description": "epss: [low, high] of policy.escalations.epss_attend_range"},
+                "held": {"type": "boolean", "description": "epss: inside the range, kept because the previous run had raised it"}
+              }
+            }
+          },
           "timing": {
             "type": "object",
             "description": "What deciding this finding cost (since v0.28.0): inputs_ms (the CVE's SSVC inputs, paid by its first finding), decide_ms, llm_ms (its group's rationale), llm (off, not asked, cache, llm, timeout, rejected, error, budget, stopped)",

@@ -34,6 +34,7 @@ SOURCE_EN = {
     "default": "default value",
     "asset-profile": "client profile",
     "asset-inventory": "asset inventory",
+    "assumed": "assumed (default)",
 }
 
 

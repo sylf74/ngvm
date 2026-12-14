@@ -41,6 +41,11 @@ SERVICE = {"serve", "push", "sla-state", "tools", "chat-retention", "copilot"}
 
 def main(argv: list[str] | None = None) -> int:
     args_in = list(sys.argv[1:] if argv is None else argv)
+    if args_in[:1] in (["--version"], ["-V"]):  # v0.34.1
+        from ngvm import __version__
+
+        print(f"verdict {__version__}")
+        return 0
     if args_in[:1] == ["assets"]:
         from .assets.cli import main as assets_main
 
@@ -139,6 +144,9 @@ def main(argv: list[str] | None = None) -> int:
             if {a_client, f_client} != {profile.id}:
                 print(f"{base}: files of {a_client!r}/{f_client!r}, expected {profile.id!r}", file=sys.stderr)
                 return 2
+            previous = args.previous or _newest_triage(Path(args.out) / profile.id)
+            previous_doc = downgrades.read_previous(previous, profile.id)
+            triage.epss_held = downgrades.epss_held(previous_doc)  # v0.34.1: the EPSS range
             run = triage.run(profile, records, assets, findings, not_affected, len(requested), errors)
             priority.apply(run, _sla_state(args.sla_state, profile) if profile.sla else None)
             try:
@@ -157,8 +165,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             run_started(run, args.run_started)
             exceptions.apply(run, [copy.deepcopy(a) for a in accepted])  # v0.33.0
-            previous = args.previous or _newest_triage(Path(args.out) / profile.id)
-            downgrades.apply(run, downgrades.read_previous(previous, profile.id))
+            downgrades.apply(run, previous_doc)
             target = write_all(run, Path(args.out), settings.policy)
             counts = {d: sum(r.delivery_decision == d for r in run.rows) for d in ("ACT", "ATTEND", "TRACK")}
             llm_failures = [r for r in run.rows if r.rationale_source.startswith("template (LLM")]

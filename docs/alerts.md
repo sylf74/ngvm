@@ -15,7 +15,8 @@ every 10 min   the sources of config/watch-sources.yaml, in three categories:
                - a CVE matches a declared asset (vendor / product / CPE / versions), or
                - the publication (or the CVE record) names a declared product or a watchlist entry
                - the client's last daily inventory found the CVE on one of its hosts
-               - a CVE already alerted in the last 14 days is skipped, unless it becomes KEV
+               - a CVE already alerted comes back only as an update, on a material change
+                 (new CVE, new asset, new fix, KEV; v0.34.1)
                - five information alerts or more on one product and the same assets, only possibly
                  concerned, in one passage are one alert with every CVE (v0.28.2: a burst of the
                  Linux kernel's CNA made 150 mails in three hours)
@@ -411,8 +412,16 @@ title becomes "NGINX, through CERT-FR's publication “…”"; the reasons and 
 CVEs on the assets (a KEV CVE of a product the client does not run does not make it urgent); a
 line says which CVEs touch the assets and which none, and a CVE on the assets already alerted says
 when ("already alerted on 2026-11-20 (Multiple vulnerabilities in F5 NGINX)"). When every CVE on the
-assets was alerted in the last 14 days, no alert is drafted; the CVEs on no asset are not taken as
-alerted, so a later alert about them is not held back.
+assets was alerted before, no alert is drafted unless something changed for the client; the CVEs
+on no asset are not taken as alerted, so a later alert about them is not held back.
+
+**Updates (v0.34.1).** A vendor revises an advisory (a CSAF document re-read because its revision
+is newer), or another source publishes a CVE already alerted: the watch compares with what the
+last alert of each CVE said (assets named, fixes known, KEV) and drafts an alert only when
+something is new for the client: a CVE never alerted, an asset not named before, a fix not known
+before, a CVE now in KEV. Its subject is "[Update] [Information] …" ("[Mise à jour] …"), its
+"why" names the change, and it is an information alert unless the CVE entered KEV. Without a
+change, nothing is sent, however long ago the first alert was.
 
 ## Who wrote the prose: for the analysts only (v0.29.3)
 

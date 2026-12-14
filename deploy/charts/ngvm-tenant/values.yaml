@@ -401,6 +401,14 @@ intel:
       enabled: true
 
 # The way out to the Internet (v0.23.4, docs/hld/proposals/intel-placement.md). All empty: as before.
+# v0.34.1: HSTS on the pages a browser opens (review, analysts' pages and chat, remediation requests,
+# dev IdP). Traefik: a headers Middleware per page; ingress-nginx sends it already on TLS hosts.
+# includeSubDomains stays off unless every host under the domain is served over HTTPS.
+hsts:
+  enabled: true
+  maxAgeSeconds: 31536000
+  includeSubDomains: false
+
 proxy:
   https: ""        # the corporate proxy, e.g. http://proxy.example.org:3128 (NGVM_HTTPS_PROXY)
   noProxy: []      # added to .svc, .cluster.local, localhost: the LLM, the ITSM... (NGVM_NO_PROXY)

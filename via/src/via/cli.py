@@ -26,6 +26,11 @@ SERVICE = {"serve", "service"}
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    if args[:1] in (["--version"], ["-V"]):  # v0.34.1
+        from ngvm import __version__
+
+        print(f"via {__version__}")
+        return 0
     if args and args[0] in INTEL:
         from .intel.cli import main as intel_main
 

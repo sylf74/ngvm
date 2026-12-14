@@ -73,7 +73,10 @@ def cmd_db_grant(args: argparse.Namespace) -> int:
         given = Path(args.password_file).read_text(encoding="utf-8").strip() if args.password_file else None
         if args.password_file and not given:
             raise db.DatabaseError(f"{args.password_file} is empty")
-        password = db.grant(db.dsn(args.dsn), args.role, args.tenants, password=given, rotate=args.rotate)
+        password = db.grant(
+            db.dsn(args.dsn), args.role, args.tenants, password=given, rotate=args.rotate,
+            statement_timeout=args.statement_timeout,
+        )  # fmt: skip
     except (db.DatabaseError, OSError) as exc:
         print(exc, file=sys.stderr)
         return 3
@@ -158,6 +161,8 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--dsn", help="administrator connection string")
     g.add_argument("--rotate", action="store_true", help="give an existing role a new password (printed once)")
     g.add_argument("--password-file", help="set this password (kept elsewhere, e.g. a Secret) instead of making one")
+    g.add_argument("--statement-timeout", type=int, default=30,
+                   help="seconds after which a role's query stops (default 30, 0 = no limit, v0.34.1)")  # fmt: skip
     g.set_defaults(func=cmd_db_grant)
 
     gr = sub.add_parser("grafana", help="Grafana resources")

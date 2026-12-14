@@ -21,6 +21,8 @@ import ngvm
 from ngvm import sla
 from ngvm.models import TriageRow, TriageRun
 
+from .policy import escalated_by
+
 LEVELS = ("ACT", "ATTEND", "TRACK")
 EXPOSURES = ("open", "controlled", "small")
 SOON_DAYS = 7
@@ -135,6 +137,8 @@ def build(run: TriageRun, policy: dict[str, Any] | None = None, today: dt.date |
                 # v0.33.0: the accepted risk (exceptions.yaml) and its expiry; null without
                 "risk_accepted": (r.risk_accepted or {}).get("id") or None,
                 "risk_expires": (r.risk_accepted or {}).get("expires") or None,
+                # v0.34.1: the rules that raised the decision above its SSVC outcome; null without
+                "escalated_by": escalated_by(r.escalations) or None,
             }
         )
 

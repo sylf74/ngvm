@@ -2,7 +2,8 @@
 """The decisions of a run as the SSVC tree walked them, and what they cost (v0.28.0).
 
 Each decision of the triage goes through the same points: Exploitation, Automatable, Technical
-Impact, Mission & Well-being, then the SSVC outcome of the CISA Coordinator tree and the delivery
+Impact, Mission & Well-being, then the SSVC outcome of the CISA Coordinator tree, the rule of the
+policy that raised it if any (v0.34.1: BOD 26-04 delays, EPSS, a stricter mapping) and the delivery
 decision (ACT, ATTEND, TRACK). Counted over the decisions of a run, that walk is a graph: how many
 decisions took each value, how many went from one value to the next, the paths taken most, and the
 time each part of the walk cost (`TriageRow.timing`, v0.28.0). Nothing is computed again here: the
@@ -21,14 +22,34 @@ COLUMNS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("technical_impact", "Technical impact", ("partial", "total")),
     ("mission_wellbeing", "Mission & well-being", ("low", "medium", "high")),
     ("ssvc_decision", "SSVC outcome", ("track", "track*", "attend", "act")),
+    # v0.34.1: the rule of the policy that raised the level, if any, between the outcome and the decision
+    ("policy", "Policy", ("unchanged", "mapping", "bod-14d", "epss", "bod-3d")),
     ("delivery_decision", "Decision", ("TRACK", "ATTEND", "ACT")),
 )
 PATHS_MAX = 20
 TIMES = ("inputs_ms", "decide_ms", "llm_ms")
 
 
+def policy_rule(row: dict[str, Any]) -> str:
+    """The rules that raised the decision (`escalations`, v0.34.1; the reasons of an older run),
+    `+`-joined, or `unchanged`."""
+    rules = [str(e.get("rule")) for e in row.get("escalations") or [] if e.get("rule")]
+    if not rules and "escalations" not in row:
+        for r in row.get("reasons") or []:
+            r = str(r)
+            if r.startswith("raised to ACT: BOD"):
+                rules.append("bod-3d")
+            elif r.startswith("raised to ATTEND: BOD"):
+                rules.append("bod-14d")
+            elif r.startswith("raised to ATTEND: EPSS"):
+                rules.append("epss")
+    return "+".join(rules) or "unchanged"
+
+
 def value(row: dict[str, Any], name: str) -> str:
     """The value a decision took at one point: an assessed input carries it with its source."""
+    if name == "policy":
+        return policy_rule(row)
     v = row.get(name)
     if isinstance(v, dict):
         v = v.get("value")

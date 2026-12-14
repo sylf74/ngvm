@@ -47,17 +47,17 @@ def test_connection_string_is_encrypted_and_verified_when_a_certificate_is_given
 def test_connection_uri_and_pasted_certificate_are_accepted_and_errors_never_quote_the_string():
     pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
     got = _params(db.dsn(None, environ={
-        "NGVM_REPORTING_DSN": "postgresql://ngvm_writer:S3cret-pw@portal.example.org/ngvm",
+        "NGVM_REPORTING_DSN": "postgresql://ngvm_writer:not-a-real-password@portal.example.org/ngvm",
         "NGVM_REPORTING_CA": pem,
     }))  # fmt: skip
     assert got["host"] == "portal.example.org" and got["user"] == "ngvm_writer" and got["dbname"] == "ngvm"
-    assert got["password"] == "S3cret-pw" and got["sslmode"] == "verify-full"
+    assert got["password"] == "not-a-real-password" and got["sslmode"] == "verify-full"
     from pathlib import Path
 
     assert Path(got["sslrootcert"]).read_text().startswith("-----BEGIN CERTIFICATE-----")
     with pytest.raises(db.DatabaseError) as err:
-        db.dsn("host=h password=S3cret-pw -----BEGIN", environ={})
-    assert "S3cret" not in str(err.value) and "key=value" in str(err.value)
+        db.dsn("host=h password=not-a-real-password -----BEGIN", environ={})
+    assert "not-a-real" not in str(err.value) and "key=value" in str(err.value)
     with pytest.raises(db.DatabaseError, match="neither a file nor a PEM"):
         db.dsn("host=h", environ={"NGVM_REPORTING_CA": "not a certificate"})
 
@@ -180,18 +180,17 @@ def test_a_version_1_database_is_upgraded_in_place(settings, sources, profile, t
         assert conn.execute("SELECT to_regnamespace('a2vm')").fetchone()[0] is None  # renamed (v0.25.0)
 
 
-def _grafana(sql: str, values: dict[str, list[str]], texts: dict[str, str] | None = None) -> str:
-    """The SQL Grafana sends: variables interpolated (`:sqlstring` lists, `:text`, raw), macros."""
+def _grafana(sql: str, values: dict[str, list[str]]) -> str:
+    """The SQL Grafana sends for a panel: every variable escaped (`:sqlstring`), the time macro.
+    v0.34.1: a variable without `:sqlstring` in a query is a test failure, not a raw interpolation."""
     import re
-
-    texts = texts or {}
 
     def quoted(name: str) -> str:
         return ",".join("'" + v.replace("'", "''") + "'" for v in values[name])
 
     sql = re.sub(r"\$\{(\w+):sqlstring\}", lambda m: quoted(m.group(1)), sql)
-    sql = re.sub(r"\$\{(\w+):text\}", lambda m: texts.get(m.group(1), values[m.group(1)][0]), sql)
-    sql = re.sub(r"\$\{(\w+)\}", lambda m: values[m.group(1)][0], sql)
+    left = re.findall(r"\$\{\w+(?::\w+)?\}|\$(?!__)\w+", sql)
+    assert not left, f"variables not escaped with :sqlstring: {left}"
     return re.sub(r"\$__timeFilter\(([\w.]+)\)", r"\1 BETWEEN '1970-01-01' AND '2100-01-01'", sql)
 
 
@@ -222,7 +221,6 @@ def test_every_panel_of_the_dashboards_runs_and_counts_what_was_published(
     dash = json.loads(dashboard(name))
     variables = {v["name"]: v for v in dash["templating"]["list"]}
     values: dict[str, list[str]] = {}
-    texts: dict[str, str] = {}
     with psycopg.connect(as_reader) as conn:
         for var in dash["templating"]["list"]:  # in order: later queries use earlier values
             if var["type"] == "custom":
@@ -231,11 +229,7 @@ def test_every_panel_of_the_dashboards_runs_and_counts_what_was_published(
             rows = conn.execute(_grafana(var["query"], values)).fetchall()
             cols = [c.name for c in conn.execute(_grafana(var["query"], values)).description]
             opts = [dict(zip(cols, r, strict=True)) for r in rows]
-            if "__value" in cols:
-                vals = [str(o["__value"]) for o in opts]
-                texts[var["name"]] = str(opts[0]["__text"])
-            else:
-                vals = [str(r[0]) for r in rows]
+            vals = [str(o["__value"]) for o in opts] if "__value" in cols else [str(r[0]) for r in rows]
             values[var["name"]] = vals if var["includeAll"] else vals[:1]
         assert set(values["tenant"]) == {profile.id, "other"}
         assert values["snapshot"] == [data["generated_at"][:10]]
@@ -243,7 +237,7 @@ def test_every_panel_of_the_dashboards_runs_and_counts_what_was_published(
         results = {}
         for panel in dash["panels"]:
             for t in panel.get("targets", []):
-                cur = conn.execute(_grafana(t["rawSql"], values, texts))
+                cur = conn.execute(_grafana(t["rawSql"], values))
                 results[panel["title"]] = (([c.name for c in cur.description]), cur.fetchall())
     n = len(data["decisions"])
     cves = {d["cve"] for d in data["decisions"]}

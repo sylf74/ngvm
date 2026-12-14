@@ -15,6 +15,8 @@ from pathlib import Path
 
 import yaml
 
+from ngvm import __version__ as ngvm_version
+
 from .config import env
 from .profile import ProfileError, load_profile
 
@@ -93,6 +95,7 @@ def db_command(action: str, print_sql: bool = False) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ngvm", description=__doc__)
+    parser.add_argument("--version", action="version", version=f"ngvm {ngvm_version}")  # v0.34.1
     sub = parser.add_subparsers(dest="command", required=True)
     v = sub.add_parser("validate", help="validate client profiles against the schema")
     v.add_argument("profiles", nargs="+")
@@ -106,6 +109,18 @@ def main(argv: list[str] | None = None) -> int:
     tn.add_argument("--answers", help="answers of an earlier run (tenant-answers.yaml): the defaults")
     tn.add_argument("--out", default=".", help="folder where <tenant id>/ is written (default: here)")
     tn.add_argument("--no-input", action="store_true", help="ask nothing: write from --answers alone")
+    tn.add_argument("--like", default="", help="copy an existing tenant: its visible CI/CD variables answer the "
+                    "questions they can, only the new tenant's own are asked (v0.34.1)")  # fmt: skip
+    tn.add_argument("--host", default="", help="the GitLab host, for glab (GITLAB_HOST), with --like")
+    tn.add_argument(
+        "--no-kubectl", action="store_true", help="do not read the ingress classes and issuers of the cluster"
+    )
+    tr = tsub.add_parser("rename-variables", help="copy the A2VM_* CI/CD variables to NGVM_* (v0.34.1)")
+    tr.add_argument("project", help="the tenant's GitLab path, e.g. acme/ngvm/clients/lab")
+    tr.add_argument("--host", default="", help="the GitLab host, for glab (GITLAB_HOST)")
+    tr.add_argument("--groups", action="store_true", help="also the variables of its parent groups")
+    tr.add_argument("--apply", action="store_true", help="copy them (without it: the plan only)")
+    tr.add_argument("--delete", action="store_true", help="with --apply: remove each A2VM_* whose NGVM_* exists")
     tc = tsub.add_parser("check", help="audit a tenant project: its files and its CI/CD variables (names only)")
     tc.add_argument("project", help="the tenant project's folder")
     tc.add_argument("--project", dest="project_path", default="", help="its GitLab path, e.g. acme/ngvm/clients/lab")
@@ -122,7 +137,11 @@ def main(argv: list[str] | None = None) -> int:
             if args.no_input and not args.answers:
                 print("--no-input needs --answers", file=sys.stderr)
                 return 2
-            return tenant.cmd_new(args.answers, args.out, args.no_input)
+            return tenant.cmd_new(
+                args.answers, args.out, args.no_input, like=args.like, host=args.host, discover=not args.no_kubectl
+            )
+        if args.action == "rename-variables":
+            return tenant.rename_variables(args.project, args.host, args.groups, args.apply, args.delete)
         return tenant.cmd_check(args.project, args.project_path, args.host, args.glab, args.variables)
 
     failed = 0

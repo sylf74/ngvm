@@ -14,6 +14,8 @@ import sys
 import threading
 from pathlib import Path
 
+from ngvm import __version__ as ngvm_version
+
 
 def _read_secret(path: str) -> str:
     try:
@@ -138,6 +140,7 @@ def cmd_check(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     fmt = argparse.RawDescriptionHelpFormatter
     p = argparse.ArgumentParser(prog="dispatch", description=__doc__, formatter_class=fmt)
+    p.add_argument("--version", action="version", version=f"dispatch {ngvm_version}")  # v0.34.1
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("serve", help="the dispatch service of one tenant")

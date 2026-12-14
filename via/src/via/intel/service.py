@@ -84,6 +84,12 @@ def tech_key(item: dict[str, str]) -> str:
     return "|".join(_clean(item.get(k)).lower() for k in ("vendor", "product", "cpe"))
 
 
+# v0.34.1: the relay of the sources out of its hours: a refresh is skipped and tried again sooner.
+RELAY_TIMEOUT = 10.0
+RELAY_RETRY = 1800
+RELAY_HINT = " (a relay stopped out of its hours? docs/operations.md, Relay hours)"
+
+
 class IntelStore:
     """The technologies and the feed, as two JSON files of a volume (one replica)."""
 
@@ -206,6 +212,9 @@ class IntelService:
         mirror = self.osv_mirror()
         sources = self._sources()
         try:
+            down = self.relay_down(sources)
+            if down:
+                return [f"{down}: OSV refresh skipped, tried again in {RELAY_RETRY // 60} minutes{RELAY_HINT}"]
             for eco in ecosystems or osvdb.DEFAULT_ECOSYSTEMS:
                 try:
                     lines.append(mirror.refresh(eco, sources._client, _iso(_now())))
@@ -237,6 +246,15 @@ class IntelService:
         self.settings.sources.intel_url = ""  # the service reads the sources itself
         return Sources(self.settings.sources, fixtures_dir=self.fixtures, transport=self.transport)
 
+    def relay_down(self, sources: Sources) -> str:
+        """v0.34.1: why the relay of the sources cannot be reached ("" when it can, or when there is
+        none). Out of the relay's hours (the work's relay VM stops at night) the refreshes failed one
+        source after the other; they are now skipped in one line, and the questions answered 503."""
+        if not sources.relay or sources.fixtures:
+            return ""
+        problem = sources.relay.problem(sources._client, timeout=RELAY_TIMEOUT)
+        return f"relay {sources.relay.url} unreachable ({problem})" if problem else ""
+
     def records(self, token: str | None, body: dict[str, Any]) -> dict[str, Any]:
         self._require(token, "read")
         wanted = []
@@ -252,6 +270,9 @@ class IntelService:
             sources = self._sources()
             try:
                 out = collect_direct(sources, wanted, packages=body.get("packages") is True)
+                if out.errors and (down := self.relay_down(sources)):
+                    # v0.34.1: the records in the cache are answered; the others wait for the relay
+                    out.notes.append(f"WARN {down}: {len(out.errors)} records not fetched{RELAY_HINT}")
             finally:
                 sources.close()
             if sources.cache_full:  # the records are complete; the next request will fetch them again
@@ -326,6 +347,9 @@ class IntelService:
             try:
                 entries = sources.delta_entries()
             except SourceError as exc:
+                down = self.relay_down(sources)
+                if down:  # v0.34.1: said as it is, not as a failure of cvelistV5
+                    raise Problem(HTTPStatus.SERVICE_UNAVAILABLE, f"{down}{RELAY_HINT}") from exc
                 raise Problem(HTTPStatus.BAD_GATEWAY, f"cvelistV5 not read: {exc}") from exc
             seen: dict[str, tuple[str, str]] = {}
             for cve, kind, at in entries:  # newest first: the latest change of each CVE
@@ -454,6 +478,9 @@ class IntelService:
         with self.collect_lock:
             sources = self._sources()
             try:
+                down = self.relay_down(sources)
+                if down:
+                    return [f"{down}: GTI search skipped, tried again in {RELAY_RETRY // 60} minutes{RELAY_HINT}"]
                 for tech in self.store.technologies(now):
                     if calls >= src.gti_max_calls:
                         notes.append(f"GTI: budget of {src.gti_max_calls} searches reached")

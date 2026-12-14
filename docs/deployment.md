@@ -65,6 +65,19 @@ A group variable takes precedence over the defaults of the pipeline template; th
 project:` of each client `.gitlab-ci.yml` names the same path (`examples/demo-industrie`).
 
 A client project can override any of them (e.g. another engine for a client that allows cloud).
+
+**Settings checked at start (v0.34.1).** Every service and job checks its settings when it reads
+them, and stops on a value it cannot use safely, with the setting and its variable named (never the
+value): the URLs (`https`; `http` only for the LLM, the shared intelligence service, the relay and
+the public sources reached through an internal host: a loopback or private address, a single-label
+name, a `<service>.<namespace>` name, a name under `.svc`, `.cluster.local`, `.local`, `.lan`,
+`.internal`, `.intra`, `.home.arpa`; never credentials in a URL; GTI's URL always `https`, it
+carries the key), the closed choices (`NGVM_GTI_SCOPE`, `NGVM_LLM_FAMILY`, `NGVM_LLM_REASONING`,
+`NGVM_LLM_THINKING`), the bounds of the numbers (no negative count, no zero timeout) and the host
+names of `NGVM_RELAY_HOSTS`. A variable that is not a number where one is expected is named too.
+An LLM served over `http` on a name of the client's own domain: set `NGVM_HTTP_ALLOWED_HOSTS` to
+that domain (comma-separated, e.g. `corp.example`) rather than leave the check. Before moving a
+tenant to v0.34.1, check `NGVM_LLM_BASE_URL`, `NGVM_INTEL_URL` and `NGVM_RELAY_URL` against this.
 Optional Google Threat Intelligence enrichment: `NGVM_GTI_ENABLED` and `GTI_API_KEY` (masked,
 protected), see `docs/gti.md`.
 
@@ -98,10 +111,10 @@ The code project's own pipeline only runs lint, tests and the offline examples.
 ```yaml
 include:
   - project: vulnops/ngvm
-    ref: v0.34.0
+    ref: v0.34.1
     file: templates/client-pipeline.yml
 variables:
-  NGVM_REF: v0.34.0
+  NGVM_REF: v0.34.1
   NGVM_RUN_MODE: gitlab   # or kubernetes: docs/kubernetes.md §4
 ```
 

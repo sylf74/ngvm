@@ -202,6 +202,7 @@ if [ "$rc" -ne 0 ]; then echo "WARN watch service not updated (exit $rc): see ab
       {{- include "ngvm-tenant.progress" (dict "root" $root "name" .name "output" .output) | nindent 6 }}
       trap 'rc=$?; ngvm_progress end "$rc"; if [ "$rc" -ne 0 ]; then ngvm_release; fi' EXIT
       ngvm_progress start 0
+      ngvm_capture
       {{- include (printf "ngvm-tenant.step.%s" .name) $root | nindent 6 }}
   env:
     {{- include "ngvm-tenant.env" $root | nindent 4 }}

@@ -74,3 +74,20 @@ stops at once with one line, `ERROR the relay of the sources https://… cannot 
 A public holiday has no cron: `NGVM_K8S_SUSPEND=true` the day before, or let the run stop and say
 why. With the shared intelligence service (`NGVM_INTEL_URL`) the records come from it, and the relay
 is no longer checked first: a list it cannot read is a warning.
+
+**The shared intelligence service out of the relay's hours (v0.34.1).** The service is the one that
+goes through the relay, all day. Out of the relay's hours it no longer tries the sources one after
+the other: its refreshes (the copy of OSV, the GTI search) are skipped in one line, `intel: relay
+https://… unreachable (ConnectTimeout): OSV refresh skipped, tried again in 30 minutes`, and tried
+again every 30 minutes until the relay answers; the records it holds in its cache are still
+answered, the others come with one note, `WARN relay … unreachable: N records not fetched`, and the
+list of new CVEs (the chat) answers 503 with the same reason. So, in the order of the day:
+
+1. the relay starts (e.g. 07:45 Europe/Paris, working days);
+2. the shared service refreshes within 30 minutes, nothing to do;
+3. the collectors' fetches and the tenants' daily runs after it (e.g. `15 8 * * 1-5`), the watches
+   within the relay's hours (`*/10 8-18 * * 1-5`).
+
+A daily run of a tenant that reads its records from the shared service while the relay is off does
+not fail: the records in the service's cache are used, the others are listed in the step's
+warnings, and the next run fetches them.

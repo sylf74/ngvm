@@ -68,6 +68,29 @@ def compare(previous: dict[str, Any], run: TriageRun) -> list[dict[str, Any]]:
                 "why": _reasons(old, r) or ["policy or rule changed"],
             }
         )
+    # v0.34.1: an ATTEND that EPSS had raised, back to TRACK because EPSS fell below the range
+    for r in rows:
+        old = before.get(row_id(r))
+        if old is None or old.get("delivery_decision") != "ATTEND" or r["delivery_decision"] != "TRACK":
+            continue
+        if not epss_raised(old):
+            continue
+        rng = run_range(r) or run_range(old)
+        span = f" below the range {rng[0]}-{rng[1]}" if rng else ""
+        value = r.get("epss")
+        out.append(
+            {
+                "kind": "epss",
+                "finding": row_id(r),
+                "cve": r["cve_id"],
+                "asset": r.get("asset_id_full") or r["asset_id"],
+                "name": r["asset_id"],
+                "from": "ATTEND",
+                "to": "TRACK",
+                "why": [f"EPSS fell to {value:.3f}{span}: raise withdrawn" if value is not None
+                        else "EPSS no longer known: raise withdrawn"],
+            }
+        )  # fmt: skip
     exploited: dict[str, list[str]] = {}
     for r in rows:
         if _exploited(r):
@@ -92,6 +115,25 @@ def compare(previous: dict[str, Any], run: TriageRun) -> list[dict[str, Any]]:
                     }
                 )
     return out[:MAX]
+
+
+def epss_raised(row: dict[str, Any]) -> bool:
+    """Whether EPSS had raised this row: its escalations (v0.34.1), else its reasons (before)."""
+    if any(e.get("rule") == "epss" for e in row.get("escalations") or []):
+        return True
+    return any(str(x).startswith("raised to ATTEND: EPSS") for x in row.get("reasons") or [])
+
+
+def run_range(row: dict[str, Any]) -> list[float] | None:
+    for e in row.get("escalations") or []:
+        if e.get("rule") == "epss" and e.get("range"):
+            return e["range"]
+    return None
+
+
+def epss_held(previous: dict[str, Any] | None) -> set[str]:
+    """The findings EPSS raised in the previous run: inside the range they keep the raise."""
+    return {row_id(r) for r in (previous or {}).get("rows") or [] if epss_raised(r)}
 
 
 def apply(run: TriageRun, previous: dict[str, Any] | None) -> None:

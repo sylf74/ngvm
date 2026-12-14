@@ -111,7 +111,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT act AS value FROM ngvm.latest_runs WHERE tenant = '${tenant}'"
+          "rawSql": "SELECT act AS value FROM ngvm.latest_runs WHERE tenant = ${tenant:sqlstring}"
         }
       ],
       "options": {
@@ -159,7 +159,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT attend AS value FROM ngvm.latest_runs WHERE tenant = '${tenant}'"
+          "rawSql": "SELECT attend AS value FROM ngvm.latest_runs WHERE tenant = ${tenant:sqlstring}"
         }
       ],
       "options": {
@@ -207,7 +207,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT track AS value FROM ngvm.latest_runs WHERE tenant = '${tenant}'"
+          "rawSql": "SELECT track AS value FROM ngvm.latest_runs WHERE tenant = ${tenant:sqlstring}"
         }
       ],
       "options": {
@@ -255,7 +255,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT overdue AS value FROM ngvm.latest_runs WHERE tenant = '${tenant}'"
+          "rawSql": "SELECT overdue AS value FROM ngvm.latest_runs WHERE tenant = ${tenant:sqlstring}"
         }
       ],
       "options": {
@@ -303,7 +303,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT due_soon AS value FROM ngvm.latest_runs WHERE tenant = '${tenant}'"
+          "rawSql": "SELECT due_soon AS value FROM ngvm.latest_runs WHERE tenant = ${tenant:sqlstring}"
         }
       ],
       "options": {
@@ -351,7 +351,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT needs_review AS value FROM ngvm.latest_runs WHERE tenant = '${tenant}'"
+          "rawSql": "SELECT needs_review AS value FROM ngvm.latest_runs WHERE tenant = ${tenant:sqlstring}"
         }
       ],
       "options": {
@@ -399,7 +399,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT exposure_gaps AS value FROM ngvm.latest_runs WHERE tenant = '${tenant}'"
+          "rawSql": "SELECT exposure_gaps AS value FROM ngvm.latest_runs WHERE tenant = ${tenant:sqlstring}"
         }
       ],
       "options": {
@@ -447,7 +447,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT generated_at AS value FROM ngvm.latest_runs WHERE tenant = '${tenant}'"
+          "rawSql": "SELECT generated_at AS value FROM ngvm.latest_runs WHERE tenant = ${tenant:sqlstring}"
         }
       ],
       "options": {
@@ -495,7 +495,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "time_series",
-          "rawSql": "SELECT generated_at AS time, act AS \"ACT\", attend AS \"ATTEND\", track AS \"TRACK\" FROM ngvm.runs WHERE tenant = '${tenant}' AND $__timeFilter(generated_at) ORDER BY 1"
+          "rawSql": "SELECT generated_at AS time, act AS \"ACT\", attend AS \"ATTEND\", track AS \"TRACK\" FROM ngvm.runs WHERE tenant = ${tenant:sqlstring} AND $__timeFilter(generated_at) ORDER BY 1"
         }
       ],
       "fieldConfig": {
@@ -589,7 +589,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT coalesce(exposure, 'unknown') AS exposure, count(*) FILTER (WHERE level = 'ACT') AS \"ACT\", count(*) FILTER (WHERE level = 'ATTEND') AS \"ATTEND\", count(*) FILTER (WHERE level = 'TRACK') AS \"TRACK\" FROM ngvm.latest_decisions WHERE tenant = '${tenant}' GROUP BY 1 ORDER BY 1"
+          "rawSql": "SELECT coalesce(exposure, 'unknown') AS exposure, count(*) FILTER (WHERE level = 'ACT') AS \"ACT\", count(*) FILTER (WHERE level = 'ATTEND') AS \"ATTEND\", count(*) FILTER (WHERE level = 'TRACK') AS \"TRACK\" FROM ngvm.latest_decisions WHERE tenant = ${tenant:sqlstring} GROUP BY 1 ORDER BY 1"
         }
       ],
       "options": {
@@ -673,7 +673,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT name AS \"Actif\", kind AS \"Écart\", declared AS \"Déclarée\", detail AS \"Détail\" FROM ngvm.latest_exposure_gaps WHERE tenant = '${tenant}' ORDER BY kind, name"
+          "rawSql": "SELECT name AS \"Actif\", kind AS \"Écart\", declared AS \"Déclarée\", detail AS \"Détail\" FROM ngvm.latest_exposure_gaps WHERE tenant = ${tenant:sqlstring} ORDER BY kind, name"
         }
       ],
       "options": {
@@ -717,7 +717,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT level AS \"Niveau\", cve AS \"CVE\", asset_name AS \"Actif\", zone AS \"Zone\", exposure AS \"Exposition\", bod_timeline AS \"BOD 26-04\", due_date AS \"Échéance\", kev AS \"KEV\", round(epss::numeric, 3) AS \"EPSS\", needs_review AS \"À revoir\", title AS \"Vulnérabilité\" FROM ngvm.latest_decisions WHERE tenant = '${tenant}' AND level IN ('ACT', 'ATTEND') ORDER BY CASE level WHEN 'ACT' THEN 0 ELSE 1 END, due_date NULLS LAST, cve"
+          "rawSql": "SELECT level AS \"Niveau\", cve AS \"CVE\", asset_name AS \"Actif\", zone AS \"Zone\", exposure AS \"Exposition\", bod_timeline AS \"BOD 26-04\", due_date AS \"Échéance\", kev AS \"KEV\", round(epss::numeric, 3) AS \"EPSS\", needs_review AS \"À revoir\", title AS \"Vulnérabilité\" FROM ngvm.latest_decisions WHERE tenant = ${tenant:sqlstring} AND level IN ('ACT', 'ATTEND') ORDER BY CASE level WHEN 'ACT' THEN 0 ELSE 1 END, due_date NULLS LAST, cve"
         }
       ],
       "options": {
@@ -798,7 +798,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT name AS \"Actif\", zone AS \"Zone\", exposure AS \"Exposition\", owner AS \"Responsable\", act AS \"ACT\", attend AS \"ATTEND\", track AS \"TRACK\" FROM ngvm.latest_assets WHERE tenant = '${tenant}' ORDER BY act DESC, attend DESC, name"
+          "rawSql": "SELECT name AS \"Actif\", zone AS \"Zone\", exposure AS \"Exposition\", owner AS \"Responsable\", act AS \"ACT\", attend AS \"ATTEND\", track AS \"TRACK\" FROM ngvm.latest_assets WHERE tenant = ${tenant:sqlstring} ORDER BY act DESC, attend DESC, name"
         }
       ],
       "options": {
@@ -842,7 +842,7 @@
           "rawQuery": true,
           "editorMode": "code",
           "format": "table",
-          "rawSql": "SELECT s.name AS \"Source\", s.findings AS \"Constats\", s.last_observation AS \"Dernière observation\" FROM ngvm.sources s JOIN ngvm.latest_runs r USING (run_id) WHERE r.tenant = '${tenant}' ORDER BY 1"
+          "rawSql": "SELECT s.name AS \"Source\", s.findings AS \"Constats\", s.last_observation AS \"Dernière observation\" FROM ngvm.sources s JOIN ngvm.latest_runs r USING (run_id) WHERE r.tenant = ${tenant:sqlstring} ORDER BY 1"
         }
       ],
       "options": {

@@ -122,7 +122,9 @@ def test_an_advisory_on_several_products_says_which_cve_touches_the_assets(monke
 
     watch, item, inv, scanner = _setup(monkeypatch, settings, profile)
     state = State(alerted={NGINX: "2026-11-20"}, alerted_about={NGINX: "Multiple vulnerabilities in F5 NGINX"})
-    state.alerted[NGINX] = "2026-11-05"  # outside the 14 days: the advisory may alert again
+    state.alerted[NGINX] = "2026-11-05"
+    # v0.34.1: an alerted CVE comes again only on a material change; here, an asset not named before
+    state.alerted_facts[NGINX] = {"assets": ["an-asset-of-before"], "fixes": [], "kev": False}
     [alert] = watch.relevant([item], profile, None, settings, scanner, state, [], inv)
     assert alert.on_assets == [NGINX] and alert.marked
     assert "kev" not in alert.reasons  # the KEV CVE is Synology's, on none of the assets

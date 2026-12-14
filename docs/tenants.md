@@ -6,13 +6,56 @@ in the Kubernetes agent's configuration and, for each collector, a configuration
 were documented in eight guides. `ngvm tenant new` asks for them in order and writes them all;
 `ngvm tenant check` audits a tenant that exists.
 
-## 1. `ngvm tenant new`
+## 0. On a workstation (v0.34.1)
 
-From a workstation with the code project checked out (the package `ngvm` installed) and glab:
+The commands of this page run from a workstation (a Mac, or WSL on Windows) with `git`, `glab`
+logged in to your GitLab (`glab auth login`; on WSL export `GITLAB_HOST=<your GitLab host>` in
+`~/.bashrc`, else glab goes to gitlab.com), and `kubectl` if you want the cluster's ingress classes
+and issuers proposed. Install the package `ngvm` once in its own environment, from the code project:
 
 ```bash
-ngvm tenant new --out ~/tenants
+git -C ~/dev/ngvm pull --ff-only
+python3 -m venv ~/.venvs/ngvm
+~/.venvs/ngvm/bin/pip install ~/dev/ngvm/ngvm
+~/.venvs/ngvm/bin/ngvm --version
 ```
+
+`~/tenants` (or any folder given to `--out`) is created by the questionnaire: it does not exist
+before the first run. `glab variable list` shows names only, `glab variable get KEY -R <project>`
+a value; glab writes its lists to stderr: `glab variable list -R <project> 2>&1 | grep NGVM_`.
+
+## 1. `ngvm tenant new`
+
+From that workstation:
+
+```bash
+~/.venvs/ngvm/bin/ngvm tenant new --out ~/tenants
+```
+
+**Like an existing tenant (v0.34.1).** `--like <its GitLab path>` reads that tenant's visible CI/CD
+variables (agent, host suffix, ingress, issuer, registry and its robot, proxy, shared service, LLM;
+the old `A2VM_*` names too; never a secret) and does not ask again what they answer: only the new
+tenant's own questions remain (its id, hosts, collectors, analysts…). Each copied answer is shown
+with where it comes from:
+
+```bash
+~/.venvs/ngvm/bin/ngvm tenant new --out ~/tenants --like acme/ngvm/clients/lab --host gitlab.example.org
+```
+
+Without `--like`, the questions show hints where an answer is not obvious (the agent is the
+`NGVM_K8S_CONTEXT` of an existing tenant; the "domain" is only the suffix of the host names, e.g.
+`detect-<tenant>.<suffix>`; the robot account is in Harbor, project > Robot Accounts; the hosts
+reached without the proxy are the internal suffixes and the LLM's host). When `kubectl` reaches the
+cluster, its default ingress class is proposed with its controller, its ClusterIssuers are listed,
+and without cert-manager the issuer question is not asked (`--no-kubectl` to skip this). With a
+shared intelligence service the relay questions are not asked: the tenant never talks to the relay,
+only the shared service does.
+
+**Progress and interruptions (v0.34.1).** About 60 to 80 questions for a simple tenant, in nine
+blocks; each block says where you are ("block 2/9, 12 answered so far"). Every answer is saved as
+it comes in `<out>/tenant-answers.partial.yaml`: after Ctrl-C (or a closed terminal) the next
+`ngvm tenant new --out <same folder>` offers to take them up again. The file is removed once the
+tenant is written.
 
 The questions, by block, each with a default (Enter keeps it, `-` empties it):
 
@@ -73,3 +116,34 @@ warning to check its value, not an error. Then, one line each, `OK`, `WARN` or `
 - the variables of the former product name (`A2VM_*`), read no more.
 
 It exits 1 on an error.
+
+## 3. `ngvm tenant rename-variables` (v0.34.1)
+
+A tenant made before v0.25.0 still carries `A2VM_*` CI/CD variables, read under their new names by
+the pipeline's first line. To rename them for good:
+
+```bash
+~/.venvs/ngvm/bin/ngvm tenant rename-variables acme/ngvm/clients/lab --host gitlab.example.org
+~/.venvs/ngvm/bin/ngvm tenant rename-variables acme/ngvm/clients/lab --host gitlab.example.org --apply
+```
+
+The first command prints the plan (names only); `--apply` copies each `A2VM_<x>` to `NGVM_<x>`
+with the same value, type (File or not) and flags (masked, protected, raw, environment scope),
+through `glab api` with the value on stdin, never on a command line nor on the screen. An
+`NGVM_<x>` that exists already is kept (a warning when its value differs). `--groups` does the same
+for the parent groups. Once a pipeline passed on the new names, `--apply --delete` removes the
+`A2VM_*` ones that have their twin.
+
+## 4. A run by hand (v0.34.1)
+
+On Kubernetes, the daily run is a CronJob; a run now, from a workstation that reaches the cluster:
+
+```bash
+J=ngvm-<tenant>-daily-manual-$(date +%Y%m%d-%H%M%S)
+kubectl -n ngvm-<tenant> create job --from=cronjob/ngvm-<tenant>-daily "$J"
+kubectl -n ngvm-<tenant> logs -l job-name="$J" -c collect -f
+```
+
+Its steps are the containers of the pod (`-c collect`, `via`, `detect`, `assets`, `triage`,
+`inventory`, `publish`, `dispatch`); the run page (`/run`) follows it, and since v0.34.1 shows why
+a step failed (its WARN lines and its last line).

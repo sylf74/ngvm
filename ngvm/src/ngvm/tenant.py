@@ -18,6 +18,7 @@ again with them as defaults (to change a tenant), `--no-input` writes from them 
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
 import ipaddress
 import json
@@ -38,6 +39,8 @@ ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 KEY = re.compile(r"^[A-Z][A-Z0-9_]{1,254}$")
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+$")
 ANSWERS = "tenant-answers.yaml"
+PARTIAL = "tenant-answers.partial.yaml"  # v0.34.1: the answers so far, written as they come
+BLOCKS = 9
 SCHEMAS = Path(__file__).parent / "schemas"
 
 # The sources each kind of connector pushes (collectors.yaml) and the files of its secrets on the
@@ -114,17 +117,37 @@ def _set(data: dict[str, Any], path: str, value: Any) -> None:
 @dataclass
 class Prompter:
     """Asks a question, or answers it from the answers given (`interactive=False`). Every answer
-    goes into `out`, at the path of its question."""
+    goes into `out`, at the path of its question.
+
+    v0.34.1: the blocks and the questions are counted and shown; every answer is saved as it comes
+    (`partial`), so that Ctrl-C loses nothing; a hint can go with a question; with `accept_known`
+    (copying an existing tenant) a question already answered by `given` is not asked again, unless
+    its path starts with one of `always_ask`."""
 
     given: dict[str, Any] = field(default_factory=dict)
     interactive: bool = True
     read: Callable[[str], str] = input
     write: Callable[[str], None] = print
     out: dict[str, Any] = field(default_factory=dict)
+    partial: Path | None = None
+    accept_known: bool = False
+    always_ask: tuple[str, ...] = ()
+    origin: str = ""
+    # v0.34.1: what was found on the cluster (kubectl): ingress classes, issuers, cert-manager
+    facts: dict[str, Any] = field(default_factory=dict)
+    blocks: int = BLOCKS
+    block: int = 0
+    asked: int = 0
 
     def section(self, title: str, note: str = "") -> None:
+        self.block += 1
         if self.interactive:
-            self.write(f"\n== {title}" + (f" — {note}" if note else ""))
+            where = f"block {self.block}/{self.blocks}, {self.asked} answered so far"
+            self.write(f"\n== {title} ({where})" + (f" — {note}" if note else ""))
+
+    def say(self, text: str) -> None:
+        if self.interactive:
+            self.write(f"   {text}")
 
     def ask(
         self,
@@ -136,27 +159,49 @@ class Prompter:
         required: bool = True,
         check: Callable[[Any], str] | None = None,
         store: bool = True,
+        hint: str = "",
     ) -> Any:
         known = _get(self.given, path)
         default = known if known is not None else default
         options = list(choices or [])
+        quick = self.accept_known and known is not None and not path.startswith(self.always_ask)
         while True:
-            if self.interactive:
+            if self.interactive and not quick:
+                if hint:
+                    self.write(f"   ({hint})")
                 shown = _show(default, kind)
-                hint = f" [{'/'.join(options)}]" if options else ""
-                raw = self.read(f"{question}{hint}{f' ({shown})' if shown else ''}: ").strip()
+                hint_opts = f" [{'/'.join(options)}]" if options else ""
+                raw = self.read(f"{question}{hint_opts}{f' ({shown})' if shown else ''}: ").strip()
                 value = _parse(raw, kind) if raw else default
             else:
                 value = default
             problem = _problem(value, kind, options, required, check)
             if not problem:
                 break
-            if not self.interactive:
+            if not self.interactive or quick:
+                if quick:  # a value copied that does not pass: asked after all
+                    quick = False
+                    self.write(f"   {question}: {problem} (the copied value is not kept)")
+                    default = None
+                    continue
                 raise TenantError(f"{path}: {problem}")
             self.write(f"   {problem}")
+        if quick and self.interactive:
+            self.write(f"   {question}: {_show(value, kind) or '-'} (from {self.origin or 'the answers given'})")
         if value is not None and store:
             _set(self.out, path, value)
+            self.asked += 1
+            self._save()
         return value
+
+    def _save(self) -> None:
+        if self.partial is None:
+            return
+        try:
+            self.partial.parent.mkdir(parents=True, exist_ok=True)
+            self.partial.write_text(_dump(self.out), encoding="utf-8")
+        except OSError:
+            self.partial = None  # saving is a convenience: never the reason to stop
 
     def count(self, path: str, question: str) -> int:
         known = _get(self.given, path)
@@ -266,27 +311,53 @@ def questionnaire(p: Prompter) -> dict[str, Any]:
     group = p.ask("gitlab.tenants_group", "Group of the tenant projects", "vulnops/clients")
     p.ask("gitlab.project", "Path of this tenant's project", f"{group}/{tid}")
     p.ask("gitlab.ref", "NGVM version (tag)", "v" + _version())
-    p.ask("gitlab.agent", "Kubernetes agent (<agent project>:<agent name>)", None)
-    p.ask("cluster.domain", "Domain of the tenant's hosts", "apps.example.org", check=is_host)
-    p.ask("cluster.ingress_controller", "Ingress controller", "nginx", choices=["nginx", "traefik", "other"])
-    p.ask("cluster.ingress_class", "Ingress class (empty: the default)", "", required=False)
-    p.ask("cluster.cluster_issuer", "cert-manager ClusterIssuer (empty: certificates given)", "", required=False)
+    p.ask("gitlab.agent", "Kubernetes agent (<agent project>:<agent name>)", None,
+          hint="the value of NGVM_K8S_CONTEXT of an existing tenant, e.g. acme/ngvm/k8s:ngvm; "
+               "--like <tenant project> proposes it")  # fmt: skip
+    p.ask("cluster.domain", "Suffix of the tenant's host names", "apps.example.org", check=is_host,
+          hint="not a domain to own: the end of detect-<tenant>.<suffix>, alerts-<tenant>.<suffix>…, resolved by "
+               "the cluster's DNS or /etc/hosts; that of an existing tenant's NGVM_INTAKE_HOST")  # fmt: skip
+    classes = p.facts.get("ingress_classes") or []
+    found = f"found on the cluster: {', '.join(classes)}" if classes else "kubectl get ingressclass lists them"
+    p.ask("cluster.ingress_controller", "Ingress controller", "nginx", choices=["nginx", "traefik", "other"],
+          hint=f"the controller that serves the ingress class; {found}")  # fmt: skip
+    p.ask("cluster.ingress_class", "Ingress class (empty: the default)", "", required=False,
+          hint="empty takes the class marked default; " + found)  # fmt: skip
+    if p.facts.get("cert_manager") is False:  # v0.34.1: no ClusterIssuer resource on the cluster
+        p.say("no cert-manager on the cluster: each host's certificate is a TLS Secret given (NGVM_*_TLS_SECRET)")
+        _set(p.out, "cluster.cluster_issuer", "")
+    else:
+        issuers = p.facts.get("issuers") or []
+        p.ask("cluster.cluster_issuer", "cert-manager ClusterIssuer (empty: certificates given)", "", required=False,
+              hint=(f"found: {', '.join(issuers)}; " if issuers else "kubectl get clusterissuer lists them; ")
+              + "empty: you give each host's certificate as a TLS Secret (NGVM_*_TLS_SECRET), made and "
+              "renewed by you")  # fmt: skip
     p.ask("cluster.private_ca", "Are the certificates of the cluster from a private CA?", True, "bool")
     p.ask("cluster.database", "A PostgreSQL of the tenant (CloudNativePG)?", True, "bool")
     p.ask("cluster.storage_class", "Storage class (empty: the cluster's default)", "", required=False)
     if p.ask("cluster.other_registry", "Images from another registry than GitLab's (Harbor)?", False, "bool"):
         p.ask("cluster.image_registry", "Images path, e.g. harbor.example.org/ngvm", None)
-        p.ask("cluster.registry_user", "Robot account allowed to pull", None)
+        p.ask("cluster.registry_user", "Robot account allowed to pull", None,
+              hint="Harbor: project > Robot Accounts, a project robot is named robot$<project>+<name>; "
+                   "a public Harbor project needs none (any name)")  # fmt: skip
     if p.ask("cluster.proxy", "A corporate proxy for the pods?", False, "bool"):
         p.ask("cluster.https_proxy", "Proxy URL", None, check=is_url)
-        p.ask("cluster.no_proxy", "Hosts reached directly (comma-separated)", [], "list", required=False)
+        p.ask("cluster.no_proxy", "Hosts reached directly (comma-separated)", [], "list", required=False,
+              hint="the internal suffixes (e.g. .lan, .corp.example) and the LLM's host; the cluster's own "
+                   "services are added already")  # fmt: skip
         p.ask("cluster.proxy_tls_inspection", "Does the proxy inspect TLS (its CA to add)?", False, "bool")
-    if p.ask("cluster.relay", "Public sources through a relay?", False, "bool"):
+    # v0.34.1: the shared service first: a tenant that reads it never talks to the relay itself
+    intel = p.ask("intel.url", "Shared intelligence service URL (empty: none)", "", required=False,
+                  hint="NGVM_INTEL_URL of the tenants' group when a shared service exists")  # fmt: skip
+    if intel:
+        p.say("with a shared intelligence service the tenant never reaches the relay: only the shared service does")
+        _set(p.out, "cluster.relay", False)
+    elif p.ask("cluster.relay", "Public sources through a relay?", False, "bool"):
         p.ask("cluster.relay_url", "Relay URL", None, check=is_https)
         p.ask("cluster.relay_hosts", "Hosts behind the relay (comma-separated)", None, "list")
-        p.ask("cluster.watch_schedule", "Watch schedule while the relay is up", "*/10 7-18 * * 1-5")
+        p.ask("cluster.watch_schedule", "Watch schedule while the relay is up", "*/10 7-18 * * 1-5",
+              hint="the relay's hours: no passage while it is down (docs/relay.md)")  # fmt: skip
     p.ask("cluster.daily_schedule", "Daily run (cron, Europe/Paris)", "45 5 * * *")
-    p.ask("intel.url", "Shared intelligence service URL (empty: none)", "", required=False)
 
     p.section("3. Analysts' sign-in")
     domain = p.out["cluster"]["domain"]
@@ -1276,15 +1347,156 @@ def check(project: Path, keys: set[str] | None, name: str = "") -> list[Problem]
     return out
 
 
+# -- v0.34.1: proposals from the cluster and from an existing tenant -----------------------------------
+# Visible CI/CD variables of an existing tenant, and the answer each proposes (never a secret: the
+# keys are fixed here, and a masked variable is not read back by glab anyway).
+LIKE_KEYS: dict[str, str] = {
+    "NGVM_K8S_CONTEXT": "gitlab.agent",
+    "NGVM_INTAKE_HOST": "cluster.domain",
+    "NGVM_ALERTS_HOST": "cluster.domain",
+    "NGVM_INTAKE_INGRESS_CONTROLLER": "cluster.ingress_controller",
+    "NGVM_INTAKE_INGRESS_CLASS": "cluster.ingress_class",
+    "NGVM_INTAKE_CLUSTER_ISSUER": "cluster.cluster_issuer",
+    "NGVM_DATABASE": "cluster.database",
+    "NGVM_IMAGE_REGISTRY": "cluster.image_registry",
+    "NGVM_REGISTRY_USER": "cluster.registry_user",
+    "NGVM_HTTPS_PROXY": "cluster.https_proxy",
+    "NGVM_NO_PROXY": "cluster.no_proxy",
+    "NGVM_INTEL_URL": "intel.url",
+    "NGVM_LLM_BASE_URL": "llm.base_url",
+    "NGVM_LLM_MODEL": "llm.model",
+}
+# Asked even when copying: what makes the new tenant itself.
+ALWAYS_ASK = (
+    "tenant.", "gitlab.project", "hosts.", "collectors", "intake.allow", "signin.dev_users", "watch.analysts",
+    "watch.recipients", "dispatch.organization",
+)  # fmt: skip
+INGRESS_CONTROLLERS = {"k8s.io/ingress-nginx": "nginx", "traefik.io/ingress-controller": "traefik"}
+
+
+def _glab_get(key: str, project: str, env: dict[str, str], run: Callable[..., Any]) -> str:
+    """The value of a visible variable of the project, else of its nearest parent group, or ""."""
+    parts = project.split("/")
+    scopes = [("--repo", project)] + [("--group", "/".join(parts[:i])) for i in range(len(parts) - 1, 0, -1)]
+    for flag, path in scopes:
+        try:
+            done = run(["glab", "variable", "get", key, flag, path], capture_output=True, text=True,
+                       env={**os.environ, **env}, timeout=30, check=False)  # fmt: skip
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+        value = (done.stdout or "").strip() if done.returncode == 0 else ""
+        if value and "\n" not in value:
+            return value
+    return ""
+
+
+def like_defaults(project: str, host: str = "", run: Callable[..., Any] = subprocess.run) -> tuple[dict, list[str]]:
+    """Answers proposed by an existing tenant's visible variables (`--like`); the legacy A2VM_ names
+    are read when the NGVM_ ones are absent (a tenant from before v0.25.0)."""
+    env = {"GITLAB_HOST": host} if host else {}
+    out: dict[str, Any] = {}
+    notes: list[str] = []
+    for key, path in LIKE_KEYS.items():
+        value = _glab_get(key, project, env, run) or _glab_get("A2VM_" + key[5:], project, env, run)
+        if not value or _get(out, path) is not None:
+            continue
+        if path == "cluster.domain":
+            if "." not in value:
+                continue
+            value = value.split(".", 1)[1]
+        if path == "cluster.database":
+            value = value.lower() == "true"
+        if path == "cluster.no_proxy":
+            value = [x.strip() for x in value.split(",") if x.strip()]
+        _set(out, path, value)
+        notes.append(f"{path} from {key}")
+    if _get(out, "cluster.image_registry"):
+        _set(out, "cluster.other_registry", True)
+    if _get(out, "cluster.https_proxy"):
+        _set(out, "cluster.proxy", True)
+    if _get(out, "llm.base_url"):
+        _set(out, "llm.enabled", True)
+    return out, notes
+
+
+def discover_cluster(run: Callable[..., Any] = subprocess.run) -> tuple[dict, dict]:
+    """(answers proposed, facts) from the cluster kubectl reaches: its ingress classes (the default
+    one proposed, with its controller) and its cert-manager ClusterIssuers, or no cert-manager."""
+    import shutil
+
+    if shutil.which("kubectl") is None:
+        return {}, {}
+    proposals: dict[str, Any] = {}
+    facts: dict[str, Any] = {}
+
+    def get(kind: str) -> tuple[int, dict, str]:
+        try:
+            done = run(["kubectl", "get", kind, "-o", "json"], capture_output=True, text=True, timeout=15, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return 1, {}, "kubectl did not answer"
+        try:
+            return done.returncode, json.loads(done.stdout or "{}"), done.stderr or ""
+        except ValueError:
+            return done.returncode, {}, done.stderr or ""
+
+    code, data, _ = get("ingressclass")
+    if code == 0:
+        classes = []
+        for item in data.get("items") or []:
+            name = (item.get("metadata") or {}).get("name", "")
+            notes = (item.get("metadata") or {}).get("annotations") or {}
+            controller = INGRESS_CONTROLLERS.get((item.get("spec") or {}).get("controller", ""), "other")
+            default = notes.get("ingressclass.kubernetes.io/is-default-class") == "true"
+            classes.append(f"{name} ({controller}{', default' if default else ''})")
+            if default:
+                _set(proposals, "cluster.ingress_class", name)
+                _set(proposals, "cluster.ingress_controller", controller)
+        facts["ingress_classes"] = classes
+    code, data, err = get("clusterissuers.cert-manager.io")
+    if code == 0:
+        facts["cert_manager"] = True
+        facts["issuers"] = [(i.get("metadata") or {}).get("name", "") for i in data.get("items") or []]
+    elif "doesn't have a resource type" in err or "the server could not find" in err.lower():
+        facts["cert_manager"] = False
+    return proposals, facts
+
+
+def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
 # -- the commands -------------------------------------------------------------------------------------
 def cmd_new(answers: str | None, out: str, no_input: bool, read: Callable[[str], str] = input,
-            write: Callable[[str], None] = print) -> int:  # fmt: skip
+            write: Callable[[str], None] = print, like: str = "", host: str = "",
+            discover: bool = True, run: Callable[..., Any] = subprocess.run) -> int:  # fmt: skip
     given: dict[str, Any] = {}
     if answers:
         given = yaml.safe_load(Path(answers).read_text(encoding="utf-8")) or {}
-    p = Prompter(given=given, interactive=not no_input, read=read, write=write)
-    if p.interactive:
+    partial = Path(out) / PARTIAL
+    interactive = not no_input
+    if interactive:
         write("NGVM — a new tenant. Enter keeps the value in brackets; '-' empties it. No secret is asked.")
+        write(f"About 60 to 80 questions in {BLOCKS} blocks; every answer is saved as it comes ({partial}).")
+    if interactive and partial.is_file() and not answers:
+        again = read(f"Answers of an unfinished run in {partial}: take them up again? [y/n] (y): ").strip() or "y"
+        if again[:1] in "yo":
+            given = yaml.safe_load(partial.read_text(encoding="utf-8")) or {}
+    proposals: dict[str, Any] = {}
+    facts: dict[str, Any] = {}
+    if like:
+        proposals, notes = like_defaults(like, host, run)
+        write(f"Copying {like}: " + (", ".join(notes) if notes else "no variable read (glab, rights?)"))
+    if discover and interactive:
+        found, facts = discover_cluster(run)
+        proposals = _merge(found, proposals)
+    p = Prompter(
+        given=_merge(proposals, given), interactive=interactive, read=read, write=write,
+        partial=partial if interactive else None, accept_known=bool(like), always_ask=ALWAYS_ASK,
+        origin=like, facts=facts,
+    )  # fmt: skip
     try:
         a = questionnaire(p)
         target = Path(out) / a["tenant"]["id"]
@@ -1292,11 +1504,98 @@ def cmd_new(answers: str | None, out: str, no_input: bool, read: Callable[[str],
     except TenantError as exc:
         write(f"ERROR {exc}")
         return 2
+    except (KeyboardInterrupt, EOFError):  # v0.34.1: nothing lost, the answers so far are kept
+        write(f"\nStopped. The answers so far are in {partial}: run `ngvm tenant new --out {out}` again to go on.")
+        return 130
+    with contextlib.suppress(OSError):
+        partial.unlink()
     write(f"\nWritten in {target}:")
     for f in files:
         write(f"  {f.relative_to(target)}")
     write(f"Next: {target / 'SETUP.md'}")
     return 0
+
+
+# -- v0.34.1: the legacy A2VM_* variables renamed NGVM_* -----------------------------------------------
+VARIABLE_FIELDS = ("variable_type", "protected", "masked", "raw", "environment_scope", "description")
+
+
+def _api(run: Callable[..., Any], env: dict[str, str], args: list[str], body: dict | None = None) -> tuple[int, Any]:
+    """`glab api …`: (exit code, parsed JSON). A body goes on stdin, never on the command line."""
+    cmd = ["glab", "api", *args] + (["--input", "-", "-H", "Content-Type: application/json"] if body else [])
+    try:
+        done = run(cmd, input=json.dumps(body) if body else None, capture_output=True, text=True,
+                   env={**os.environ, **env}, timeout=60, check=False)  # fmt: skip
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return 1, {"message": str(exc)}
+    try:
+        return done.returncode, json.loads(done.stdout or "null")
+    except ValueError:
+        return done.returncode, {"message": (done.stderr or done.stdout or "").strip()[-200:]}
+
+
+def rename_variables(
+    project: str, host: str = "", groups: bool = False, apply: bool = False, delete: bool = False,
+    run: Callable[..., Any] = subprocess.run, write: Callable[[str], None] = print,
+) -> int:  # fmt: skip
+    """Copy every A2VM_<x> CI/CD variable of the project (and of its groups with `groups`) to
+    NGVM_<x>, same value, type and flags, never printing a value; with `delete`, remove the A2VM_
+    ones whose NGVM_ twin exists. Without `apply`, only the plan is printed."""
+    from urllib.parse import quote
+
+    env = {"GITLAB_HOST": host} if host else {}
+    parts = project.split("/")
+    scopes = [("projects", project)] + ([("groups", "/".join(parts[:i])) for i in range(len(parts) - 1, 0, -1)]
+                                        if groups else [])  # fmt: skip
+    problems = 0
+    for kind, path in scopes:
+        base = f"{kind}/{quote(path, safe='')}/variables"
+        code, got = _api(run, env, ["--paginate", base])
+        if code != 0 or not isinstance(got, list):
+            why = got.get("message", "no access") if isinstance(got, dict) else "no access"
+            write(f"WARN  {path}: variables not read ({why})")
+            problems += 1
+            continue
+        have = {(v.get("key"), v.get("environment_scope", "*")): v for v in got if isinstance(v, dict)}
+        legacy = [v for v in got if isinstance(v, dict) and str(v.get("key", "")).startswith("A2VM_")]
+        if not legacy:
+            write(f"OK    {path}: no A2VM_* variable")
+            continue
+        for v in sorted(legacy, key=lambda x: (x["key"], x.get("environment_scope", "*"))):
+            scope = v.get("environment_scope", "*")
+            new_key = "NGVM_" + v["key"][5:]
+            where = f"{path}: {v['key']} -> {new_key}" + (f" (scope {scope})" if scope != "*" else "")
+            twin = have.get((new_key, scope))
+            if twin is not None:
+                same = twin.get("value") == v.get("value")
+                note = "" if same else ", with another value: kept"
+                write(f"{'OK   ' if same else 'WARN '} {where}: exists already{note}")
+            elif not apply:
+                write(f"PLAN  {where}")
+            else:
+                body = {"key": new_key, "value": v.get("value", ""), **{k: v[k] for k in VARIABLE_FIELDS if k in v}}
+                code, answer = _api(run, env, ["-X", "POST", base], body)
+                if code == 0:
+                    write(f"DONE  {where}")
+                    twin = answer
+                else:
+                    why = answer.get("message", "refused") if isinstance(answer, dict) else "refused"
+                    write(f"ERROR {where}: {why}")
+                    problems += 1
+            if delete and twin is not None and apply:
+                target = f"{base}/{quote(v['key'], safe='')}" + (
+                    f"?filter[environment_scope]={quote(scope)}" if scope != "*" else ""
+                )
+                code, _ = _api(run, env, ["-X", "DELETE", target])
+                write(
+                    f"{'DONE ' if code == 0 else 'ERROR'} {path}: {v['key']} deleted"
+                    + ("" if code == 0 else " (refused)")
+                )
+                problems += code != 0
+    if not apply:
+        write("Nothing changed: --apply copies them; --apply --delete also removes the A2VM_* ones (after a "
+              "pipeline passed on the NGVM_* names).")  # fmt: skip
+    return 1 if problems else 0
 
 
 def cmd_check(project: str, project_path: str, host: str, use_glab: bool, lists: list[str],

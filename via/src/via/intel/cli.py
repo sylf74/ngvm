@@ -109,13 +109,18 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _relay_skipped(lines: list[str]) -> bool:
+    """v0.34.1: the pass was skipped because the relay is off: tried again sooner than its period."""
+    return len(lines) == 1 and lines[0].startswith("relay ") and " skipped, " in lines[0]
+
+
 def serve(args: argparse.Namespace) -> int:
     import logging
     import threading
 
     from ngvm.service import TokenSet
 
-    from .service import ROLES, IntelService, IntelStore
+    from .service import RELAY_RETRY, ROLES, IntelService, IntelStore
     from .service import serve as http_serve
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -137,9 +142,10 @@ def serve(args: argparse.Namespace) -> int:
     def search_loop() -> None:
         wait, stop = 5.0, threading.Event()
         while not stop.wait(wait):
-            for line in service.search_technologies():
+            lines = service.search_technologies()
+            for line in lines:
                 print(f"intel: {line}", flush=True)
-            wait = args.gti_every_hours * 3600
+            wait = RELAY_RETRY if _relay_skipped(lines) else args.gti_every_hours * 3600
 
     if gti_lookups(settings.sources):  # v0.29.2: not with NGVM_GTI_SCOPE=radar
         threading.Thread(target=search_loop, daemon=True).start()
@@ -147,9 +153,10 @@ def serve(args: argparse.Namespace) -> int:
     def osv_loop() -> None:  # v0.23.12: the copy of OSV the tenants match their libraries against
         wait, stop = 10.0, threading.Event()
         while not stop.wait(wait):
-            for line in service.sync_osv():
+            lines = service.sync_osv()
+            for line in lines:
                 print(f"intel: {line}", flush=True)
-            wait = args.osv_every_hours * 3600
+            wait = RELAY_RETRY if _relay_skipped(lines) else args.osv_every_hours * 3600
 
     if args.osv_every_hours > 0:
         threading.Thread(target=osv_loop, daemon=True).start()

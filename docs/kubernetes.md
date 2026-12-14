@@ -182,6 +182,16 @@ into the annotation `kubectl.kubernetes.io/last-applied-configuration`, limited 
 it (`metadata.annotations: Too long: must have at most 262144 bytes`). The first `replace` also
 drops the annotation of earlier deployments.
 
+### HSTS on the pages (v0.34.1)
+
+The pages a browser opens (the review page, the analysts' pages and chat, the page of the requests
+for remediation, the development identity provider) send `Strict-Transport-Security` from their
+Ingress, where TLS ends. ingress-nginx adds it by default on a TLS host. With Traefik
+(`*_INGRESS_CONTROLLER=traefik`) the chart adds a `headers` Middleware per page (`<release>-<page>-hsts`,
+one year), listed in the Ingress beside the page's allow-list. Values `hsts.enabled` (default true),
+`hsts.maxAgeSeconds` and `hsts.includeSubDomains` (default false: turn it on only when every host
+under the domain is served over HTTPS). The services' JSON APIs, called by programs, do not need it.
+
 ## 3. Run, follow, compare
 
 From a workstation with access to the cluster:

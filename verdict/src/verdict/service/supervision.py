@@ -15,6 +15,7 @@ to open when the answer is no (the pod and container of a step, the review page 
 from __future__ import annotations
 
 import html
+import re
 from typing import Any
 
 from . import triagepages
@@ -50,11 +51,18 @@ def _step_card(step: dict[str, Any]) -> str:
         numbers.append(f"since {moment(step['started_at'])}")
     if state == "failed" and step.get("code") is not None:
         numbers.append(f"exit {step['code']}")
+    said = step.get("summary") or []  # v0.34.1: why it failed, from its log
+    why = (
+        "<div class='note'>" + "<br>".join(esc(x) for x in said) + "</div>"
+        if said and state in ("failed", "partial")
+        else ""
+    )
     return (
         f"<div class='step {esc(step.get('pillar', 'other'))}'>"
         f"<b>{esc(step.get('step', ''))}</b>"
         f"{badge(STATE_TEXT.get(state, state), state)}"
         f"<div class='num'>{esc(' · '.join(n for n in numbers if n)) or '—'}</div>"
+        f"{why}"
         "</div>"
     )
 
@@ -106,6 +114,29 @@ def _ago(hours: Any) -> str:
     return f"{hours / 24:.0f} d" if hours >= 48 else f"{hours:.0f} h"
 
 
+def run_moment(run_id: str) -> str:
+    """The moment of a run id (`20261207T083217071202Z-…`), ISO, or "" (v0.34.1)."""
+    m = re.match(r"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})", run_id or "")
+    return f"{m[1]}-{m[2]}-{m[3]}T{m[4]}:{m[5]}:{m[6]}+00:00" if m else ""
+
+
+def _figures_of(as_of: dict[str, Any]) -> str:
+    """v0.34.1: "figures of the run of …", or, when this run stopped before publishing its decisions,
+    that it stopped and whose figures are shown."""
+    if as_of.get("stopped_at"):
+        last = run_moment(str(as_of.get("figures_run") or ""))
+        shown = f"figures of the last run published, {moment(last)}" if last else "figures of the last run published"
+        return f"this run stopped at {as_of['stopped_at']}: {shown}"
+    return f"figures of the run of {moment(as_of['run_started_at'])}"
+
+
+def _last_push(x: dict[str, Any]) -> str:
+    """v0.34.1: "last push 3 d ago", or "never received" for a source declared that never pushed."""
+    if not isinstance(x.get("age_hours"), (int, float)):
+        return f"{x.get('collector')}/{x.get('source')}: never received"
+    return f"{x.get('collector')}/{x.get('source')}: last push {_ago(x.get('age_hours'))} ago"
+
+
 def _step_when(step: dict[str, Any], what: str) -> str:
     if not step:
         return f"{what}: not in this run"
@@ -139,12 +170,10 @@ def _detection(p: dict[str, Any]) -> str:
     ]
     extra = ""
     if late:
-        names = ", ".join(
-            f"{x.get('collector')}/{x.get('source')}: last push {_ago(x.get('age_hours'))} ago" for x in late[:8]
-        )
+        names = ", ".join(_last_push(x) for x in late[:8])
         extra = f"<p class='note warn'>{html.escape(names)}</p>"
     as_of = p.get("as_of") or {}
-    when = [f"figures of the run of {moment(as_of['run_started_at'])}"] if as_of.get("run_started_at") else []
+    when = [_figures_of(as_of)] if as_of.get("run_started_at") else []
     if as_of.get("newest_push"):
         when.append(f"collectors pushed from {moment(as_of['oldest_push'])} to {moment(as_of['newest_push'])}")
     if as_of.get("pushed_after_run"):
@@ -174,6 +203,8 @@ def _triage(p: dict[str, Any]) -> str:
     if overdue:
         rows.append(("Past the client's SLA", warn(overdue)))
     as_of = p.get("as_of")
+    if as_of is not None and as_of.get("stopped_at"):  # v0.34.1: not this run's decisions
+        return _when(_figures_of(as_of)) + kpi(rows)
     return (_when(_step_when(as_of.get("step") or {}, "triage")) if as_of is not None else "") + kpi(rows)
 
 

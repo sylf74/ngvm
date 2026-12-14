@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import csv
 import json
+from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 
@@ -17,6 +18,7 @@ from ngvm.ssvc import BOD_EN
 from . import reporting
 from .dashboard import render_dashboard
 from .i18n import has, lang_of, t
+from .policy import SHORT
 from .priority import counts
 
 CSV_FIELDS = [
@@ -160,6 +162,12 @@ def bod_label(lang: str, code: str, short: bool = False) -> str:
     return t(lang, f"bod.{code}") if _has(f"bod.{code}") else code
 
 
+def _raised_cell(rs: list[TriageRow]) -> str:
+    """v0.34.1: the rules that raised these decisions (` ↑ EPSS`), "" when none."""
+    rules = sorted({e.get("rule") for r in rs for e in r.escalations if e.get("rule")})
+    return (" " + " ".join(SHORT.get(k, k) for k in rules)) if rules else ""
+
+
 def _worst_bod(rows: list[TriageRow], lang: str = "en") -> str:
     rank = list(BOD_EN)
     return bod_label(lang, max((r.bod_timeline for r in rows), key=rank.index))
@@ -298,6 +306,13 @@ def render_markdown(run: TriageRun, language: str | None = None) -> str:
             )
         lines.append("")
 
+    # v0.34.1: how many decisions a rule of the policy raised, and which
+    raised = Counter(e.get("rule") for r in run.rows for e in r.escalations)
+    if raised:
+        by_rule = ", ".join(f"{SHORT.get(k, k)}: {n}" for k, n in sorted(raised.items(), key=lambda kv: -kv[1]))
+        n_rows = sum(1 for r in run.rows if r.escalations)
+        lines += [t(lang, "report.raised", n=n_rows, rules=by_rule), ""]
+
     # ACT: every CVE, with its rationale.
     lines += ["## " + t(lang, "report.act"), ""]
     if not cves_by["ACT"]:
@@ -309,7 +324,7 @@ def render_markdown(run: TriageRun, language: str | None = None) -> str:
             epss = "—" if rs[0].epss is None else f"{rs[0].epss:.3f}"
             lines.append(
                 f"| {cve} | {_assets_cell(rs, lang)} | {_exploitation_cell(rs[0], lang)} | {epss} "
-                f"| {_worst_bod(rs, lang)} |" + (f" {_priority_cell(rs, lang)} |" if sla else "")
+                f"| {_worst_bod(rs, lang)}{_raised_cell(rs)} |" + (f" {_priority_cell(rs, lang)} |" if sla else "")
             )
         lines.append("")
         lines += _details(cves_by["ACT"], lang)
@@ -327,7 +342,8 @@ def render_markdown(run: TriageRun, language: str | None = None) -> str:
             fix = t(lang, "yes") if any(r.fixes for r in rs) else t(lang, "no")
             lines.append(
                 f"| {cve} | {_assets_cell(rs, lang)} | {_exploitation_cell(rs[0], lang)} | {epss} "
-                f"| {_worst_bod(rs, lang)} | {fix} |" + (f" {_priority_cell(rs, lang)} |" if sla else "")
+                f"| {_worst_bod(rs, lang)}{_raised_cell(rs)} | {fix} |"
+                + (f" {_priority_cell(rs, lang)} |" if sla else "")
             )
         lines.append("")
         rest = len(cves_by["ATTEND"]) - len(shown)

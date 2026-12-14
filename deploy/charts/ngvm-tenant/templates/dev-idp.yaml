@@ -154,6 +154,7 @@ spec:
     - name: http
       port: 8080
       targetPort: http
+{{- include "ngvm-tenant.hstsMiddleware" (dict "root" . "name" (include "ngvm-tenant.name" .) "component" "idp-dev" "ing" $d.ingress) }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -168,6 +169,9 @@ metadata:
     {{- end }}
     {{- if eq $d.ingress.controller "nginx" }}
     nginx.ingress.kubernetes.io/proxy-buffer-size: "16k"
+    {{- end }}
+    {{- with include "ngvm-tenant.traefikMiddlewares" (dict "root" . "name" (include "ngvm-tenant.name" .) "component" "idp-dev" "ing" $d.ingress) }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ . | quote }}
     {{- end }}
 spec:
   {{- if $d.ingress.className }}

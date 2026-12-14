@@ -197,15 +197,15 @@ FILTERS = (
     "AND x.epss_band = ANY (ARRAY[${epss:sqlstring}]::text[]) "
     "AND x.product_type = ANY (ARRAY[${ptype:sqlstring}]::text[])"
 )
-NO_COMPARE = "NULLIF('${compare}', '') IS NULL"
+NO_COMPARE = "NULLIF(${compare:sqlstring}, '') IS NULL"
 
 
 def findings_cte(both: bool = True, level_filter: bool = True) -> str:
     """`snap` (ord 1 = compared snapshot, ord 2 = snapshot) and `f`, the filtered findings of each."""
     snaps = (
-        "(1, NULLIF('${compare}', '')::date), (2, NULLIF('${snapshot}', '')::date)"
+        "(1, NULLIF(${compare:sqlstring}, '')::date), (2, NULLIF(${snapshot:sqlstring}, '')::date)"
         if both
-        else "(2, NULLIF('${snapshot}', '')::date)"
+        else "(2, NULLIF(${snapshot:sqlstring}, '')::date)"
     )
     level = " AND x.level = ANY (ARRAY[${decision:sqlstring}]::text[])" if level_filter else ""
     return (
@@ -313,7 +313,7 @@ SNAPSHOT_VARS = [
     query_var(
         "compare",
         "Compared with",
-        "SELECT __text, __value FROM (" + SNAPSHOT_DAYS + "WHERE d < NULLIF('${snapshot}', '')::date "
+        "SELECT __text, __value FROM (" + SNAPSHOT_DAYS + "WHERE d < NULLIF(${snapshot:sqlstring}, '')::date "
         "UNION ALL SELECT 'none', '') v ORDER BY __value = '', __value DESC",
         multi=False,
         all_=False,
@@ -671,7 +671,7 @@ def cves_dashboard() -> dict:
 
 # -- overview (v0.11.5): one client, its latest run ----------------------------------------------
 def overview_dashboard() -> dict:
-    t = "'${tenant}'"
+    t = "${tenant:sqlstring}"
     b = Board()
 
     def stat(title: str, column: str, x: int, color: str, unit: str = "none", desc: str = "") -> None:

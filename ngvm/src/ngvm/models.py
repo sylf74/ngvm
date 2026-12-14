@@ -372,6 +372,7 @@ class Assessed:
 
     value: str
     source: str  # kev | gti | cisa-adp | references | cvss-heuristic | llm | default | asset-profile
+    #  | (mission & well-being, v0.34.1) assumed | rule | cmdb | <source> | <source>+<source>
     note: str = ""
 
 
@@ -511,6 +512,10 @@ class TriageRow:
     # v0.33.0: the client accepted the risk (exceptions.yaml): {id, approver, expires, reference}; {}
     # otherwise. The decision stays; the finding leaves the lists to handle until the expiry.
     risk_accepted: dict[str, Any] = field(default_factory=dict)
+    # v0.34.1: each policy rule that raised the level above the SSVC outcome, in order:
+    # {rule: mapping | bod-3d | bod-14d | epss, from, to, ...}; epss adds value, range and held
+    # (kept inside the range because the previous run had raised it). [] when nothing raised it.
+    escalations: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

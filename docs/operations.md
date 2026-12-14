@@ -1,4 +1,4 @@
-# Operator's manual (v0.34.0)
+# Operator's manual (v0.34.1)
 
 Day-to-day operation of a tenant deployed on Kubernetes (`NGVM_RUN_MODE: kubernetes`): where each
 part runs, the usual actions, how to check the state, the known failures and their remedies,
@@ -278,6 +278,11 @@ radar passage logs `radar: N events in 14 days, alert at 4 (urgent 7); best: …
 passage without alerts shows how far the best events are from the thresholds. The team's daily run
 has nothing to scan: `NGVM_K8S_SUSPEND=true` keeps it suspended (a `kubectl patch` is undone by the
 next deployment).
+
+**Relay hours (v0.34.1).** Behind a relay of the sources that stops at night, the service's log
+says `intel: relay … unreachable (…): OSV refresh skipped, tried again in 30 minutes` instead of a
+failure per source: nothing to do, the refreshes resume when the relay is up. Put the tenants' daily
+runs and watches within the relay's hours (`deploy/relay/README.md`, "A relay that keeps hours").
 
 ### Remediation tickets (v0.20.0)
 

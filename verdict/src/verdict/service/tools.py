@@ -168,7 +168,9 @@ OPERATIONS: list[tuple[str, str, str, list[dict[str, Any]], str]] = [
         "get_decision",
         "One decision in full: why this level (rationale, reasons), the SSVC inputs with their sources, "
         "the fixes, the due date (BOD 26-04) and, when the client has an SLA, its priority, the rule applied, "
-        "the day it entered that priority and its SLA due date. The id comes from search_decisions.",
+        "the day it entered that priority and its SLA due date; `escalations` (v0.34.1): the rule of the "
+        "policy that raised it above its SSVC outcome (BOD 26-04 delay, EPSS with its range), say it when "
+        "present. The id comes from search_decisions.",
         [_p("id", "Decision id from search_decisions"), _RUN],
         "decisions/{id}",
     ),
@@ -1504,6 +1506,10 @@ class Tools:
         steps = run.get("steps") or []
         started = run.get("run_started_at") or (steps[0].get("started_at") if steps else "")
         after = [c for c in collectors if started and str(c["last_push"]) > str(started)]
+        # v0.34.1: a step failed before the decisions were published: the pillars' figures are those of
+        # the last run published, not of this one
+        stopped = next((str(s.get("step")) for s in steps if s.get("state") == "failed"), "")
+        published = summary.get("run", "") if stopped else ""
         pushes = sorted(str(c["last_push"]) for c in collectors if c["last_push"])
         data: dict[str, Any] = {
             "tenant": self.tenant,
@@ -1533,6 +1539,8 @@ class Tools:
                         "oldest_push": pushes[0] if pushes else "",
                         "pushed_after_run": len(after),
                         "step": _step_times(steps, ("collect", "detect", "assets")),
+                        "stopped_at": stopped,
+                        "figures_run": published,
                     },
                 },
                 "triage": {
@@ -1544,7 +1552,12 @@ class Tools:
                     "llm_usage": summary.get("llm_usage") or {},
                     "sla": summary.get("sla") or {},
                     "state": summary.get("state", ""),
-                    "as_of": {"run_started_at": started, "step": _step_times(steps, ("triage",))},  # v0.29.3
+                    "as_of": {
+                        "run_started_at": started,
+                        "step": _step_times(steps, ("triage",)),  # v0.29.3
+                        "stopped_at": stopped,
+                        "figures_run": published,
+                    },
                 },
                 "dispatch": {
                     "tickets": tickets.get("total"),

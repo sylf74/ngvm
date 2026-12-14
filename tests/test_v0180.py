@@ -28,15 +28,15 @@ CHART = ROOT / "deploy" / "charts" / "ngvm-tenant"
 
 def test_the_connection_string_comes_from_a_file_and_is_never_printed(tmp_path):
     secret = tmp_path / "uri"
-    secret.write_text("postgresql://app:s3cret-pw@ngvm-lab-db-rw.ngvm-lab:5432/app\n")
+    secret.write_text("postgresql://app:not-a-real-password@db-rw.example.org:5432/app\n")
     dsn = dsn_from_env({"NGVM_DB_DSN_FILE": str(secret)})
-    assert dsn == "postgresql://app:s3cret-pw@ngvm-lab-db-rw.ngvm-lab:5432/app"
+    assert dsn == "postgresql://app:not-a-real-password@db-rw.example.org:5432/app"
     assert dsn_from_env({}) is None
     with pytest.raises(DatabaseError, match="NGVM_DB_DSN_FILE"):
         dsn_from_env({"NGVM_DB_DSN_FILE": str(tmp_path / "missing")})
     db = Database(dsn, "verdict", [], ca=str(tmp_path / "ca.crt"))
-    assert "s3cret" not in db.describe() and "verify-full" not in db.describe()
-    assert db.describe() == "postgresql ngvm-lab-db-rw.ngvm-lab/app (TLS verified)"
+    assert "not-a-real" not in db.describe() and "verify-full" not in db.describe()
+    assert db.describe() == "postgresql db-rw.example.org/app (TLS verified)"
 
 
 def test_a_tenant_sees_its_rows_only_even_as_owner(tenant_db):

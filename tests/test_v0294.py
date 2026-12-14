@@ -71,7 +71,9 @@ def test_no_secret_is_asked_nor_written(tmp_path) -> None:
         for line in script.splitlines()
         if re.match(r"^(put|secret|file_var|collector_token) ", line)
     }
-    assert lines["NGVM_RELAY_TOKEN"].startswith("secret ") and lines["NGVM_RELAY_TOKEN"].endswith(
+    # v0.34.1: the answers name a shared intelligence service: the relay is not the tenant's
+    assert "NGVM_RELAY_TOKEN" not in lines
+    assert lines["NGVM_INTEL_TOKEN"].startswith("secret ") and lines["NGVM_INTEL_TOKEN"].endswith(
         "--masked --protected"
     )
     assert lines["NGVM_TEAMS_WEBHOOK"].endswith("--protected") and "--masked" not in lines["NGVM_TEAMS_WEBHOOK"]

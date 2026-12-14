@@ -25,10 +25,12 @@ LABELS: dict[str, dict[str, str]] = {
         "Update `published` or the declared exposure in `client.yaml`, or close the access.",
         "report.gaps.head": "| Asset | Gap | Detail |",
         "report.accepted": "accepted risks: {n}",
+        "report.raised": "Raised by the policy above their SSVC outcome: {n} decisions ({rules}). The mark beside the "
+        "delay says which rule.",
         "report.downgrades": "Downgrades",
-        "report.downgrades.text": "What went down since the previous run without a fix: a decision out of ACT, or "
-        "the exposure or the mission of an asset carrying an exploited vulnerability. To check: each is a security "
-        "event, not a correction.",
+        "report.downgrades.text": "What went down since the previous run without a fix: a decision out of ACT, an "
+        "ATTEND back to TRACK because its EPSS fell below the range, or the exposure or the mission of an asset "
+        "carrying an exploited vulnerability. To check: each is a security event, not a correction.",
         "report.downgrades.head": "| Asset | CVE | Change | Why |",
         "report.exceptions": "Accepted risks",
         "report.exceptions.text": "The client accepted these risks (`exceptions.yaml`): the findings keep their "
@@ -191,10 +193,13 @@ LABELS: dict[str, dict[str, str]] = {
         "Mettre à jour `published` ou l'exposition déclarée dans `client.yaml`, ou fermer l'accès.",
         "report.gaps.head": "| Actif | Écart | Détail |",
         "report.accepted": "risques acceptés : {n}",
+        "report.raised": "Rehaussées par la politique au-dessus de leur issue SSVC : {n} décisions ({rules}). "
+        "La marque à côté du délai dit quelle règle.",
         "report.downgrades": "Déclassements",
         "report.downgrades.text": "Ce qui a baissé depuis le run précédent sans correction : une décision sortie "
-        "d'ACT, ou l'exposition ou la mission d'un actif portant une vulnérabilité exploitée. À vérifier : chacun est "
-        "un événement de sécurité, pas une correction.",
+        "d'ACT, un ATTEND revenu à TRACK parce que son EPSS est passé sous la plage, ou l'exposition ou la mission "
+        "d'un actif portant une vulnérabilité exploitée. À vérifier : chacun est un événement de sécurité, pas une "
+        "correction.",
         "report.downgrades.head": "| Actif | CVE | Changement | Pourquoi |",
         "report.exceptions": "Risques acceptés",
         "report.exceptions.text": "Le client a accepté ces risques (`exceptions.yaml`) : les findings gardent leur "
