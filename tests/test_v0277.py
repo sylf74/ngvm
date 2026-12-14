@@ -129,7 +129,7 @@ def test_with_the_shared_service_the_relay_is_not_checked(monkeypatch, tmp_path,
     def closed(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectTimeout("timed out")
 
-    code, out, err, seen = _run(monkeypatch, tmp_path, capsys, closed, intel_url="http://intel.example")
+    code, out, err, seen = _run(monkeypatch, tmp_path, capsys, closed, intel_url="http://intel.ngvm-via")
     assert "https://relay.example.org/" not in seen
     assert "cannot be reached" not in err and "Traceback" not in err
     assert code == 2  # both lists down, no CVE given: nothing selected, as before

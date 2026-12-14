@@ -14,7 +14,7 @@ Restitution is part of pillar 3 (`verdict.restitution`): it publishes the decisi
 reads nothing but the reporting dataset, and computes no rule of its own. Design: LLD
 triage-prioritization §13.
 
-## Tables (schema `ngvm`, version 7)
+## Tables (schema `ngvm`, version 8)
 
 | Table / view | Content |
 | --- | --- |
@@ -52,6 +52,23 @@ unset PGPASSWORD
 
 `grant` prints the role's password once: give it to the tool that reads, never paste it elsewhere.
 `verdict db grant ROLE TENANT… --rotate` gives an existing role a new password (printed once).
+Since v0.34.1 a reading role's queries stop after 30 seconds (`--statement-timeout SECONDS`,
+`0` for no limit), so that no query, a dashboard's or one a Grafana user writes himself, holds the
+database.
+
+### Who can read what (v0.34.1)
+
+The boundary between tenants is the database, not Grafana. A Grafana user has the rights of the
+data source's role: he can change a dashboard variable, edit a query or send his own SQL through
+Grafana's API. So:
+
+- a reading role has `SELECT` on the schema `ngvm` and nothing else, and row-level security limits
+  each table to the tenants of the role (`ngvm.tenant_roles`, the `tenant_read` policies);
+- a client's Grafana reads through a role limited to that client's tenant (`verdict db grant
+  acme_reader acme`): what he types in a variable or a query cannot reach another tenant;
+- the MSSP's Grafana reads through a role on every tenant (`'*'`): it is never opened to a client;
+- the dashboards escape every variable they put in a query (`${name:sqlstring}`), and a test
+  refuses a query that interpolates a variable raw.
 
 ### Upgrading from schema version 1 (v0.11.5)
 
@@ -79,6 +96,14 @@ Run `verdict db init` once, as above, before the first daily run of v0.19.0: it 
 the configuration item of each asset, keeps every run and re-grants the reading roles. Until then
 `publish` stops with "schema version 3 … run `verdict db init`" (exit code 3, a warning). Then
 import the dashboard `coverage` (and its French version).
+
+### Upgrading to schema version 8 (v0.34.1)
+
+Run `verdict db init` once, before the first daily run of v0.34.1 — with the portal chart, upgrade
+the portal first: its schema job runs it. It adds the column `escalated_by` of `decisions` and of
+the view `decision_facts` (the rules that raised a decision above its SSVC outcome), and sets the
+reading roles' statement timeout (30 s). Until then `publish` stops with "schema version 7 … run
+`verdict db init`" (exit code 3, a warning).
 
 ### Upgrading to schema version 7 (v0.33.0)
 

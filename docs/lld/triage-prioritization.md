@@ -373,13 +373,32 @@ order, each step recorded in `reasons`:
 
 | Step | Rule (setting) | Default |
 | --- | --- | --- |
-| 1 | Map the Coordinator outcome (`policy.decision_mapping`) | `act` → ACT, `attend` → ATTEND, `track*` → ATTEND, `track` → TRACK |
+| 1 | Map the Coordinator outcome (`policy.decision_mapping`; since v0.34.1 never below CISA's: a mapping that lowers is refused at start) | `act` → ACT, `attend` → ATTEND, `track*` → ATTEND, `track` → TRACK |
 | 2 | BOD timeline starting with `3 days` → ACT (`escalations.bod_3_days_to_act`) | on |
 | 3 | BOD timeline `14 days` and level TRACK → ATTEND (`escalations.bod_14_days_min_attend`) | on |
-| 4 | EPSS ≥ threshold and level TRACK → ATTEND (`escalations.epss_attend_threshold`, `null` disables) | 0.1 |
+| 4 | EPSS and level TRACK → ATTEND, with a range (`escalations.epss_attend_range`, v0.34.1; below) | [0.10, 0.20] |
 
 The policy only raises a level; nothing lowers one. EPSS can move a row from TRACK to ATTEND and no
-further.
+further. A test walks every combination of outcome, BOD delay and EPSS (with and without the range,
+held or not) and checks that the decision is never below the outcome's CISA mapping.
+
+**EPSS range (v0.34.1).** EPSS is computed again every day by FIRST and goes down as well as up; a
+single threshold made a finding near it move between TRACK and ATTEND from one run to the next. The
+range `[low, high]` is a hysteresis: EPSS ≥ high raises a TRACK to ATTEND; low ≤ EPSS < high keeps
+the state of the previous run (raised if the previous run had raised it: `verdict run` reads the
+previous `triage.json`, its `escalations`, or for a run before v0.34.1 its reasons); EPSS < low does
+not raise, and a raise withdrawn is a downgrade of kind `epss` (§5.8). A new finding inside the
+range is not raised. One number is a range of width 0 (the threshold of earlier versions, still
+read from `epss_attend_threshold`); `null` and EPSS never changes a decision. Validated at start:
+0 ≤ low ≤ high ≤ 1.
+
+**Escalations (v0.34.1).** Every rule that raised the level is kept in the row as `escalations`
+(`{rule, from, to}`: `mapping`, `bod-3d`, `bod-14d`, `epss` with `value`, `range`, `held`), beside
+the SSVC outcome. They are shown on `/decision` ("Decision raised by the policy"), as a point
+`policy` of the run's SSVC graph (`/run`, `GET triage-graph`) between the outcome and the decision,
+as a mark beside the delay in the run's report with a count of the decisions raised, in the
+reporting database (`decisions.escalated_by`, schema 8), and in the chat's answers (`raised_by`,
+`raised`).
 
 ### 4.5 Review flags
 
@@ -700,6 +719,7 @@ Code: `verdict/src/verdict/downgrades.py`.
 | --- | --- |
 | Previous run | `verdict run --previous` (default: the newest `triage.json` under `--out/<tenant>/`); on Kubernetes the daily job copies the previous one to `/data/work/previous-triage.json` before clearing the output; another tenant's or an unreadable file: no comparison |
 | `decision` | A finding (`row_id`) ACT before, present now, no longer ACT; why: the decision service's reasons (KEV, EPSS, exposure, exploitation, automatable, technical impact, SSVC, the record's update), else "policy or rule changed" |
+| `epss` (v0.34.1) | A finding ATTEND before because EPSS had raised it, TRACK now: EPSS fell below the range; why: "EPSS fell to 0.070 below the range 0.1-0.2: raise withdrawn" |
 | `exposure`, `mission` | An asset of both runs whose exposure (open 3 > controlled 2 > small 1) or mission prevalence (essential > support > minimal) went down, carrying in this run a finding in KEV or with exploitation `active`; why: the new value and its origin; the exploited CVEs (10) |
 | Not | A finding gone (fixed, or not seen); an accepted risk (its decision stays) |
 | Out | `triage.json` `downgrades` (500 at most), the report's section Downgrades, `WARN downgrade` lines (20), the summary of the decision service, `runs.downgrades` of the reporting database |
@@ -714,7 +734,7 @@ Code: `verdict/src/verdict/downgrades.py`.
 | `policy.decision_mapping` | see 4.4 | Coordinator outcome → level; any other value than ACT, ATTEND, TRACK is rejected at load |
 | `policy.escalations.bod_3_days_to_act` | `true` | Step 2 of 4.4 |
 | `policy.escalations.bod_14_days_min_attend` | `true` | Step 3 of 4.4 |
-| `policy.escalations.epss_attend_threshold` | `0.1` | Step 4 of 4.4; `null` disables |
+| `policy.escalations.epss_attend_range` | `[0.10, 0.20]` | Step 4 of 4.4 (v0.34.1): EPSS ≥ high raises, inside keeps the previous state, below withdraws; one number = a threshold; `null` disables. `epss_attend_threshold` (before) is still read |
 | `policy.unknown_inputs` | `conservative` | `conservative` = `yes`/`total`, `optimistic` = `no`/`partial` |
 | `policy.fuzzy_match_without_llm` | `review` | Read by detect: keep a fuzzy match flagged, or drop it |
 | `llm.enabled` | `false` | Overridden by `NGVM_LLM_ENABLED` |

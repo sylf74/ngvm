@@ -162,7 +162,9 @@ paths:
         decision point the values taken and how many decisions took them, the flows from one point to
         the next, the paths taken most, and where the triage time went (per part, per outcome of the
         rationale, the slowest decisions). The values and the times are those the triage recorded;
-        a run made before v0.28.0 carries no time
+        a run made before v0.28.0 carries no time. Since v0.34.1 a point `policy` between the SSVC
+        outcome and the decision: the rule that raised the level (`unchanged`, `mapping`, `bod-14d`,
+        `epss`, `bod-3d`, `+`-joined when several)
       security:
         - readToken: []
       parameters:

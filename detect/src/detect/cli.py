@@ -36,6 +36,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from ngvm import __version__ as ngvm_version
 from ngvm.config import describe_llm, load_settings
 from ngvm.io import Detection, legacy_schema, read_records, write_detection
 from ngvm.llm import LlmClient
@@ -635,6 +636,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="detect", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
+    parser.add_argument("--version", action="version", version=f"detect {ngvm_version}")  # v0.34.1
     sub = parser.add_subparsers(dest="command", required=True)
 
     i = sub.add_parser("inventory", help="match a records file against declared client inventories")

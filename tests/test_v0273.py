@@ -286,14 +286,14 @@ def test_addresses_to_services_that_exist_pass(tmp_path) -> None:
     done = _check(
         tmp_path,
         NGVM_INTEL_URL="http://ngvm-via-intel.ngvm-via.svc:8080",
-        NGVM_REPORTING_DSN="postgresql://ngvm_writer:pw-0123456789@portal-portal-db-rw.ngvm-portal:5432/ngvm",
+        NGVM_REPORTING_DSN="postgresql://ngvm_writer:not-a-real-password-0123@portal-portal-db-rw.ngvm-portal:5432/ngvm",
         NGVM_LLM_BASE_URL="http://llm.lab.example:8000/v1, http://gpu01:8000/v1",
     )
     assert done.returncode == 0, done.stderr
     assert "OK    NGVM_INTEL_URL: service ngvm-via-intel in namespace ngvm-via" in done.stdout
     assert "OK    NGVM_REPORTING_DSN: service portal-portal-db-rw in namespace ngvm-portal" in done.stdout
     assert "llm.lab.example" not in done.stdout and "gpu01" not in done.stdout  # outside: left alone
-    assert "pw-0123456789" not in done.stdout + done.stderr  # never a value
+    assert "not-a-real-password-0123" not in done.stdout + done.stderr  # never a value
 
 
 def test_the_intel_url_of_the_incident_stops_the_deployment(tmp_path) -> None:
@@ -303,16 +303,16 @@ def test_the_intel_url_of_the_incident_stops_the_deployment(tmp_path) -> None:
 
 
 def test_a_connection_string_in_key_value_form_and_a_named_portal(tmp_path) -> None:
-    secret = "dbname=ngvm host=db-rw.ngvm-portal password=pw-0123456789 sslmode=verify-full"
+    secret = "dbname=ngvm host=db-rw.ngvm-portal password=not-a-real-password-0123 sslmode=verify-full"
     done = _check(tmp_path, NGVM_REPORTING_DSN_CLIENT=secret)
     assert done.returncode == 1
     assert "NGVM_REPORTING_DSN_CLIENT points at the service db-rw in the namespace ngvm-portal" in done.stderr
-    assert "pw-0123456789" not in done.stdout + done.stderr
+    assert "not-a-real-password-0123" not in done.stdout + done.stderr
 
 
 def test_a_file_variable_is_read_and_a_forbidden_check_only_warns(tmp_path) -> None:
     dsn = tmp_path / "dsn"
-    dsn.write_text("postgresql://w:pw-0123456789@portal-portal-db-rw.ngvm-portal/ngvm")
+    dsn.write_text("postgresql://w:not-a-real-password-0123@portal-portal-db-rw.ngvm-portal/ngvm")
     done = _check(tmp_path, NGVM_REPORTING_DSN=str(dsn), NGVM_RELAY_URL="https://relay.locked.svc")
     assert done.returncode == 0
     assert "OK    NGVM_REPORTING_DSN: service portal-portal-db-rw" in done.stdout

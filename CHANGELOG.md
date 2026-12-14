@@ -5,6 +5,47 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.34.1 — 2026-12-14
+
+Corrective release, after the validation of v0.34.0.
+
+- **Security review.** The collector checks the targets' host names, users and SSH options (an
+  allow-list of `-o` options; `ProxyCommand`, `LocalCommand`, `Include`, `-F`, forwardings refused)
+  and the OpenVAS hosts, and puts `--` before the host. The Grafana dashboards quote their variables
+  (`${var:sqlstring}`) and the readers' roles get a statement timeout (`verdict db grant
+  --statement-timeout`, 30 s by default). The Word file names are checked before LibreOffice is
+  called. The pages send HSTS (`hsts:` of the chart, Traefik). The settings are checked at start:
+  public sources and the LLM in https unless internal (`NGVM_HTTP_ALLOWED_HOSTS`), closed choices,
+  bounds, paths, the relay's hosts; an error names the variable, never its value. The tests' secrets
+  say they are fake.
+- **The policy only raises, and says so.** Each decision carries `escalations` (the rule —
+  mapping, BOD 3 or 14 days, EPSS — and, for EPSS, the value and the range): a banner on the decision
+  page, a mark in the report, `escalated_by` in the reporting database (schema 8), the chat, a
+  "Policy" column in the decision graph. A `decision_mapping` that would lower a decision is refused.
+- **EPSS as a range**: `policy.escalations.epss_attend_range: [0.10, 0.20]`. At or above the high
+  bound a TRACK is raised to ATTEND; inside the range a decision raised keeps it; below the low bound
+  the raise is withdrawn, said in the downgrades. One number is a threshold, `null` disables it.
+- **Watch**: a CVE already alerted comes again only on a material change (a new asset, a new fix,
+  KEV), as `[Update]`; 14 days no longer free it.
+- **Run page**: "never received" when a source never pushed; a failed step shows its cause (its
+  warnings and last line); the Detection card says whose figures it shows when collect failed.
+- `--version` on `ngvm`, `via`, `verdict`, `detect`, `dispatch`.
+- **Tenants**: `ngvm tenant new` keeps partial answers and resumes, `--like <project>` takes the
+  answers of a tenant, reads the cluster (`kubectl`, unless `--no-kubectl`), says where it is and
+  what each answer is for; `ngvm tenant rename-variables` moves `A2VM_` variables to `NGVM_`;
+  `docs/tenants.md` for a workstation (WSL) and a run by hand.
+- **Hosts the collector cannot reach**: `deploy/collector/blob/` — the hosts push their Trivy scan
+  to an Azure Blob container, the collector fetches it before its file-import connector
+  (`docs/collectors.md` §7).
+- **Relay hours**: the shared intelligence service skips its refreshes in one line while the relay
+  is off and tries again every 30 minutes; the new CVEs answer 503 with the reason
+  (`deploy/relay/README.md`).
+
+**Upgrade**: `ref` and `NGVM_REF` to `v0.34.1`, the collectors' image to `detect:v0.34.1`
+(`systemctl daemon-reload`, no restart). The portal first: `verdict db init` (schema 8), then the
+tenants. Before moving a tenant, check `NGVM_LLM_BASE_URL`, `NGVM_INTEL_URL` and `NGVM_RELAY_URL`
+against the new checks (an internal address over http: its suffix in `NGVM_HTTP_ALLOWED_HOSTS`).
+
 ## v0.34.0 — 2026-11-30
 
 - **NGVM in Teams through Copilot Studio** (`docs/copilot.md`): the analysts ask NGVM in Teams or

@@ -181,6 +181,11 @@ class Service:
             value = data.get(name)
             if isinstance(value, kind) and not isinstance(value, bool):
                 entry[name] = value[:120] if isinstance(value, str) else value
+        said = data.get("summary")  # v0.34.1: a few lines of the step's log, strings only
+        if isinstance(said, list):
+            lines = [x[:200] for x in said if isinstance(x, str)][:6]
+            if lines:
+                entry["summary"] = lines
         if isinstance(entry.get("outputs"), dict):  # files and bytes of what the step wrote
             entry["outputs"] = {
                 k: v for k, v in entry["outputs"].items() if k in ("files", "bytes", "truncated") and isinstance(v, int)

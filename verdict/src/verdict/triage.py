@@ -40,6 +40,7 @@ from ngvm.models import (
     REJECTED,
     Assessed,
     Asset,
+    Attribute,
     ClientProfile,
     CvssMetric,
     Finding,
@@ -53,7 +54,7 @@ from ngvm.models import (
 )
 
 from .llm_tasks import assess_ssvc_inputs
-from .policy import Policy, delivery_decision
+from .policy import Policy, delivery_decision, escalate
 from .rationale import llm_rationale, template_rationale
 
 
@@ -189,6 +190,23 @@ def run_asset(asset: Asset) -> dict[str, Any]:
     }
 
 
+def mission_origin(mission: Attribute, wellbeing: Attribute) -> tuple[str, str]:
+    """(source, note) of Mission & well-being (v0.34.1): `asset-profile` when both are declared,
+    `assumed` when either is a default (worst case or the client's default assumption), else where
+    they come from (`rule`, `cmdb`, a source; two joined by `+` when they differ). The note gives
+    each value with its origin; before v0.34.1 everything not declared read `asset-inventory`."""
+    pair = f"{mission.value}/{wellbeing.value}"
+    if mission.source == wellbeing.source == "declared":
+        return "asset-profile", pair
+    if mission.assumed or wellbeing.assumed:
+        source = "assumed"
+    elif mission.source == wellbeing.source:
+        source = mission.source
+    else:
+        source = f"{mission.source}+{wellbeing.source}"
+    return source, f"{pair}: mission {attribute_origin(mission)}, well-being {attribute_origin(wellbeing)}"
+
+
 class Triage:
     def __init__(self, settings: Settings, llm: LlmClient | None = None):
         self.settings = settings
@@ -198,6 +216,9 @@ class Triage:
         self.llm_errors_in_row = 0
         self.llm_timeouts = 0  # questions not answered in time in this run (v0.28.0)
         self.llm_stopped: str | None = None  # why the LLM is no longer used in this run
+        # v0.34.1: the findings EPSS had raised in the previous run (finding ids): inside the range
+        # they keep the raise (hysteresis); set by `verdict run` from the previous triage.json.
+        self.epss_held: set[str] = set()
         self._inputs: dict[str, CveInputs] = {}
         self._decisions: dict[tuple, str] = {}
         self._raised: dict[tuple, CveInputs] = {}
@@ -395,7 +416,8 @@ class Triage:
             inputs.exploitation.value, inputs.automatable.value, inputs.technical_impact.value, mwi
         )
         bod = ssvc.bod_timeline(record.in_kev, exposed, inputs.automatable.value, inputs.technical_impact.value)
-        delivery, reasons = delivery_decision(decision, bod, record.epss, self.policy)
+        held = (finding.id or f"{record.cve_id}@{asset.id}") in self.epss_held
+        delivery, reasons, escalations = escalate(decision, bod, record.epss, self.policy, held)
         origin = {"worst case": "worst case", "client default": "client's default assumption"}
         assumptions = [
             f"{label}: {attr.value} ({origin.get(attr.note, attr.note)})"
@@ -420,7 +442,7 @@ class Triage:
         if on_path:  # v0.32.0: an exploitable finding on the way to a critical asset is always reviewed
             review.append(on_path)
             asks = True
-        mission_source = "asset-profile" if {mission.source, wellbeing.source} <= {"declared"} else "asset-inventory"
+        mission_source, mission_note = mission_origin(mission, wellbeing)
         row = TriageRow(
             client_id=profile.id,
             cve_id=record.cve_id,
@@ -433,7 +455,7 @@ class Triage:
             exploitation=inputs.exploitation,
             automatable=inputs.automatable,
             technical_impact=inputs.technical_impact,
-            mission_wellbeing=Assessed(mwi, mission_source, f"{mission.value}/{wellbeing.value}"),
+            mission_wellbeing=Assessed(mwi, mission_source, mission_note),
             publicly_exposed=exposed,
             in_kev=record.in_kev,
             epss=record.epss,
@@ -444,6 +466,7 @@ class Triage:
             bod_timeline=bod,
             delivery_decision=delivery,
             reasons=reasons,
+            escalations=escalations,
             needs_review=asks,
             review_reasons=review,
             description=record.description,
@@ -474,7 +497,7 @@ class Triage:
         if key not in self._decisions:
             decision = ssvc.coordinator_decision(exploitation, automatable, impact, mwi)
             bod = ssvc.bod_timeline(kev, exposed, automatable, impact)
-            self._decisions[key] = delivery_decision(decision, bod, epss, self.policy)[0]
+            self._decisions[key] = delivery_decision(decision, bod, epss, self.policy)[0]  # no hysteresis here
         return self._decisions[key]
 
     def _decisive(self, inputs: CveInputs, record: VulnRecord, exposure, mission, wellbeing, mwi: str,

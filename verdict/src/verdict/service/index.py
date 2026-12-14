@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ngvm import sla
 
+from ..policy import describe_escalation, escalated_by
 from . import chokepoints, ssvcgraph
 
 LEVELS = ("ACT", "ATTEND", "TRACK")
@@ -115,6 +116,9 @@ def compact(row: dict[str, Any]) -> dict[str, Any]:
         "sla_due": sla_due(row),
         # v0.33.0: the reference of the accepted risk, "" without (the finding leaves the tickets)
         "risk_accepted": (row.get("risk_accepted") or {}).get("id", ""),
+        # v0.34.1: the rules that raised the decision above its SSVC outcome ("" when none), and why
+        "raised_by": escalated_by(row.get("escalations")),
+        "raised": [describe_escalation(e) for e in row.get("escalations") or []],
     }
 
 

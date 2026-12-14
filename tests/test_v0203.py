@@ -19,12 +19,12 @@ CHART = ROOT / "deploy" / "charts" / "ngvm-portal"
 def test_every_reporting_database_of_a_run(tmp_path):
     secrets = tmp_path / "secrets"
     secrets.mkdir()
-    (secrets / "reporting-dsn-client").write_text("postgresql://w:pw@portal.client.example/ngvm")
+    (secrets / "reporting-dsn-client").write_text("postgresql://w:not-a-real-password@portal.client.example/ngvm")
     (secrets / "reporting-ca-client").write_text("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")
     (secrets / "reporting-dsn-empty").write_text("")
     env = {
-        "NGVM_REPORTING_DSN": "host=ops.example.org dbname=ngvm user=w password=pw",
-        "NGVM_REPORTING_DSN_LAB": "host=lab.example.org dbname=ngvm user=w password=pw",
+        "NGVM_REPORTING_DSN": "host=ops.example.org dbname=ngvm user=w password=not-a-real-password",
+        "NGVM_REPORTING_DSN_LAB": "host=lab.example.org dbname=ngvm user=w password=not-a-real-password",
         "NGVM_REPORTING_TARGETS_DIR": str(secrets),
     }
     found = dict(db.targets(env))

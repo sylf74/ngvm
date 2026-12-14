@@ -1,0 +1,46 @@
+#!/bin/bash
+# SPDX-License-Identifier: LicenseRef-ngvm-proprietary
+# On the collector (v0.34.1, docs/collectors.md §7): download the Trivy results the hosts put in the
+# Blob container, into the folder of the file-import connector, then delete each blob downloaded.
+# Run before the connector (ExecStartPre of its unit, blob.conf). Only plain <name>.json blobs are
+# taken; the SAS (stored access policy read, list, delete: rld) is read from a file, never printed.
+#
+# ngvm-fetch-trivy-blob <container URL> <SAS file> <import folder> [owner uid]
+set -euo pipefail
+
+URL="${1:?container URL, https://<account>.blob.core.windows.net/<container>}"
+SAS_FILE="${2:?file holding the SAS}"
+DIR="${3:?the folder of the file-import connector}"
+OWNER="${4:-10001}"
+[ -r "$SAS_FILE" ] || { echo "ngvm-fetch-trivy-blob: $SAS_FILE is not readable" >&2; exit 2; }
+SAS="$(tr -d '\r\n' < "$SAS_FILE")"
+SAS="${SAS#\?}"
+mkdir -p "$DIR"
+
+names="$(curl -sS --fail --retry 3 "$URL?restype=container&comp=list&$SAS" \
+  | grep -o '<Name>[^<]*</Name>' | sed -e 's/<Name>//' -e 's#</Name>##')" || {
+  echo "ngvm-fetch-trivy-blob: the container could not be listed" >&2; exit 1; }
+
+got=0
+for name in $names; do
+  case "$name" in
+    -*|*/*|*..*) echo "ngvm-fetch-trivy-blob: skipped '$name' (not a plain name)" >&2; continue ;;
+  esac
+  if ! printf '%s' "$name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*\.json$'; then
+    echo "ngvm-fetch-trivy-blob: skipped '$name' (not <host>.json)" >&2
+    continue
+  fi
+  tmp="$DIR/.$name.part"
+  if curl -sS --fail --retry 3 "$URL/$name?$SAS" -o "$tmp"; then
+    chown "$OWNER:$OWNER" "$tmp"
+    chmod 0644 "$tmp"
+    mv -f "$tmp" "$DIR/$name"
+    curl -sS --fail -X DELETE "$URL/$name?$SAS" -o /dev/null \
+      || echo "ngvm-fetch-trivy-blob: $name downloaded, not deleted (it comes again next time)" >&2
+    got=$((got + 1))
+  else
+    rm -f "$tmp"
+    echo "ngvm-fetch-trivy-blob: $name not downloaded" >&2
+  fi
+done
+echo "ngvm-fetch-trivy-blob: $got file(s) fetched"

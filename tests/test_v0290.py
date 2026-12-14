@@ -254,11 +254,11 @@ def test_the_dispatch_step_names_the_publish_step_as_the_cause() -> None:
 def test_a_dsn_to_a_namespace_that_no_longer_exists_stops_the_deployment(tmp_path) -> None:
     from .test_v0273 import _check
 
-    dsn = "postgresql://ngvm_writer:pw-0123456789@portal-portal-db-rw.old-portal:5432/ngvm"
+    dsn = "postgresql://ngvm_writer:not-a-real-password-0123@portal-portal-db-rw.old-portal:5432/ngvm"
     done = _check(tmp_path, NGVM_REPORTING_DSN_K8S=dsn)
     assert done.returncode == 1
     assert "ERROR NGVM_REPORTING_DSN_K8S points at portal-portal-db-rw.old-portal" in done.stderr
-    assert "no namespace old-portal" in done.stderr and "pw-0123456789" not in done.stdout + done.stderr
+    assert "no namespace old-portal" in done.stderr and "not-a-real-password-0123" not in done.stdout + done.stderr
     done = _check(tmp_path, NGVM_RELAY_URL="http://relay.lan:3128", NGVM_INTEL_URL="https://intel.xn--p1ai")
     assert done.returncode == 0 and done.stderr == ""  # a top-level domain: outside, left alone
 

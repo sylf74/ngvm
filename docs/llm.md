@@ -14,7 +14,7 @@ CI/CD variables of the group or of the tenant project (passed to the cluster by 
 | Variable | Setting | Values |
 | --- | --- | --- |
 | `NGVM_LLM_ENABLED` | `llm.enabled` | `true` once the endpoint answers |
-| `NGVM_LLM_BASE_URL` | `llm.base_url` | the endpoint(s), `http://llm.lab.example:8000/v1`; several comma-separated (LLD triage §7.1) |
+| `NGVM_LLM_BASE_URL` | `llm.base_url` | the endpoint(s), `https://llm.lab.example.org/v1` or `http://192.0.2.103:8000/v1`; several comma-separated (LLD triage §7.1); `http` only to an internal host (below) |
 | `NGVM_LLM_MODEL` | `llm.model` | the model's name as the server serves it |
 | `NGVM_LLM_FAMILY` | `llm.family` | `qwen3`, `gemma`, `gpt-oss`, `mistral`, `generic`; empty: found from the model's name |
 | `NGVM_LLM_REASONING` | `llm.reasoning` | `off`, `low`, `medium`, `high`; empty: the model's default |

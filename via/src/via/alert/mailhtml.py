@@ -73,7 +73,11 @@ def headline(title: str) -> str:
 def subject(text: str, entry: dict[str, Any], lang: str = "en", fallback: str = "") -> str:
     """`[Alert] <title>`: the kind as the client reads it, then the title."""
     title = next((line[2:].strip() for line in text.splitlines() if line.startswith("# ")), fallback)
-    return f"[{t(lang, 'kind.subject.' + kind_of_entry(entry))}] {headline(title)}"
+    kind = f"[{t(lang, 'kind.subject.' + kind_of_entry(entry))}]"
+    if entry.get("update"):  # v0.34.1: an update of an alert sent before; its title has both marks
+        kind = f"[{t(lang, 'kind.update')}] {kind}"
+        title = headline(title)
+    return f"{kind} {headline(title)}"
 
 
 # -- the blocks -------------------------------------------------------------------------------------

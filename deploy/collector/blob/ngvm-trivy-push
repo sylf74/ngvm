@@ -1,0 +1,34 @@
+#!/bin/bash
+# SPDX-License-Identifier: LicenseRef-ngvm-proprietary
+# On a host the collector cannot reach (v0.34.1, docs/collectors.md §7): scan the host's packages with
+# Trivy as the collector's SSH method does, and put the result in an Azure Blob container, as
+# <short host name>.json. The collector fetches the container (ngvm-fetch-trivy-blob) and imports the
+# files (connector file-import, source trivy). The host name is the file's name: keep it the asset's.
+#
+# /etc/default/ngvm-trivy-push: NGVM_BLOB_URL=https://<account>.blob.core.windows.net/<container>
+# The SAS of the stored access policy that may write (cw), in the file NGVM_BLOB_SAS_FILE (0600).
+set -euo pipefail
+
+: "${NGVM_BLOB_URL:?set in /etc/default/ngvm-trivy-push}"
+SAS_FILE="${NGVM_BLOB_SAS_FILE:-/home/ngvm/.ngvm-sas}"
+NAME="$(hostname -s)"
+case "$NAME" in
+  ""|-*|*[!A-Za-z0-9._-]*) echo "ngvm-trivy-push: host name '$NAME' cannot be a file name" >&2; exit 2 ;;
+esac
+[ -r "$SAS_FILE" ] || { echo "ngvm-trivy-push: $SAS_FILE is not readable" >&2; exit 2; }
+SAS="$(tr -d '\r\n' < "$SAS_FILE")"
+SAS="${SAS#\?}"
+
+OUT="$(mktemp -d)"
+trap 'rm -rf "$OUT"' EXIT
+# The options of the collector's SSH method (detect/collect.py TRIVY_HOST): OS packages only, the
+# storage of containers and VMs skipped, at the lowest priority.
+nice -n 19 ionice -c3 trivy rootfs --quiet --timeout 15m --format json --scanners vuln --pkg-types os \
+  --skip-dirs '/var/lib/containers' --skip-dirs '/var/lib/docker' --skip-dirs '/var/lib/containerd' \
+  --skip-dirs '/var/lib/kubelet' --skip-dirs '/var/lib/rancher' --skip-dirs '/var/lib/libvirt' \
+  --skip-dirs '/var/lib/lxc' --skip-dirs '/run/containers' --skip-dirs '/home/*/.local/share/containers' \
+  --output "$OUT/$NAME.json" /
+
+curl -sS --fail --retry 3 -X PUT -H "x-ms-blob-type: BlockBlob" -H "Content-Type: application/json" \
+  --data-binary "@$OUT/$NAME.json" "$NGVM_BLOB_URL/$NAME.json?$SAS" -o /dev/null
+echo "pushed $NAME.json"

@@ -68,6 +68,7 @@ from .inventory import Inventory
 STATE_VERSION = 2
 SEEN_KEEP = 3000  # ids remembered per source
 REALERT_DAYS = 14
+ALERTED_KEEP_DAYS = 400  # v0.34.1: a CVE alerted is remembered this long (was 60 days)
 
 
 @dataclass
@@ -84,6 +85,9 @@ class State:
     radar: dict[str, Any] = field(default_factory=dict)  # the radar's events (v0.22.0, alert.radar)
     gti: dict[str, Any] = field(default_factory=dict)  # v0.29.3: the GTI calls of the day, across passages
     alerted_about: dict[str, str] = field(default_factory=dict)  # v0.29.3: CVE -> title of its last alert
+    # v0.34.1: CVE -> what its last alert said: assets touched, fixes known, KEV. A CVE alerted once
+    # comes back only on a material change, as an update; the 14 days no longer free it by themselves.
+    alerted_facts: dict[str, dict[str, Any]] = field(default_factory=dict)
     last: dict[str, Any] = field(default_factory=dict)  # v0.29.3: the last passage: at, outcome, items, alerts
 
     @classmethod
@@ -104,13 +108,14 @@ class State:
             radar=data.get("radar", {}),
             gti=data.get("gti", {}),
             alerted_about=data.get("alerted_about", {}),
+            alerted_facts=data.get("alerted_facts", {}),
             last=data.get("last", {}),
         )
 
     def save(self) -> None:
         assert self.path
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        cutoff = (dt.date.today() - dt.timedelta(days=60)).isoformat()
+        cutoff = (dt.date.today() - dt.timedelta(days=ALERTED_KEEP_DAYS)).isoformat()
         data = {
             "version": STATE_VERSION,
             "kev": sorted(self.kev),
@@ -120,6 +125,7 @@ class State:
             "marks": self.marks,
             "alerted": {c: d for c, d in self.alerted.items() if d >= cutoff},
             "alerted_about": {c: v for c, v in self.alerted_about.items() if self.alerted.get(c, "") >= cutoff},
+            "alerted_facts": {c: v for c, v in self.alerted_facts.items() if self.alerted.get(c, "") >= cutoff},
             "failures": self.failures,
             "radar": self.radar,
             "gti": self.gti,
@@ -199,6 +205,9 @@ class Alert:
     # product), and those already alerted ({cve: {"on": date, "title": ...}}).
     on_assets: list[str] = field(default_factory=list)
     already: dict[str, dict[str, str]] = field(default_factory=dict)
+    # v0.34.1: an alert on CVEs alerted before, sent because something material changed for the
+    # client: the changes, worded (a new CVE, a new asset, a new fix, KEV). Empty for a new alert.
+    update: list[str] = field(default_factory=list)
 
     @property
     def marked(self) -> bool:
@@ -612,10 +621,10 @@ def relevant(
     assets = {a.id: a for a in profile.assets}
     level_wanted = profile.alerts.get("level", "urgent")
     alerts = []
+    facts: dict[str, dict[str, Any]] = {}
     for it in items:
         recs = [with_vendor_status(records[c], it) for c in it.cves if c in records]
-        if state and it.origin != "kev" and it.cves and all(state.recently_alerted(c) for c in it.cves):
-            continue  # already alerted from another source; KEV (now exploited) is the exception
+        # v0.34.1: a CVE alerted before is not dropped here: what changed is known once its assets are
         detection = scanner.scan(profile, recs) if recs else None
         findings = list(detection.findings) if detection else []
         by_name = product_matches(item_texts(it, recs), profile)
@@ -641,8 +650,21 @@ def relevant(
             if any(not m.startswith("watchlist:") for m in named):
                 touched.add(r.cve_id)
         on_assets = [c for c in it.cves if c in touched]
-        if state and it.origin != "kev" and on_assets and all(state.recently_alerted(c) for c in on_assets):
-            continue  # v0.29.3: what touches the assets was alerted already; the rest touches none
+        asset_ids = sorted(
+            {f.asset_ref for f in findings}
+            | {a.id for a, _ in detected}
+            | {a.id for a, _ in exposed_by_packages}
+            | {a.id for a, _ in possible}
+            | {m for m in by_name if not m.startswith("watchlist:")}
+        )
+        fixes = sorted(set(it.publication.fixes if it.publication else []))
+        update: list[str] = []
+        known = [c for c in (on_assets or it.cves) if state and c in state.alerted]
+        if state and it.origin != "kev" and known:
+            # v0.34.1: CVEs alerted before come back only on a material change for the client
+            update = changes(state, on_assets or it.cves, asset_ids, fixes, {r.cve_id for r in recs if r.in_kev})
+            if not update:
+                continue  # nothing new for the client: a revision, another source, the same facts
         already = {
             c: {"on": state.alerted[c], "title": state.alerted_about.get(c, "")}
             for c in on_assets
@@ -671,7 +693,9 @@ def relevant(
         if exposed and any(_critical(r) for r in rel):
             reasons.append("exposed_critical")
         level = "urgent" if reasons else "info"
-        if level == "info" and level_wanted != "all":
+        if update and not any(x.startswith("KEV") for x in update):
+            level = "info"  # v0.34.1: an update is not a new urgent alert, unless it enters KEV
+        if level == "info" and level_wanted != "all" and not update:
             continue
         alerts.append(
             Alert(
@@ -690,18 +714,51 @@ def relevant(
                 possible=possible,
                 on_assets=on_assets,
                 already=already,
+                update=update,
             )
         )
+        facts[alerts[-1].id] = {"assets": asset_ids, "fixes": fixes, "kev": sorted(r.cve_id for r in recs if r.in_kev)}
     alerts = gather_bursts(alerts, profile.id)
     if state:
         today = dt.date.today().isoformat()
         for a in alerts:
             # v0.29.3: an advisory's CVEs that touch no asset are not taken as alerted: a later alert
             # that concerns them is not held back.
+            f = facts.get(a.id) or {}
             for c in a.on_assets if a.marked else a.item.cves:
                 state.alerted[c] = today
                 state.alerted_about[c] = a.item.title[:200]
+                before = state.alerted_facts.get(c) or {}
+                state.alerted_facts[c] = {
+                    "assets": sorted(set(before.get("assets") or []) | set(f.get("assets") or [])),
+                    "fixes": sorted(set(before.get("fixes") or []) | set(f.get("fixes") or [])),
+                    "kev": bool(before.get("kev")) or c in (f.get("kev") or []),
+                }
     return alerts
+
+
+def changes(state: State, cves: list[str], assets: list[str], fixes: list[str], kev: set[str]) -> list[str]:
+    """What is new for the client against the last alerts of these CVEs (v0.34.1): a CVE never
+    alerted, an asset not named before, a fix not known before, a CVE entering KEV. [] = nothing."""
+    out: list[str] = []
+    new_cves = [c for c in cves if c not in state.alerted]
+    if new_cves:
+        out.append("new CVE: " + ", ".join(new_cves[:6]))
+    before = [state.alerted_facts.get(c) for c in cves if c in state.alerted]
+    if any(b is None for b in before):  # alerted before v0.34.1: no facts kept, only a new CVE counts
+        return out
+    seen_assets = {a for b in before for a in b.get("assets") or []}
+    seen_fixes = {f for b in before for f in b.get("fixes") or []}
+    new_assets = [a for a in assets if a not in seen_assets]
+    if new_assets:
+        out.append("new asset: " + ", ".join(new_assets[:6]))
+    new_fixes = [f for f in fixes if f not in seen_fixes]
+    if new_fixes:
+        out.append("new fix: " + "; ".join(new_fixes[:3]))
+    entered = sorted(c for c in kev if c in state.alerted and not (state.alerted_facts.get(c) or {}).get("kev"))
+    if entered:
+        out.append("KEV: " + ", ".join(entered[:6]) + " now known exploited")
+    return out
 
 
 BURST_MIN = 5  # v0.28.2: weak alerts on one product and the same assets, gathered from this many

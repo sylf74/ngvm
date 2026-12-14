@@ -294,6 +294,8 @@ def cmd_watch(args: argparse.Namespace) -> int:
                            for e in fiche.facts.get("sources") or []],
                 "timezone": alert.timezone,
             }  # fmt: skip
+            if alert.update:  # v0.34.1: an update of an alert sent before, and what changed
+                entry["update"] = list(alert.update)
             entry["mail"], entry["mail_why"] = kinds.mail_decision(alert, profile)  # v0.29.1
             if alert.radar:  # published to the shared service once validated
                 event = state.radar["events"][alert.radar["id"]]

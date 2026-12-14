@@ -524,6 +524,71 @@ Once the collector pushes, the whole chain runs from the collector to the decisi
    missing on one side explains a difference; anything else is worth a look before the GitLab
    schedule is switched off (`docs/kubernetes.md` §3).
 
+## 7. Hosts the collector cannot reach: push through Azure Blob (v0.34.1)
+
+A host outside the collector's networks (a cloud VM, no SSH from the collector, the collector going
+out only through an HTTPS proxy) scans itself and puts its result in a Blob container; the
+collector fetches the container and imports the files. Nothing is open towards the host.
+
+```
+host (Trivy, daily) ── HTTPS PUT <host>.json ──▶ Blob container ◀── HTTPS list, get, delete ── collector
+                                                                     └▶ file-import (source trivy)
+```
+
+**The container and its two stored access policies** (an Azure administrator, once). The SAS of a
+policy can be revoked by deleting the policy, without touching the account's keys:
+
+```bash
+ACCOUNT=<storage account>
+az storage container create --account-name "$ACCOUNT" --name ngvm-trivy --auth-mode login
+az storage container policy create --account-name "$ACCOUNT" --container-name ngvm-trivy --name vm-write --permissions cw --expiry 2027-12-01T00:00Z
+az storage container policy create --account-name "$ACCOUNT" --container-name ngvm-trivy --name collector-read --permissions rld --expiry 2027-12-01T00:00Z
+az storage container generate-sas --account-name "$ACCOUNT" --name ngvm-trivy --policy-name vm-write --https-only -o tsv > vm-write.sas
+az storage container generate-sas --account-name "$ACCOUNT" --name ngvm-trivy --policy-name collector-read --https-only -o tsv > collector-read.sas
+```
+
+(The Windows `az` of WSL ends its lines with `\r`: `tr -d '\r'`. The `.sas` files are secrets:
+copy them where they go, then delete them.)
+
+**On each host** (`deploy/collector/blob/`): Trivy from Aqua's package repository, an account
+`ngvm` without a login, the script and its timer:
+
+```bash
+sudo install -m 0755 ngvm-trivy-push /usr/local/bin/ngvm-trivy-push
+sudo install -m 0644 ngvm-trivy-push.service ngvm-trivy-push.timer /etc/systemd/system/
+echo 'NGVM_BLOB_URL=https://<account>.blob.core.windows.net/ngvm-trivy' | sudo tee /etc/default/ngvm-trivy-push
+sudo install -m 0600 -o ngvm vm-write.sas /home/ngvm/.ngvm-sas
+sudo systemctl daemon-reload && sudo systemctl enable --now ngvm-trivy-push.timer
+sudo systemctl start ngvm-trivy-push.service && journalctl -u ngvm-trivy-push.service -n 5 --no-pager
+```
+
+The file is `<short host name>.json`: **the host name is the file's name**, and the asset's name in
+NGVM. A file carries no address, so such a host is not matched with another source by its address:
+keep its name the one the other sources use.
+
+**On the collector**: the fetch script, the SAS (root, 0600), a file-import connector and the
+drop-in that fetches before the connector runs:
+
+```bash
+sudo install -m 0755 ngvm-fetch-trivy-blob /usr/local/bin/ngvm-fetch-trivy-blob
+sudo install -m 0600 collector-read.sas /etc/ngvm/collector/blob-sas
+sudo mkdir -p /etc/systemd/system/ngvm-collector@<connector>.service.d
+sudo install -m 0644 blob.conf /etc/systemd/system/ngvm-collector@<connector>.service.d/blob.conf
+sudo systemctl daemon-reload
+```
+
+with, in the collector's configuration, `{name: <connector>, type: file-import, source: trivy,
+folder: /var/lib/ngvm/import/trivy}`; edit `blob.conf` for the container's URL and, if the
+collector goes out through a proxy, its `https_proxy`. The script takes only plain `<host>.json`
+blobs, writes them owned by the collector's user (10001), and deletes each blob once downloaded.
+
+**The order of the day.** The hosts push at 00:30 UTC (randomised over 15 minutes); a host
+stopped at night pushes when it starts (`Persistent=true`). The collector's fetch must come after
+the pushes, and the daily run after the fetch: with hosts stopped at night, put the connector's
+timer after they start (e.g. 07:50 and 08:05 UTC) and the daily run after it. Otherwise the run
+finds the files of the day before, then nothing for 30 hours: `collect` leaves the source out
+(older than `max_age_hours`) and the run page says so.
+
 ## Qualifying a connector (v0.33.0)
 
 Before the first real reading of a tool, `detect probe <kind> --config <settings>` makes the

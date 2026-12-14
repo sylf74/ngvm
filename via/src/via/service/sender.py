@@ -135,14 +135,15 @@ def _word(a, work: Path, lang: str, text: str, profile, profile_path: str, attac
     """The Word file (and PDF) of the alert in `lang`: the facts of that language (the watch's
     context file), the prose of the sheet validated in it, the template of that language."""
     ctx_files = a.get("ctx") or {}
-    if not a.get("docx") or not ctx_files or not {"docx", "pdf"} & set(attach):
-        return [work / a["docx"]] if a.get("docx") and "docx" in attach and not ctx_files else []
-    name = ctx_files.get(lang) or ctx_files.get("en")
+    docx = word.checked_name(a["docx"], ".docx") if a.get("docx") else ""  # v0.34.1: never a path
+    if not docx or not ctx_files or not {"docx", "pdf"} & set(attach):
+        return [work / docx] if docx and "docx" in attach and not ctx_files else []
+    name = word.checked_name(ctx_files.get(lang) or ctx_files.get("en"), ".json")
     ctx = json.loads((work / name).read_text(encoding="utf-8"))
     ctx = word.with_text(ctx, text, lang if name == ctx_files.get(lang) else "en")
     ctx["date"] = today()
     template = template_of(profile, profile_path, lang)
-    out = word.render(template, ctx, work / lang / a["docx"])
+    out = word.render(template, ctx, work / lang / docx)
     files = [out] if "docx" in attach else []
     if "pdf" in attach:
         files.append(word.to_pdf(out, work / lang / "pdf"))

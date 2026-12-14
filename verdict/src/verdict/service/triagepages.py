@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import quote, urlencode
 
+from ..policy import describe_escalation
 from .pages import Safe, badge, card, esc, kpi, shell, span, warn
 from .ssvcgraph import COLUMNS, path_of
 
@@ -259,7 +260,7 @@ def _assessed(label: str, a: Any) -> str:
         return f"<tr><td>{esc(label)}</td><td class='v'>{esc(a)}</td><td></td></tr>"
     source = a.get("source", "")
     note = a.get("note", "")
-    kind = "estimated" if source in ("cvss-heuristic", "llm", "default", "references") else ""
+    kind = "estimated" if source in ("cvss-heuristic", "llm", "default", "references", "assumed") else ""
     return (
         f"<tr><td>{esc(label)}</td><td class='v'>{esc(a.get('value'))}</td>"
         f"<td>{esc(source)}{' — ' + esc(note) if note else ''}"
@@ -292,6 +293,13 @@ def _decision(d: dict[str, Any], graph: dict[str, Any]) -> str:
         ]
     )
     reasons = "".join(f"<li>{esc(r)}</li>" for r in d.get("reasons") or [])
+    raised = d.get("escalations") or []  # v0.34.1: a decision raised by a rule says so
+    banner = (
+        "<p class='note'>" + badge("raised", "controlled") + " <b>Decision raised by the policy</b> (SSVC outcome "
+        f"{esc(d.get('ssvc_decision'))}): " + "; ".join(esc(describe_escalation(e)) for e in raised) + "</p>"
+        if raised
+        else ""
+    )
     review = "".join(f"<li>{esc(r)}</li>" for r in d.get("review_reasons") or [])
     spent = kpi(
         [
@@ -307,7 +315,8 @@ def _decision(d: dict[str, Any], graph: dict[str, Any]) -> str:
         f"<h2>{esc(d.get('cve_id'))} on {esc(d.get('asset_id'))} {badge(level, LEVEL_CLASS.get(level, ''))}"
         f"{' ' + badge('for review', 'controlled') if d.get('needs_review') else ''}</h2>"
         f"<p class='note'>{esc(d.get('asset_description'))}</p>"
-        "<h3>Its path through the SSVC tree, over the run's</h3>"
+        + banner
+        + "<h3>Its path through the SSVC tree, over the run's</h3>"
         + svg(graph, path_of(d), link_level=False)
         + "<div class='cards'>"
         + card("The inputs", "each value and where it comes from", inputs, grow="2 1 520px")

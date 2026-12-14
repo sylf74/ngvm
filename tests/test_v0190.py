@@ -102,7 +102,7 @@ class FakeItop:
         form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
         payload = json.loads(form["json_data"])
         self.requests.append({"form": form, "payload": payload, "url": str(request.url)})
-        if form["auth_pwd"] != "s3cret":
+        if form["auth_pwd"] != "not-a-real-password":
             return httpx.Response(200, json={"code": 1, "message": "Invalid login", "objects": None})
         cls = payload["key"].split()[1]
         return httpx.Response(200, json={"code": self.code, "message": "Found", "objects": ITEMS.get(cls, {})})
@@ -110,7 +110,7 @@ class FakeItop:
 
 def _cfg(tmp_path, **kw) -> ItopConfig:
     password = tmp_path / "itop-password"
-    password.write_text("s3cret\n")
+    password.write_text("not-a-real-password\n")
     return ItopConfig.from_dict(
         {"url": "https://itop.example.org", "user": "ngvm", "password_file": str(password), **kw}
     )

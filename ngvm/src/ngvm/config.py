@@ -12,7 +12,7 @@ import os
 import re
 import sys
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -240,10 +240,142 @@ def _coerce(current: Any, raw: str) -> Any:
 
 
 def _fill(obj: Any, data: dict[str, Any], section: str) -> None:
+    # v0.34.1: only the declared fields; hasattr also let `__class__` or a method name through.
+    declared = {f.name for f in fields(obj)}
     for key, value in (data or {}).items():
-        if not hasattr(obj, key):
+        if key not in declared:
             raise ValueError(f"settings: unknown key {section}.{key}")
         setattr(obj, key, value)
+
+
+# --- v0.34.1: the values, checked when the settings are read ------------------------------------
+# A service refuses to start on a value it cannot use safely; the message names the setting (and
+# its variable), never the value, which may be a secret or a URL with credentials.
+
+PUBLIC_SOURCE_URLS = ("cve_record_url", "delta_log_url", "kev_url", "epss_url", "certfr_url", "redhat_url", "osv_url")
+INTERNAL_SUFFIXES = (".svc", ".cluster.local", ".local", ".lan", ".internal", ".intra", ".home.arpa", ".localhost")
+_HOST = re.compile(
+    r"[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?(?:\.[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?)*"
+)
+FAMILY_VALUES = ("", "qwen3", "gemma", "gpt-oss", "mistral", "generic")
+REASONING_VALUES = ("", "off", "low", "medium", "high")
+THINKING_VALUES = ("", "on", "off")
+# (section, key): (minimum, maximum); None = no bound
+BOUNDS: dict[tuple[str, str], tuple[float | None, float | None]] = {
+    ("sources", "timeout_seconds"): (1, 3600),
+    ("sources", "cve_cache_hours"): (0, None),
+    ("sources", "feed_cache_hours"): (0, None),
+    ("sources", "fetch_workers"): (1, 64),
+    ("sources", "gti_cache_hours"): (0, None),
+    ("sources", "gti_workers"): (1, 64),
+    ("sources", "gti_max_calls"): (0, None),
+    ("sources", "gti_daily_calls"): (0, None),
+    ("sources", "gti_missing_hours"): (0, None),
+    ("sources", "packages_cache_hours"): (0, None),
+    ("llm", "timeout_seconds"): (1, 3600),
+    ("llm", "max_retries"): (0, 10),
+    ("llm", "max_calls"): (0, None),
+    ("llm", "max_consecutive_errors"): (1, 1000),
+    ("llm", "max_timeouts"): (0, 1000),
+    ("llm", "parallel"): (1, 64),
+    ("llm", "cache_days"): (0, None),
+}
+_VARIABLES = {v: k for k, v in _ENV_OVERRIDES.items()}
+
+
+def _name(section: str, key: str) -> str:
+    var = _VARIABLES.get((section, key))
+    return f"{section}.{key}" + (f" (NGVM_{var})" if var else "")
+
+
+def _internal(host: str, allowed: tuple[str, ...]) -> bool:
+    """A host reached without leaving the client's or the cluster's network: a loopback or private
+    address, a single-label name, a `<service>.<namespace>` name, an internal suffix, or one of
+    `NGVM_HTTP_ALLOWED_HOSTS`."""
+    import ipaddress
+
+    host = host.strip("[]").lower().rstrip(".")
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_loopback or ip.is_private or ip.is_link_local
+    except ValueError:
+        pass
+    labels = host.split(".")
+    if len(labels) == 1 or host.endswith(INTERNAL_SUFFIXES + allowed):
+        return True
+    # `<service>.<namespace>`: a namespace is not a top-level domain (it has a dash or a digit)
+    return len(labels) == 2 and bool(re.search(r"[-0-9]", labels[1]))
+
+
+def _check_url(value: str, name: str, internal_http: bool, allowed: tuple[str, ...]) -> None:
+    from urllib.parse import urlsplit
+
+    try:
+        parts = urlsplit(value)
+        host = parts.hostname or ""
+        _ = parts.port
+    except ValueError as exc:
+        raise ValueError(f"settings: {name} is not a valid URL") from exc
+    if parts.scheme not in ("https", "http") or not host:
+        raise ValueError(f"settings: {name} must be an https URL with a host")
+    if parts.username or parts.password:
+        raise ValueError(f"settings: {name} must not carry credentials (use the token or key file)")
+    if parts.scheme == "http" and not (internal_http and _internal(host, allowed)):
+        where = "an internal host" if internal_http else "nothing"
+        raise ValueError(
+            f"settings: {name} must use https (http is accepted for {where}; "
+            "an internal domain of the client goes in NGVM_HTTP_ALLOWED_HOSTS)"
+        )
+
+
+def validate(settings: Settings, environ: Mapping[str, str] | None = None) -> None:
+    """Refuse values a service cannot use safely (v0.34.1): URLs (https, or http to an internal host
+    for the LLM, the shared service and the relay; never credentials), closed choices, bounds,
+    the relay's host names."""
+    allowed = tuple(
+        "." + h.strip().lstrip(".").lower()
+        for h in re.split(r"[,;\s]+", env("HTTP_ALLOWED_HOSTS", "", environ))
+        if h.strip()
+    )
+    src, llm = settings.sources, settings.llm
+    for key in PUBLIC_SOURCE_URLS:
+        value = str(getattr(src, key) or "")
+        _check_url(value.replace("{", "").replace("}", ""), _name("sources", key), True, allowed)
+    _check_url(str(src.gti_url), _name("sources", "gti_url"), False, allowed)  # carries the API key
+    for key in ("intel_url", "relay_url"):
+        if getattr(src, key):
+            _check_url(str(getattr(src, key)), _name("sources", key), True, allowed)
+    urls = llm.base_urls
+    if llm.enabled and not urls:
+        raise ValueError(f"settings: {_name('llm', 'base_url')} is empty while the LLM is enabled")
+    for url in urls:
+        _check_url(url, _name("llm", "base_url"), True, allowed)
+    for host in src.relay_hosts or []:
+        if not _HOST.fullmatch(str(host)):
+            raise ValueError(f"settings: {_name('sources', 'relay_hosts')}: {host!r} is not a host name")
+    for value, choices, section, key in (
+        (src.gti_scope, ("all", "radar"), "sources", "gti_scope"),
+        (llm.family, FAMILY_VALUES, "llm", "family"),
+        (llm.reasoning, REASONING_VALUES, "llm", "reasoning"),
+        (llm.thinking, THINKING_VALUES, "llm", "thinking"),
+    ):
+        if value not in choices:
+            names = [c or '""' for c in choices]
+            shown = ", ".join(names[:-1]) + " or " + names[-1]
+            raise ValueError(f"settings: {_name(section, key)}: one of {shown}, not {value!r}")
+    for (section, key), (low, high) in BOUNDS.items():
+        value = getattr(getattr(settings, section), key)
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise ValueError(f"settings: {_name(section, key)} must be a number")
+        if (low is not None and value < low) or (high is not None and value > high):
+            span = f"between {low} and {high}" if high is not None else f"{low} or more"
+            raise ValueError(f"settings: {_name(section, key)} must be {span}")
+    if not 0 <= settings.fuzzy_threshold <= 1:
+        raise ValueError("settings: fuzzy_threshold must be between 0 and 1")
+    for section, obj in (("sources", src), ("llm", llm)):
+        for f in fields(obj):
+            if f.name.endswith(("_file", "_dir")) and any(c in str(getattr(obj, f.name)) for c in "\n\r\0"):
+                raise ValueError(f"settings: {_name(section, f.name)} is not a path")
 
 
 def load_settings(path: str | Path | None = None) -> Settings:
@@ -266,10 +398,13 @@ def load_settings(path: str | Path | None = None) -> Settings:
                 if prefix in LEGACY_PREFIXES:
                     _legacy_warning(prefix + suffix, "NGVM_" + suffix)
                 target = getattr(settings, section)
-                setattr(target, key, _coerce(getattr(target, key), os.environ[prefix + suffix]))
+                try:
+                    value = _coerce(getattr(target, key), os.environ[prefix + suffix])
+                except ValueError as exc:  # v0.34.1: the variable named, not a bare exception
+                    raise ValueError(f"settings: {prefix + suffix} is not a valid {key} value") from exc
+                setattr(target, key, value)
                 break
-    if settings.sources.gti_scope not in ("all", "radar"):  # v0.29.2
-        raise ValueError(f"NGVM_GTI_SCOPE / sources.gti_scope: all or radar, not {settings.sources.gti_scope!r}")
+    validate(settings)
     return settings
 
 

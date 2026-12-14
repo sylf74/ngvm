@@ -53,6 +53,8 @@ STATES = ("running", "done", "partial", "failed")
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 STEP_NAME = re.compile(r"^[a-z][a-z-]{0,31}$")
 MAX_WALK = 20000  # files counted at most under an output directory
+SUMMARY_LINES = 6  # v0.34.1: lines of a step's log kept with its end record
+SUMMARY_WIDTH = 200
 TIMEOUT = 10.0  # seconds: the step waits no longer for the decision service
 
 
@@ -105,6 +107,24 @@ def outputs(path: str | Path | None) -> dict[str, int] | None:
             if files >= MAX_WALK:
                 return {"files": files, "bytes": size, "truncated": 1}
     return {"files": files, "bytes": size}
+
+
+def summary(log: str | Path | None) -> list[str]:
+    """What a step said that matters, from its log (v0.34.1): its WARN and ERROR lines and its last
+    line, at most SUMMARY_LINES, each cut at SUMMARY_WIDTH. The run page shows them with a failed or
+    partial step, so that one does not need `kubectl logs` to know why. Logs carry no secret."""
+    if not log:
+        return []
+    try:
+        lines = [x.rstrip() for x in Path(log).read_text(encoding="utf-8", errors="replace").splitlines()]
+    except OSError:
+        return []
+    lines = [x for x in lines if x.strip()]
+    if not lines:
+        return []
+    marked = [x.strip() for x in lines if re.match(r"\s*(WARN|ERROR|FAIL)", x)]
+    keep = list(dict.fromkeys([*marked[-(SUMMARY_LINES - 1) :], lines[-1].strip()]))
+    return [x[:SUMMARY_WIDTH] for x in keep[-SUMMARY_LINES:]]
 
 
 def record(
@@ -217,6 +237,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tenant", default="")
     parser.add_argument("--token-file", default="", help="the publish token of the decision service")
     parser.add_argument("--timeout-seconds", type=float, default=TIMEOUT)
+    parser.add_argument("--log", default="", help="the step's log (with end): its WARN lines and last line are kept")
     args = parser.parse_args(argv)
 
     if not STEP_NAME.match(args.step):
@@ -232,6 +253,10 @@ def main(argv: list[str] | None = None) -> int:
         code=args.code if ending else None,
         output=args.output or None,
     )
+    if ending and args.code != 0:  # v0.34.1: why a step failed or was partial, on the page
+        said = summary(args.log)
+        if said:
+            entry["summary"] = said
     folder = Path(args.dir)
     if ending:
         before = load(folder / f"{entry['order']:02d}-{entry['step']}.json") or {}

@@ -36,6 +36,7 @@ from defusedxml.common import DefusedXmlException
 from ngvm.config import env as cfg_env
 from ngvm.io import Detection, now
 
+from .hostcheck import check_scan_host
 from .scanners import Target, _Builder, merge
 
 SOURCE = "openvas"
@@ -80,9 +81,9 @@ class OpenvasConfig:
             raise ValueError(f"{where}: 'gmp' and 'hosts' are required")
         if not str(data["gmp"]).startswith(("tls://", "unix://")):
             raise ValueError(f"{where}: gmp must be tls://host:port or unix:///path/to/gvmd.sock")
-        cfg = cls(
-            **{**data, "hosts": [str(h) for h in data["hosts"]], "exclude": [str(h) for h in data.get("exclude", [])]}
-        )
+        hosts = [check_scan_host(h, f"{where}: hosts") for h in data["hosts"]]  # v0.34.1
+        exclude = [check_scan_host(h, f"{where}: exclude") for h in data.get("exclude", [])]
+        cfg = cls(**{**data, "hosts": hosts, "exclude": exclude})
         try:
             cfg.gmp_timeout_seconds = float(cfg.gmp_timeout_seconds)
             cfg.gmp_reconnects = int(cfg.gmp_reconnects)

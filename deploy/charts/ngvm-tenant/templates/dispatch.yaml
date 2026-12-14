@@ -411,6 +411,7 @@ spec:
       - {{ . | quote }}
       {{- end }}
 {{- end }}
+{{- include "ngvm-tenant.hstsMiddleware" (dict "root" . "name" $name "component" "dispatch" "ing" $ing) }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -426,8 +427,9 @@ metadata:
     {{- if $ing.allowFrom }}
     nginx.ingress.kubernetes.io/whitelist-source-range: {{ join "," $ing.allowFrom | quote }}
     {{- end }}
-    {{- else if and (eq $ing.controller "traefik") $ing.allowFrom }}
-    traefik.ingress.kubernetes.io/router.middlewares: {{ printf "%s-%s-dispatch-allow@kubernetescrd" .Release.Namespace $name | quote }}
+    {{- end }}
+    {{- with include "ngvm-tenant.traefikMiddlewares" (dict "root" . "name" $name "component" "dispatch" "ing" $ing) }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ . | quote }}
     {{- end }}
     {{- if $ing.clusterIssuer }}
     cert-manager.io/cluster-issuer: {{ $ing.clusterIssuer | quote }}

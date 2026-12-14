@@ -21,7 +21,7 @@ from typing import Any
 
 from ngvm.config import env
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 PEM = "-----BEGIN CERTIFICATE-----"
 
 
@@ -149,11 +149,20 @@ def init(admin_dsn: str, writer: str = "ngvm_writer") -> str:
 
 
 def grant(
-    admin_dsn: str, role: str, tenants: list[str], password: str | None = None, rotate: bool = False
+    admin_dsn: str,
+    role: str,
+    tenants: list[str],
+    password: str | None = None,
+    rotate: bool = False,
+    statement_timeout: int = 30,
 ) -> str | None:
     """Create (or update) a reading role limited to `tenants` ('*' = all); returns the password
     when one was generated (new role, or `rotate`), to give once to the tool that reads. A given
-    `password` (v0.20.3: the portal chart keeps it in a Secret) is set every time, nothing returned."""
+    `password` (v0.20.3: the portal chart keeps it in a Secret) is set every time, nothing returned.
+    v0.34.1: the role's statements stop after `statement_timeout` seconds (0 = no limit), so a
+    dashboard query, or one a Grafana user sends himself, cannot hold the database."""
+    if statement_timeout < 0:
+        raise DatabaseError("statement_timeout: 0 (no limit) or a number of seconds")
     import psycopg
     from psycopg import sql
 
@@ -174,6 +183,11 @@ def grant(
             conn.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(sql.Identifier(dbname), r))
             conn.execute(sql.SQL("GRANT USAGE ON SCHEMA ngvm TO {}").format(r))
             conn.execute(sql.SQL("GRANT SELECT ON ALL TABLES IN SCHEMA ngvm TO {}").format(r))
+            if statement_timeout:
+                timeout = sql.Literal(f"{statement_timeout}s")
+                conn.execute(sql.SQL("ALTER ROLE {} SET statement_timeout = {}").format(r, timeout))
+            else:
+                conn.execute(sql.SQL("ALTER ROLE {} RESET statement_timeout").format(r))
             conn.execute("DELETE FROM ngvm.tenant_roles WHERE role = %s", (role,))
             for t in tenants:
                 conn.execute("INSERT INTO ngvm.tenant_roles (role, tenant) VALUES (%s, %s)", (role, t))
@@ -198,7 +212,7 @@ DECISION_COLUMNS = (
     "bod_timeline", "first_seen", "due_date", "kev", "epss", "needs_review", "rationale",
     "cvss_score", "cvss_version", "severity", "fix_available", "vendor", "product", "product_type", "sources",
     "seen_by", "priority", "priority_rank", "sla_rule", "sla_since", "sla_due", "sla_since_source",
-    "risk_accepted", "risk_expires",
+    "risk_accepted", "risk_expires", "escalated_by",
 )  # fmt: skip
 JSON_COLUMNS = {"seen_by"}
 

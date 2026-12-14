@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: LicenseRef-ngvm-proprietary
+# v0.34.1: the host's Trivy scan, pushed to the Blob container the collector fetches (ngvm-trivy-push).
+[Unit]
+Description=NGVM: Trivy scan pushed to Azure Blob
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/default/ngvm-trivy-push
+ExecStart=/usr/local/bin/ngvm-trivy-push
+Nice=19
