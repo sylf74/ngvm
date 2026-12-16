@@ -30,7 +30,7 @@ def test_a_kind_the_table_does_not_know_is_still_visible() -> None:
         "nodes": [{"node": "x", "kind": "process", "label": "x", "column": 3, "assets": 1, "findings": 1}],
         "edges": [],
     }
-    svg = exposure.page({"tenant": TENANT, "assets": [], "total": 0, "graph": graph}).split("<svg")[1]
+    svg = exposure.page({"tenant": TENANT, "assets": [], "total": 0, "graph": graph}).split("<svg viewBox=")[1]
     fill, stroke = exposure.PLAIN
     assert f"fill='{fill}' stroke='{stroke}'" in svg
 

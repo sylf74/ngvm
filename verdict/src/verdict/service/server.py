@@ -308,6 +308,13 @@ class Service:
                 return idx.summary()
             if rest == "decisions":
                 return idx.decisions(query)
+            if rest == "review-queue":  # v0.35.0: the decisions that call for a hand, a CVE each
+                return idx.review_queue(query)
+            if rest.startswith("review-queue/"):
+                told = idx.review_item(unquote(rest[len("review-queue/") :]))
+                if told is None:
+                    raise Problem(HTTPStatus.NOT_FOUND, "no decision on this CVE in this run")
+                return told
             if rest == "assets":
                 return idx.assets(query)
             if rest == "components":

@@ -37,6 +37,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 from ngvm import applications as apps
 from ngvm.actions import ActionError, ActionStore
 from ngvm.audit import AuditLog
+from ngvm.theme import BAR, FONTS, INTELLIGENCE, Frame, bar
 from via.alert import journal, mailhtml
 from via.alert.autosend import BY
 from via.alert.contacts import Contact, ContactsError, load_contacts
@@ -56,7 +57,7 @@ STATUS_TEXT = {
     "failed": "sending failed",
 }
 EVENT_TEXT = {
-    "drafted": "drafted by the watch",
+    "drafted": "drafted by the vulnerability intelligence",
     "analysts": "mailed to the analysts",
     "edited": "reference enriched",
     "translation-requested": "recipients chosen, translations requested",
@@ -81,30 +82,28 @@ CAN_DISMISS = ("pending", "translating", "failed", "validated")
 CAN_EDIT = ("pending", "translating", "failed", "validated", "dismissed")
 CSP = (
     "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; "
-    "base-uri 'none'; img-src 'none'"
+    "base-uri 'none'; img-src 'none'; font-src 'self'"
 )
 STYLE = """
-body{font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;margin:0;color:#1a1a1a;background:#f7f7f5}
-header{background:#1f2933;color:#fff;padding:12px 24px;display:flex;justify-content:space-between;align-items:center}
-header a{color:#fff;text-decoration:none;font-weight:600}
-main{max-width:1100px;margin:0 auto;padding:16px 24px}
+main{max-width:1360px;margin:0 auto;padding:20px 40px 48px}
+h1,h2{font-family:var(--head);color:var(--night)}
 h2{margin-top:28px;font-size:18px}
 table.list{border-collapse:collapse;width:100%;background:#fff}
-.list th,.list td{border-bottom:1px solid #e3e3e0;padding:8px;text-align:left;vertical-align:top;font-size:14px}
-.list th{background:#eeeeea}
-.badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;background:#e3e3e0}
-.urgent{background:#fde2e1;color:#8a1c14}.validated,.translating{background:#e1effd;color:#0b4a8a}
+.list th,.list td{border-bottom:1px solid #E4DCEB;padding:8px;text-align:left;vertical-align:top;font-size:14px}
+.list th{background:#F1EAF6}
+.badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;background:#E4DCEB}
+.urgent{background:#fde2e1;color:#8a1c14}.validated,.translating{background:#E9E0F0;color:#3D1F5C}
 .sent,.fresh{background:#e2f5e6;color:#1d5b2c}.failed,.outdated{background:#fde2e1;color:#8a1c14}.dismissed{color:#666}
-.sheet{background:#fff;border:1px solid #e3e3e0;padding:16px 20px;margin:12px 0}
+.sheet{background:#fff;border:1px solid #E4DCEB;padding:16px 20px;margin:12px 0}
 .actions form{display:inline-block;margin-right:8px}
-.box{background:#fff;border:1px solid #e3e3e0;padding:12px 16px;margin:12px 0}
-button{font:inherit;padding:6px 14px;border-radius:6px;border:1px solid #888;background:#fff;cursor:pointer}
-button.primary{background:#0b4a8a;color:#fff;border-color:#0b4a8a}
+.box{background:#fff;border:1px solid #E4DCEB;padding:12px 16px;margin:12px 0}
+button{font:inherit;padding:6px 14px;border-radius:6px;border:1px solid var(--mauve);background:#fff;cursor:pointer}
+button.primary{background:var(--red);color:#fff;border-color:var(--red);font-weight:600}
 textarea{width:100%;min-height:480px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
 .note{color:#555;font-size:13px}.error{color:#8a1c14;font-weight:600}
-nav a{margin-right:12px}
+main nav a{margin-right:12px}
 label{display:block;margin:4px 0}
-.banner{background:#eef4fb;border:1px solid #cfdff0;border-radius:8px;padding:10px 14px;font-size:14px;color:#1f3b57}
+.banner{background:#F1EAF6;border:1px solid #D9CCE6;border-radius:8px;padding:10px 14px;font-size:14px}
 .banner.warn{background:#fdf6e3;border-color:#ecd9a3;color:#5c4813}
 """
 
@@ -136,7 +135,12 @@ class Review:
         profile: str | Path | None = None,
         audit: AuditLog | None = None,
         actions: ActionStore | None = None,
+        pages: bool = False,
+        reports_url: str = "",
+        chat_url: str = "",
     ):
+        # v0.35.0: the analysts' pages of the tool server on this host, the dashboards and the chat
+        self.pages, self.reports_url, self.chat_url = pages, reports_url, chat_url
         if len(key) < 32:
             raise ValueError("review key: 32 bytes at least")
         if not validators:
@@ -285,14 +289,19 @@ class Review:
 
     # -- pages ---------------------------------------------------------------------------------
     def page(self, title: str, body: str, user: str) -> str:
+        current = {"Applications": "applications", "Actions": "actions"}.get(title, "intelligence")
+        top = bar(
+            Frame(
+                tenant=self.tenant, current=current, user=user, pages=self.pages, intelligence_url="/",
+                reports_url=self.reports_url, chat_url=self.chat_url,
+                extra=[("applications", "/applications"), ("actions", "/actions")],
+            )
+        )  # fmt: skip
         return (
             '<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            f"<title>{html.escape(title)}</title><style>{STYLE}</style></head><body>"
-            f'<header><a href="/">NGVM alerts — {html.escape(self.tenant)}</a>'
-            f'<span><a href="/applications">Applications</a> · <a href="/actions">Actions</a> · '
-            f"{html.escape(user)}</span></header>"
-            f"<main>{body}</main></body></html>"
+            f"<title>{html.escape(title)}</title><style>{FONTS if self.pages else ''}{BAR}{STYLE}</style></head>"
+            f"<body>{top}<main>{body}</main></body></html>"
         )
 
     # -- the applications table (v0.23.3) ----------------------------------------------------------
@@ -458,7 +467,7 @@ class Review:
             if rows
             else '<p class="note">No alert.</p>'
         )
-        return self.page("Alerts", f"{self.banner()}<nav>{nav}</nav><p></p>{table}", user)
+        return self.page("Alerts", f"<h1>{INTELLIGENCE['en']}</h1>{self.banner()}<nav>{nav}</nav><p></p>{table}", user)
 
     def banner(self, now: dt.datetime | None = None) -> str:
         """v0.29.3: the last passage of the watch, at the top of the list: when, what it read and drafted,
@@ -469,22 +478,22 @@ class Review:
         except (OSError, ValueError):
             state = None
         if not state:
-            return '<p class="banner warn">The watch has not run yet for this tenant.</p>'
+            return '<p class="banner warn">The vulnerability intelligence has not run yet for this tenant.</p>'
         last = state.get("last") or {}
         at = str(last.get("at") or state.get("saved_at") or "")
         when = at[:16].replace("T", " ") + " UTC" if at else "unknown"
         if last.get("outcome") == "skipped":
-            text, cls = f"Last passage of the watch: {when}, skipped — {last.get('why', '')}.", "warn"
+            text, cls = f"Last passage: {when}, skipped — {last.get('why', '')}.", "warn"
         elif last:
             text = (
-                f"Last passage of the watch: {when} — {last.get('items', 0)} new item(s) read, "
+                f"Last passage: {when} — {last.get('items', 0)} new item(s) read, "
                 f"{last.get('alerts', 0)} alert(s) drafted"
                 + (f", {last['errors']} source error(s)" if last.get("errors") else "")
                 + "."
             )
             cls = "warn" if last.get("errors") else ""
         else:
-            text, cls = f"Last passage of the watch: {when}.", ""
+            text, cls = f"Last passage: {when}.", ""
         try:
             moment = dt.datetime.fromisoformat(at)
             if moment.tzinfo is None:

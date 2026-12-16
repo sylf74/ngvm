@@ -219,10 +219,12 @@ def test_the_teams_card_says_the_kind_by_its_colour_not_in_the_title() -> None:
     }  # fmt: skip
     content = teams.card(profile, alert, 1, 3, "https://radar.example/alerts/x", NOW)["attachments"][0]["content"]
     head, title, factset = content["body"][:3]
-    assert head["color"] == "Accent" and head["text"].startswith("INFORMATION — alert 1/3")
+    assert head["color"] == "Accent" and head["text"].startswith(  # v0.35.0: named for the reader
+        "INFORMATION — Vulnerability intelligence, alert 1/3"
+    )
     assert title["text"] == "CVE-2021-3156"  # no [ALERT] prefix
     facts = {f["title"]: f["value"] for f in factset["facts"]}
-    assert facts["Kind"] == "Information" and facts["Watch level"] == "INFO"
+    assert facts["Kind"] == "Information" and facts["Level"] == "INFO"
     assert facts["Published"] == "2026-11-24 09:12 (08:12 UTC)"
     text = json.dumps(content, ensure_ascii=False)
     assert "[CVE-2021-3156](https://www.cve.org/CVERecord?id=CVE-2021-3156)" in text

@@ -171,7 +171,11 @@ def test_the_client_s_card_says_nothing_of_the_tenant_nor_of_the_review(monkeypa
              "events": [{"when": "2026-11-27", "text": "CISA KEV", "title": "KEV", "url": KEV}]}  # fmt: skip
     content = teams.client_card(profile, alert)["attachments"][0]["content"]
     titles = [f["title"] for f in content["body"][2]["facts"]]
-    assert content["body"][0]["text"] == "ALERT" and "Tenant" not in titles and "Watch level" not in titles
+    assert (
+        content["body"][0]["text"] == "ALERT — Vulnerability intelligence"
+        and "Tenant" not in titles
+        and "Level" not in titles
+    )
     assert "For" in titles and "actions" not in content and "validate" not in json.dumps(content)
     monkeypatch.delenv("NGVM_TEAMS_CLIENT_WEBHOOK", raising=False)
     monkeypatch.delenv("NGVM_TEAMS_CLIENT_WEBHOOK_FILE", raising=False)

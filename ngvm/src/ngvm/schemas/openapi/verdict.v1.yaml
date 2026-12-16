@@ -579,6 +579,67 @@ paths:
         "400": {$ref: "#/components/responses/Problem"}
         "401": {$ref: "#/components/responses/Problem"}
         "404": {$ref: "#/components/responses/Problem"}
+  /v1/tenants/{tenant}/review-queue:
+    get:
+      tags: [read]
+      operationId: listReviewQueue
+      summary: >-
+        The decisions that call for a hand, one entry per CVE, the soonest due first, the accepted risks left
+        out (since v0.35.0)
+      security:
+        - readToken: []
+      parameters:
+        - $ref: "#/components/parameters/tenant"
+        - $ref: "#/components/parameters/run"
+        - {name: level, in: query, schema: {enum: [ACT, ATTEND, TRACK], default: ACT}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 2000, default: 25}}
+        - $ref: "#/components/parameters/offset"
+      responses:
+        "200":
+          description: One page of CVEs, with the counts of the run
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [run, today, level, counts, raised, best_move, total, items]
+                properties:
+                  run: {$ref: "#/components/schemas/RunRef"}
+                  today: {type: string, format: date, description: the day in the client's time zone}
+                  level: {type: string}
+                  counts:
+                    type: object
+                    description: "cves (each at its highest decision) and findings per level, risk_accepted"
+                  raised: {type: object, description: "findings raised, per rule of the policy", additionalProperties: {type: integer}}
+                  best_move: {type: [object, "null"], description: "the asset on the most attack paths: asset, name, paths, targets, must_pass"}
+                  total: {type: integer}
+                  offset: {type: integer}
+                  limit: {type: integer}
+                  next_offset: {type: integer}
+                  items: {type: array, items: {$ref: "#/components/schemas/ReviewGroup"}}
+        "400": {$ref: "#/components/responses/Problem"}
+        "401": {$ref: "#/components/responses/Problem"}
+        "404": {$ref: "#/components/responses/Problem"}
+  /v1/tenants/{tenant}/review-queue/{cve}:
+    get:
+      tags: [read]
+      operationId: getReviewItem
+      summary: >-
+        One CVE told: its group, description, cwes, published, updated, kev_date_added, the assets it touches
+        (`touched`, 60 at most, `touched_total`) and the decision that speaks for it (since v0.35.0)
+      security:
+        - readToken: []
+      parameters:
+        - $ref: "#/components/parameters/tenant"
+        - {name: cve, in: path, required: true, schema: {type: string}}
+        - $ref: "#/components/parameters/run"
+      responses:
+        "200":
+          description: The CVE
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ReviewGroup"}
+        "401": {$ref: "#/components/responses/Problem"}
+        "404": {$ref: "#/components/responses/Problem"}
   /healthz:
     get:
       tags: [operations]
@@ -633,6 +694,30 @@ components:
         application/problem+json:
           schema: {$ref: "#/components/schemas/Problem"}
   schemas:
+    ReviewGroup:
+      type: object
+      description: The findings of one CVE at one decision level (since v0.35.0)
+      properties:
+        cve: {type: string}
+        lead: {type: string, description: the id of the decision that speaks for the group}
+        level: {type: string}
+        vendor: {type: string}
+        product: {type: string}
+        title: {type: string}
+        assets: {type: integer}
+        asset_names: {type: array, items: {type: string}, description: the first five}
+        finding_ids: {type: array, items: {type: string}}
+        due: {type: [string, "null"], description: "the soonest: the client's SLA, else BOD 26-04"}
+        kev: {type: boolean}
+        epss: {type: [number, "null"]}
+        cvss: {type: [number, "null"]}
+        exploitation: {type: string}
+        technical_impact: {type: string}
+        exposure: {type: string, description: the widest of its assets}
+        mission: {type: string, description: the highest of its assets}
+        fixes: {type: array, items: {type: string}, description: the first twenty}
+        escalations: {type: array, items: {type: object}}
+        needs_review: {type: boolean}
     TriageGraph:
       type: object
       description: The SSVC tree walked by the decisions of a run (since v0.28.0)

@@ -118,6 +118,13 @@ def load(path: str | Path | None) -> list[Acceptance]:
         raise ExceptionsError(f"{path}: not YAML: {exc}") from exc
     if not isinstance(data, dict):
         raise ExceptionsError(f"{path}: a mapping is expected")
+    # YAML reads `approved: 2026-11-30` as a date, as the guide writes it; the schema wants its text (v0.35.0:
+    # until then such a file was refused whole, and no risk accepted)
+    listed = data.get("exceptions")
+    for e in listed if isinstance(listed, list) else []:
+        for k in ("approved", "expires") if isinstance(e, dict) else ():
+            if type(e.get(k)) is dt.date:
+                e[k] = e[k].isoformat()
     return parse(data, str(path))
 
 

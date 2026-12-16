@@ -25,7 +25,7 @@ __all__ = ["CSP", "REFRESH", "page"]
 
 REFRESH = 30  # seconds: the page asks for itself again while a run is going on
 PILLARS = (
-    ("watch", "1 · Watch", "the CVEs published and the alerts drafted"),
+    ("watch", "1 · Vulnerability intelligence", "the CVEs published and the alerts drafted"),
     ("detection", "2 · Detection", "what the collectors and the scans found on the assets"),
     ("triage", "3 · Triage", "the decisions of the run and what they cost"),
     ("dispatch", "4 · Dispatch", "the tickets of the remediation and their SLA"),
@@ -86,7 +86,7 @@ def _watch(p: dict[str, Any]) -> str:
         ("Alerts drafted in 24 h", p.get("alerts_last_24h")),
         ("Alerts to review", (p.get("alerts_by_status") or {}).get("pending")),
         ("Alerts waiting for translation", (p.get("alerts_by_status") or {}).get("translating")),
-        ("Last passage of the watch", moment(p.get("last_passage")) if p.get("last_passage") else None),
+        ("Last passage", moment(p.get("last_passage")) if p.get("last_passage") else None),
         ("Sources failing", warn(len(failing)) if failing else 0),
         _gti_row(p.get("gti") or {}),
     ]
@@ -260,7 +260,7 @@ def _agents(data: dict[str, Any]) -> str:
             ("Shared intelligence", agents.get("shared_intelligence")),
             ("Volume used", warn(f"{used} %") if volume.get("alert") else f"{used} %") if used is not None else None,
             ("Free", f"{volume.get('free_gb')} GB" if volume.get("free_gb") is not None else None),
-            ("Watch service", agents.get("watch")),
+            ("Vulnerability intelligence", agents.get("watch")),
             ("Decision service", agents.get("decision")),
             ("Last run made by", agents.get("last_run_version")),
             ("Detection service", agents.get("detection")),
@@ -287,7 +287,7 @@ def page(data: dict[str, Any], review_url: str = "", triage: dict[str, Any] | No
         f"<span>{esc(STATE_TEXT.get(state, state) or 'no run reported yet')}"
         f"{' · run of ' + moment(run.get('run_started_at')) if run.get('run_started_at') else ''}"
         f" · times in UTC · this page refreshes every {REFRESH} s"
-        f" · {triagepages.nav('/run')}</span>"
+        "</span>"
     )
     cards = "".join(card(title, note, BLOCKS[key](pillars.get(key) or {})) for key, title, note in PILLARS)
     pod = next((s.get("pod") for s in reversed(run.get("steps") or []) if s.get("pod")), "")
@@ -310,4 +310,4 @@ def page(data: dict[str, Any], review_url: str = "", triage: dict[str, Any] | No
         f"{triagepages.run_section(triage or {})}"
         f"{_agents(data)}{link}"
     )
-    return shell(f"NGVM run — {tenant}", head, body, footer, refresh=REFRESH)
+    return shell(f"NGVM run — {tenant}", head, body, footer, refresh=REFRESH, frame=data.get("frame"))

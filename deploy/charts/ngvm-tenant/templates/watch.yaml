@@ -237,6 +237,13 @@ spec:
             {{- if $w.review.enabled }}
             - --review-port=8081
             - --review-url={{ printf "https://%s" $w.review.host }}
+            {{- if .Values.chat.enabled }}
+            - --pages   # v0.35.0: the analysts' pages are on the same host (review.yaml)
+            - --chat-url={{ printf "https://%s" .Values.chat.host }}
+            {{- end }}
+            {{- range .Values.pages.links }}{{ if eq .name "Grafana" }}
+            - --reports-url={{ .url }}
+            {{- end }}{{ end }}
             - --review-key=/review-secret/review-key
             - --review-readers={{ join "," .Values.oidc.readers }}
             - --review-validators={{ join "," .Values.oidc.validators }}

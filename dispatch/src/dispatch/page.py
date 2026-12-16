@@ -23,6 +23,8 @@ from http import HTTPStatus
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 
+from ngvm.theme import BAR, Frame, bar
+
 from .engine import REQUEST_FILTERS, Dispatcher, DispatchError
 
 STATUS_TEXT = {
@@ -191,11 +193,13 @@ def _page(title: str, body: str) -> str:
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width, initial-scale=1'>"
         f"<title>{html.escape(title)} — NGVM</title><style>"
-        "body{font-family:system-ui,sans-serif;margin:1.5rem;max-width:72rem;color:#1d2433}"
+        f"{BAR}"
+        "main{max-width:1360px;margin:0 auto;padding:24px 40px 48px}h1{font-family:var(--head);color:var(--night)}"
         "table{border-collapse:collapse;width:100%}"
-        "th,td{border-bottom:1px solid #d7dbe3;padding:.35rem;text-align:left;vertical-align:top;font-size:.92rem}"
-        ".warn{background:#fff4d6;padding:.5rem}.err{color:#a4161a}"
-        "button{padding:.45rem 1rem}"
+        "th,td{border-bottom:1px solid #E4DCEB;padding:.35rem;text-align:left;vertical-align:top;font-size:.92rem}"
+        ".warn{background:#FFF3E6;padding:.5rem}.err{color:#a4161a}"
+        "button{padding:.6rem 1.2rem;border:0;border-radius:10px;background:var(--red);color:#fff;font:inherit;"
+        "font-weight:700;cursor:pointer}select,textarea{font:inherit}table{background:#fff}"
         "</style></head><body>"
-        f"<h1>{html.escape(title)}</h1>{body}</body></html>"
+        f"{bar(Frame(pages=False))}<main><h1>{html.escape(title)}</h1>{body}</main></body></html>"
     )

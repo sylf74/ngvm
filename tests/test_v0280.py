@@ -217,9 +217,9 @@ def test_the_run_page_draws_the_tree_and_the_time(index) -> None:
     assert "The triage, decision by decision" in page and "<svg class='graph'" in page
     assert "Where the triage time went" in page and "The paths taken most" in page
     assert "<script" not in page and "href='/decision?level=ACT'" in page
-    assert "<a href='/home'>home</a>" in page
+    assert "<a href='/home'>Today</a>" in page  # v0.35.0: the bar of every page
     older = supervision.page({"tenant": "lab", "run": {}, "pillars": {}}, "", {"state": "no such route"})
-    assert "no such route" in older and "<svg" not in older
+    assert "no such route" in older and "<svg class='graph'" not in older
 
 
 def test_the_page_of_a_decision(index) -> None:
@@ -232,21 +232,6 @@ def test_the_page_of_a_decision(index) -> None:
     found = triagepages.decision_page({"tenant": "lab", "query": {"cve": "<b>"}, "items": [], "total": 0})
     assert "No decision of the last run matches" in found and "value='&lt;b&gt;'" in found
     assert "form-action 'self'" in CSP and "script-src" not in CSP
-
-
-def test_the_central_page() -> None:
-    page = triagepages.home_page(
-        {
-            "tenant": "lab",
-            "run": {"run": "r1", "state_text": "done"},
-            "summary": {"findings": {"ACT": 3}},
-            "review_url": "https://alerts.example.org",
-            "links": [{"name": "Grafana", "url": "https://grafana.example.org", "note": "dashboards"}],
-        }
-    )
-    for href in ("/run", "/decision", "/exposure", "https://alerts.example.org", "https://grafana.example.org"):
-        assert f"href='{href}'" in page
-    assert "rel='noopener noreferrer'" in page
 
 
 def test_the_links_of_the_central_page(capsys) -> None:

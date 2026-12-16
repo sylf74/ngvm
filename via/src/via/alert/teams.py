@@ -22,6 +22,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import httpx
 
 from ngvm.config import env
+from ngvm.theme import INTELLIGENCE
 
 TIMEOUT = 20.0
 
@@ -47,6 +48,7 @@ def webhook(name: str = "TEAMS_WEBHOOK") -> str:
 KIND_COLOURS = {"alerte": "Attention", "hot_topic": "Warning", "information": "Accent"}
 KIND_NAMES = {"alerte": "Alert", "hot_topic": "Hot Topic", "information": "Information"}
 MAX_SOURCES = 4
+SERVICE = INTELLIGENCE["en"]  # v0.35.0: the name a reader sees; `watch` and `radar` stay the technical ones
 PREFIX = re.compile(r"^\[[^\]]{1,40}\]\s*")
 
 
@@ -86,7 +88,7 @@ def card(
     level = str(alert.get("level", "")).upper()
     facts = [
         {"title": "Kind", "value": KIND_NAMES[kind]},
-        {"title": "Watch level", "value": level or "-"},
+        {"title": "Level", "value": level or "-"},
         {"title": "Tenant", "value": profile.id},
     ]
     if alert.get("cves"):
@@ -98,7 +100,7 @@ def card(
         facts.append({"title": "Magnitude", "value": str(radar.get("score", ""))})
     title = PREFIX.sub("", str(alert.get("title", "")))  # the kind is the header and a fact, not the title
     body: list[dict[str, Any]] = [
-        {"type": "TextBlock", "text": f"{KIND_NAMES[kind].upper()} — alert {number}/{total} {status}",
+        {"type": "TextBlock", "text": f"{KIND_NAMES[kind].upper()} — {SERVICE}, alert {number}/{total} {status}",
          "weight": "Bolder", "color": KIND_COLOURS[kind], "size": "Medium"},
         {"type": "TextBlock", "text": _md(title[:300]), "wrap": True, "size": "Medium", "weight": "Bolder"},
         {"type": "FactSet", "facts": facts},
@@ -140,9 +142,9 @@ def client_card(profile: Any, alert: dict[str, Any], now: dt.datetime | None = N
     payload = card(profile, alert, 1, 1, "", now)
     content = payload["attachments"][0]["content"]
     head = content["body"][0]
-    head["text"] = KIND_NAMES[_kind(alert)].upper()
+    head["text"] = f"{KIND_NAMES[_kind(alert)].upper()} — {SERVICE}"
     facts = content["body"][2]["facts"]
-    content["body"][2]["facts"] = [f for f in facts if f["title"] not in ("Watch level", "Tenant", "Magnitude")]
+    content["body"][2]["facts"] = [f for f in facts if f["title"] not in ("Level", "Tenant", "Magnitude")]
     if alert.get("client_name"):
         content["body"][2]["facts"].insert(1, {"title": "For", "value": str(alert["client_name"])})
     return payload
@@ -180,8 +182,8 @@ def digest_card(profile: Any, entries: list[dict[str, Any]], link: str, why: str
         lines.append(f"- … (+{len(entries) - 15})")
     zone = next((a.get("timezone") for a in entries if a.get("timezone")), "UTC")
     body = [
-        {"type": "TextBlock", "text": f"{len(entries)} alerts to validate, in one digest", "weight": "Bolder",
-         "size": "Medium"},
+        {"type": "TextBlock", "text": f"{SERVICE} — {len(entries)} alerts to validate, in one digest",
+         "weight": "Bolder", "size": "Medium"},
         {"type": "TextBlock", "text": _md(why), "wrap": True, "isSubtle": True},
         {"type": "FactSet", "facts": [{"title": "Tenant", "value": profile.id}]},
         {"type": "TextBlock", "text": "\n".join(lines), "wrap": True},

@@ -46,6 +46,7 @@ paths:
         - {name: asset, in: query, schema: {type: string}}
         - {name: since, in: query, schema: {type: string, format: date}, description: "sent to the ITSM on or after this day (since v0.22.2)"}
         - {name: until, in: query, schema: {type: string, format: date}, description: "sent on or before this day (since v0.22.2)"}
+        - {name: with, in: query, schema: {enum: [findings]}, description: "each ticket with the ids of its open decisions, finding_ids (since v0.35.0)"}
         - {name: limit, in: query, schema: {type: integer, minimum: 1}, description: "page size (since v0.22.2; default: all)"}
         - {name: offset, in: query, schema: {type: integer, minimum: 0}}
       responses:
@@ -195,6 +196,7 @@ components:
         external: {type: object, properties: {ref: {type: string}, url: {type: string}, status: {type: string}}}
         findings: {type: integer}
         open_findings: {type: integer}
+        finding_ids: {type: array, items: {type: string}, description: "with=findings only (since v0.35.0)"}
         updated_at: {type: string}
         sent_at: {type: string, description: "when the ticket was created in the ITSM, \"\" not sent (since v0.22.2)"}
         error: {type: string}

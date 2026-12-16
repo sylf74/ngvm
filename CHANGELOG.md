@@ -5,6 +5,27 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.35.0 — 2026-12-16
+
+- **The guided interface** (`docs/guided-interface.md`). `/home` becomes **Today**: how many decisions need a
+  hand, the path of the day in four arrows, the next actions by due date with their reason in one line, the
+  exposure at a glance, the fix that cuts the most attack paths, how the run went. **The guided review**
+  (`/review`) tells one CVE at a time in four steps: what happened, where it touches you, why this decision,
+  what to do. In English or French, after the client's language.
+- A decision to take is one CVE, not one finding; the accepted risks and the CVEs whose every finding is in an
+  open ticket leave the list.
+- **One look for every page** (red, orange, purple), the run, decisions, exposure, alerts and remediation pages
+  included, with the same bar; no script, the typefaces served by NGVM.
+- The watch and the radar are named **Vulnerability intelligence** on the pages, the Teams cards and the mails.
+  On a card, "Watch level" becomes "Level". The technical names do not change.
+- **Correction**: `exceptions.yaml` with its dates written as in the guide (`approved: 2026-11-30`, without
+  quotes) was refused since v0.33.0, and no risk was accepted in the run; only quoted dates were read.
+- Decision service: `GET review-queue`, `GET review-queue/{cve}`. Dispatch: `GET tickets?with=findings`.
+  `verdict tools --remediation-url`; `via serve --pages --reports-url --chat-url`.
+
+**Upgrade**: `ref` and `NGVM_REF` to `v0.35.0`. No change of a database or of a variable. The review page's
+proxy gets two more addresses (`/review`, `/fonts/`): the chart sets them.
+
 ## v0.34.1 — 2026-12-14
 
 Corrective release, after the validation of v0.34.0.

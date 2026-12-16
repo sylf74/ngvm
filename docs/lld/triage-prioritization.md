@@ -1209,6 +1209,7 @@ Every read names the run it comes from (`run: {id, generated_at}`); `?run=` take
 | `GET assets/{asset}/fixes` | The fix plan of an asset (v0.15.2): its decisions grouped by fix (`<package> <fixed version>` reported by the scanners), each group with the decisions it clears per level, its KEV count, its earliest due date (and since v0.21.0 its earliest SLA due date) and its CVEs; the group that clears most ACT first; then the decisions without a known fix, and among them those whose CVE record names a fix |
 | `GET findings/closed` | Findings closed (fixed) since a day (v0.18.0, with the tenant's database, §15.8; without it 404): `since` (default 30 days ago), paged, most recent first |
 | `GET findings/unverified` | Findings gone while their asset was not scanned again (v0.18.1, §15.8): same parameters |
+| `GET review-queue`, `GET review-queue/{cve}` | The decisions that call for a hand, one entry per CVE (v0.35.0, §16.12), 2,000 a page; one CVE with each asset it touches and the finding that speaks for it |
 | `GET coverage` | The scan coverage of the run (v0.19.0, §14.6): whether a CMDB took part, `stale_days`, counts per state, assets in production, share covered, means seen, and one page of assets, gaps first; filters `state` (comma-separated, or `gaps`: every state that calls for an action), `class` (CMDB class), `q`; an unknown state is refused (400). A run built before has an empty coverage. The `summary` carries its counts and share; an asset card its configuration items (`cmdb`) and coverage state |
 | `GET changes` | What changed since an earlier run (v0.15.2): `since` = `previous` (the run kept just before, default) or a run id; decisions `new`, `gone` or `changed` (another level), filters `kind`, `level`, `asset`; each with `why`, from the facts of both runs: first detected on a day by a source, CVE published or updated, added to KEV, EPSS, exposure, SSVC inputs and outcome. No earlier run: 404, "nothing to compare with yet" |
 
@@ -1537,6 +1538,23 @@ Code: `verdict/src/verdict/service/copilot.py`. Operator guide: [`../copilot.md`
 | Check | `verdict copilot check`: a token from stdin or a file, as the tool server takes it; exit 0 accepted, 1 refused (with why) |
 | Chart | `copilot.*` (deploy-k8s: `NGVM_COPILOT_*`, `NGVM_ENTRA_TENANT_ID`): the args, port and Service port `copilot`, an Ingress `/t/<tenant>/` on `copilot.host` (`allowFrom`: the gateway), the NetworkPolicy's ingress 8081 and egress to Entra or the proxy (`copilot.egress`), `--entra-proxy` (the keys' client only, never the tenant's services); refused without the chat or without who is allowed |
 | Not | Actions (a request a person confirms) through Copilot; one agent per client; Microsoft's model and cloud see the questions and the answers (docs/copilot.md: which tenants) |
+
+### 16.12 Guided interface (v0.35.0)
+
+Operating guide: [`../guided-interface.md`](../guided-interface.md). Code: `verdict/src/verdict/service/guided.py`
+(the two screens and their words), `RunIndex.review_queue` / `review_item` (`index.py`), `Tools._queue`,
+`home_page`, `review_page` (`tools.py`), `ngvm/src/ngvm/theme.py` (colours and bar of every page). Tests:
+`tests/test_v0350.py`, on the invented tenant of `tests/guided_demo.py`.
+
+| Item | Design |
+| --- | --- |
+| Unit | The CVE: `review_queue` groups the findings decided at `level` (ACT by default), the accepted risks left out. The finding that speaks for the group: the highest decision, the soonest due, the most exposed, then the asset's name |
+| Order | Due date (`sla.due`, else BOD 26-04), KEV, EPSS |
+| Waiting | A CVE with a finding or more that no open ticket carries: the decision service's `finding_ids` against those of `GET tickets?state=open&with=findings` (dispatch). A ticket proposed in dry-run is not open |
+| Cache | The queue and the tickets, kept a few seconds as the figures of `/run` |
+| No script | Each step is an address (`/review?cve=…&step=n`); the entry to accept a risk opens with `<details>`. The CSP gains `font-src 'self'` only |
+| Writes | None: the ticket is confirmed on the page of the requests (D18), the risk accepted by merge request (§5.7) |
+| Words | `WORDS`, English and French, the same keys and blanks (tested); descriptions of the CVEs and lines of logs are shown as their source wrote them |
 
 ## 17. Priorities and SLA of the client (v0.21.0, HLD D19)
 

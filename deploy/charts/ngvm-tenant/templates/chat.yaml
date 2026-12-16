@@ -95,6 +95,9 @@ spec:
             {{- if .Values.dispatch.enabled }}
             - --dispatch-url={{ include "ngvm-tenant.dispatchUrl" . }}
             - --dispatch-token-file=/secrets/dispatch-read-token
+            {{- if and .Values.dispatch.page.enabled .Values.dispatch.page.host }}
+            - --remediation-url={{ printf "https://%s/remediate" .Values.dispatch.page.host }}   # v0.35.0
+            {{- end }}
             {{- end }}
             {{- if .Values.intel.url }}
             - --intel-url={{ .Values.intel.url }}

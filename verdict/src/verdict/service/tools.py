@@ -23,6 +23,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl, quote, unquote, urlsplit
 
@@ -35,8 +36,9 @@ from ngvm.audit import AuditLog
 from ngvm.schedule import ScheduleError, next_run
 from ngvm.service import JsonHandler, Problem, TokenSet, moment
 from ngvm.service import serve as _serve
+from ngvm.theme import Frame
 
-from . import exports, pages, supervision, triagepages
+from . import exports, guided, pages, supervision, triagepages
 from . import exposure as exposure_page
 
 log = logging.getLogger("verdict.tools")
@@ -776,7 +778,10 @@ def _chain_state(steps: list[dict[str, Any]]) -> str:
 
 
 # The pages of the tool server (v0.26.2, v0.26.3, v0.28.0), each with and without its final slash.
-PAGE_PATHS = frozenset(p + s for p in ("/run", "/exposure", "/decision", "/home") for s in ("", "/"))
+# v0.35.0: /home is "Today", /review the guided review (guided.py).
+PAGE_PATHS = frozenset(p + s for p in ("/run", "/exposure", "/decision", "/home", "/review") for s in ("", "/"))
+FONTS = {f"/fonts/{name}.woff2": name for name in ("inter", "space-grotesk")}  # the pages' typefaces (OFL 1.1)
+QUEUE_PAGE, TICKETS_MAX = 2000, 20000
 SEARCH_FIELDS = ("id", "cve", "asset", "q", "level", "sort")
 SEARCH_MAX = 100
 
@@ -810,6 +815,7 @@ class Tools:
         daily_timezone: str = "UTC",
         tools: frozenset[str] | None = None,
         links: list[dict[str, str]] | None = None,
+        remediation_url: str = "",
     ):
         self.tenant = tenant
         self.links = list(links or [])  # v0.28.0: the dashboards and the chat, on the central page
@@ -864,7 +870,9 @@ class Tools:
         self._exports: dict[str, tuple[float, str, str, bytes]] = {}
         self._exports_lock = threading.Lock()
         self._progress_cached: tuple[float, dict[str, Any]] | None = None  # v0.26.2
+        self._queue_cached: tuple[float, dict[str, Any]] | None = None  # v0.35.0
         self._progress_lock = threading.Lock()
+        self.remediation_url = remediation_url  # v0.35.0: the page that sends tickets (D18), "" without
         self.tokens = tokens
         self.max_chars = max_chars
         self.spec = openapi(tenant, tools)
@@ -1663,7 +1671,8 @@ class Tools:
             depth = 2
         who = actor or "analyst (not forwarded)"
         self.audit.write(self.tenant, who, "user" if actor else "token", "page:exposure", "/exposure", dict(query))
-        return exposure_page.page(self._exposure_data(asset, exposure, level, 200, node, depth))
+        data = self._exposure_data(asset, exposure, level, 200, node, depth)
+        return exposure_page.page({**data, "frame": self._frame("exposure", actor)})
 
     def page(self, actor: str = "") -> str:
         """The supervision page (v0.26.2), for the analysts behind the review page's sign-in; who
@@ -1671,7 +1680,8 @@ class Tools:
         this port sees it, and the NetworkPolicy lets only oauth2-proxy and the chat reach it."""
         who = actor or "analyst (not forwarded)"
         self.audit.write(self.tenant, who, "user" if actor else "token", "page:run", "/run", {})
-        return supervision.page(self._progress_data(), self.review_url, self._triage_graph({}))
+        data = {**self._progress_data(), "frame": self._frame("run", actor)}
+        return supervision.page(data, self.review_url, self._triage_graph({}))
 
     # -- the triage, decision by decision (v0.28.0) ---------------------------------------------------
     def _triage_graph(self, query: dict[str, str]) -> dict[str, Any]:
@@ -1687,7 +1697,7 @@ class Tools:
         query = {k: (v or "").strip()[:200] for k, v in (query or {}).items() if k in SEARCH_FIELDS and v and v.strip()}
         who = actor or "analyst (not forwarded)"
         self.audit.write(self.tenant, who, "user" if actor else "token", "page:decision", "/decision", dict(query))
-        data: dict[str, Any] = {"tenant": self.tenant, "query": query}
+        data: dict[str, Any] = {"tenant": self.tenant, "query": query, "frame": self._frame("decisions", actor)}
         rid = query.get("id", "")
         if not rid and query.get("cve") and query.get("asset"):  # a CVE on an asset: one decision, if it is so
             found = self._raw("decisions", {"cve": query["cve"], "asset": query["asset"], "limit": "2"})
@@ -1713,33 +1723,135 @@ class Tools:
             data["items"], data["total"] = answer.get("items") or [], answer.get("total", 0)
         return triagepages.decision_page(data)
 
-    def home_page(self, actor: str = "") -> str:
-        """The central page (v0.28.0): one card for each page and tool of the tenant."""
+    # -- the guided interface (v0.35.0) ----------------------------------------------------------------
+    def _frame(self, current: str, actor: str = "", lang: str = "en", switch: Any = ()) -> Frame:
+        """The bar of a page: the links this tenant has, and who reads."""
+        links = {x["name"]: x["url"] for x in self.links}
+        return Frame(
+            tenant=self.tenant, current=current, user=actor, lang=lang, intelligence_url=self.review_url,
+            reports_url=links.get("Grafana", ""), chat_url=links.get("Chat", ""), switch=list(switch),
+        )  # fmt: skip
+
+    def _open_tickets(self) -> dict[str, Any] | None:
+        """The tickets in the ITSM not closed yet, each with the decisions it carries; None without a
+        dispatch service, {"state": why} when it does not answer."""
+        if self._dispatch is None:
+            return None
+        query = {"state": "open", "with": "findings", "limit": str(TICKETS_MAX)}
+        return self._json(
+            self._dispatch, f"/v1/tenants/{self.tenant}/tickets", "dispatch service", query, PAGE_READ_TIMEOUT
+        )
+
+    def _queue(self) -> dict[str, Any]:
+        """The CVEs to act on and the open tickets, read together; `waiting`: the CVEs with a finding or
+        more that no open ticket carries. Kept a few seconds: each step of the review asks again."""
+        with self._progress_lock:
+            cached = self._queue_cached
+        if cached is not None and time.monotonic() - cached[0] < PROGRESS_CACHE:
+            return cached[1]
+
+        def read() -> tuple[dict[str, Any], str]:
+            try:
+                queue = self._raw("review-queue", {"limit": str(QUEUE_PAGE)})
+                while "next_offset" in queue:
+                    more = self._raw("review-queue", {"limit": str(QUEUE_PAGE), "offset": str(queue["next_offset"]),
+                                                      "run": queue["run"]["id"]})  # fmt: skip
+                    queue["items"] += more["items"]
+                    queue.pop("next_offset")
+                    if "next_offset" in more:
+                        queue["next_offset"] = more["next_offset"]
+                return queue, ""
+            except Problem as problem:
+                return {}, problem.detail
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            reading, asking = pool.submit(read), pool.submit(self._open_tickets)
+            (queue, problem), tickets = reading.result(), asking.result()
+        items = (tickets or {}).get("items") or []
+        carried = {f for t in items for f in t.get("finding_ids") or []}
+        groups = queue.get("items") or []
+        waiting = [g for g in groups if not set(g["finding_ids"]) <= carried]
+        today = queue.get("today") or dt.datetime.now(dt.UTC).date().isoformat()
+        out = {
+            "queue": queue,
+            "problem": problem,
+            "today": today,
+            "waiting": waiting,
+            "ticketed": len(groups) - len(waiting),
+            "ticket_items": items,
+            "tickets": None
+            if tickets is None
+            else {
+                "state": tickets.get("state", ""),
+                "open": tickets.get("total", len(items)),
+                "due_today": sum(1 for t in items if t.get("due") and t["due"][:10] == today),
+                "overdue": sum(1 for t in items if t.get("due") and t["due"][:10] < today),
+            },
+        }
+        with self._progress_lock:
+            self._queue_cached = (time.monotonic(), out)
+        return out
+
+    def _guided(self, path: str, actor: str, query: dict[str, str], current: str) -> dict[str, Any]:
+        """What both guided screens need: the queue, the words, the day in the tenant's time zone."""
+        data = dict(self._queue())
+        client = str((data["queue"].get("run") or {}).get("language") or "en")
+        lang = guided.language(query.get("lang") or "", client)
+        kept = {k: v for k, v in query.items() if k in ("cve", "step")}
+        switch = [(code, guided.href(path, code, client, **kept)) for code in guided.LANGS]
+        tz = guided.zone(self.timezone)
+        return {
+            **data, "tenant": self.tenant, "lang": lang, "client_lang": client, "tz": tz, "timezone": self.timezone,
+            "day": dt.datetime.now(tz).date(), "frame": self._frame(current, actor, lang, switch),
+            "urls": {"intelligence": self.review_url, "remediation": self.remediation_url},
+            "review": guided.href("/review", lang, client),
+        }  # fmt: skip
+
+    def home_page(self, actor: str = "", query: dict[str, str] | None = None) -> str:
+        """ "Today" (v0.35.0, in place of the central page of v0.28.0): what needs a decision, the path
+        of the day, the next actions, how the run went."""
         who = actor or "analyst (not forwarded)"
         self.audit.write(self.tenant, who, "user" if actor else "token", "page:home", "/home", {})
-        progress = self._progress_data()
-        run = progress.get("run") or {}
-        steps = run.get("steps") or []
-        state = run.get("state", "")
-        summary = self._raw("summary", {}) if run else {}
-        watch = (progress.get("pillars") or {}).get("watch") or {}
-        data = {
-            "tenant": self.tenant,
-            "run": {
-                "run": run.get("run", ""),
-                "state_text": supervision.STATE_TEXT.get(state, state) or "no run reported yet",
-                "started": pages.moment(run.get("run_started_at") or (steps[0].get("started_at") if steps else "")),
-            },
-            "next_run": pages.moment((progress.get("agents") or {}).get("next_daily_run")) or None,
-            "summary": summary,
-            "watch": {
-                "last_passage": pages.moment(watch.get("last_passage")),
-                "alerts_last_24h": watch.get("alerts_last_24h"),
-            },
-            "review_url": self.review_url,
-            "links": self.links,
-        }
-        return triagepages.home_page(data)
+
+        def runs() -> list[dict[str, Any]]:
+            try:
+                return self._raw("runs", {}).get("items") or []
+            except Problem:
+                return []
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            progressing, kept = pool.submit(self._progress_data), pool.submit(runs)
+            data = self._guided("/home", actor, query or {}, "today")
+            progress, data["runs"] = progressing.result(), kept.result()
+        data["run"], data["pillars"] = progress.get("run") or {}, progress.get("pillars") or {}
+        data["collectors"] = (progress.get("agents") or {}).get("collectors") or []
+        data["stopped"] = ((data["pillars"].get("triage") or {}).get("as_of") or {}).get("stopped_at", "")
+        return guided.today_page(data)
+
+    def review_page(self, actor: str = "", query: dict[str, str] | None = None) -> str:
+        """The guided review (v0.35.0): one CVE of those that wait, at one of its four steps."""
+        query = {k: (v or "").strip()[:60] for k, v in (query or {}).items() if k in ("cve", "step", "lang")}
+        who = actor or "analyst (not forwarded)"
+        self.audit.write(self.tenant, who, "user" if actor else "token", "page:review", "/review", dict(query))
+        data = self._guided("/review", actor, query, "today")
+        waiting = [g["cve"] for g in data["waiting"]]
+        cve = query.get("cve", "").upper() or (waiting[0] if waiting else "")
+        data["asked"], data["total"] = cve, len(waiting)
+        data["step"] = int(query["step"]) if query.get("step") in ("1", "2", "3", "4") else 1
+        data["item"] = None
+        if cve:
+            try:
+                data["item"] = self._raw(f"review-queue/{quote(cve, safe='')}", {})
+                data["problem"] = ""
+            except Problem as problem:
+                data["problem"] = "" if problem.status == HTTPStatus.NOT_FOUND else problem.detail
+        if data["item"]:
+            mine = set(data["item"]["finding_ids"])
+            data["item_tickets"] = [t for t in data["ticket_items"] if mine & set(t.get("finding_ids") or [])]
+            data["place"] = waiting.index(cve) + 1 if cve in waiting else None
+            after = waiting[data["place"] :] if data["place"] else waiting
+            data["next"] = after[0] if after else None
+        return guided.review_page(data)
 
     # -- documents ------------------------------------------------------------------------------
     def _raw(self, target: str, query: dict[str, str]) -> dict[str, Any]:
@@ -1878,6 +1990,16 @@ def make_handler(tools: Tools) -> type[JsonHandler]:
                 self.end_headers()
                 self.wfile.write(body)
                 return
+            if url.path in FONTS:  # v0.35.0
+                body = (Path(__file__).parent / "fonts" / f"{FONTS[url.path]}.woff2").read_bytes()
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "font/woff2")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if url.path in PAGE_PATHS:  # v0.26.2, v0.26.3, v0.28.0: the pages
                 try:
                     query = dict(parse_qsl(url.query))
@@ -1886,12 +2008,14 @@ def make_handler(tools: Tools) -> type[JsonHandler]:
                     elif url.path.startswith("/decision"):
                         body = tools.decision_page(self._analyst(), query).encode("utf-8")
                     elif url.path.startswith("/home"):
-                        body = tools.home_page(self._analyst()).encode("utf-8")
+                        body = tools.home_page(self._analyst(), query).encode("utf-8")
+                    elif url.path.startswith("/review"):
+                        body = tools.review_page(self._analyst(), query).encode("utf-8")
                     else:
                         body = tools.exposure_page(self._analyst(), query).encode("utf-8")
                 except Problem as problem:  # a service of the tenant did not answer: say so as a page
                     body = pages.message(
-                        "NGVM", "<b>NGVM</b><span><a href='/run'>the run</a></span>", problem.detail
+                        "NGVM", "<b>NGVM</b>", problem.detail, tools._frame("", self._analyst())
                     ).encode("utf-8")
                 except Exception:  # noqa: BLE001 - answer rather than drop the connection
                     log.exception("GET %s failed", url.path)

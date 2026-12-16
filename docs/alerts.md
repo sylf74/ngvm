@@ -335,7 +335,7 @@ tenant, a button to the review page or the pipeline (`docs/radar.md` §5).
 Since v0.29.3 the card's header says the kind in its colour — Alert red (`Attention`), Hot Topic
 orange (`Warning`), Information blue (`Accent`): Adaptive Cards take named colours only, and Teams'
 theme sets the shade — and the title no longer carries the kind's prefix (an Information read
-"[ALERT] …"). Its facts: the kind, the watch level, the tenant, the CVEs, when the source was
+"[ALERT] …"). Its facts: the kind, the level, the tenant, the CVEs, when the source was
 published (in the client's time zone); then the first four sources of the sheet's chronology with
 their links, and the moment the card was posted ("Posted 2026-11-25 08:20 (07:20 UTC)"), Teams'
 own time being hard to see on a card.
@@ -376,7 +376,7 @@ alerts:
 - **The client's Teams channel** (`teams: true`): the webhook of a channel of the client, the masked
   variable `NGVM_TEAMS_CLIENT_WEBHOOK` (Kubernetes: the key `teams-client-webhook` of the tenant's
   secret, put there by the deployment). Its card: the kind in its colour, the title, the client, the
-  CVEs, when it was published, the first sources with their links; no tenant, no watch level, no
+  CVEs, when it was published, the first sources with their links; no tenant, no level, no
   button to the review page. Without the variable, mail only.
 - **A failure** (no recipient, a mail refused) leaves the alert to an analyst: the analysts' mail
   says `Automatic sending failed: …` above the usual note. So does the cap: beyond

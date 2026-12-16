@@ -33,14 +33,6 @@ OUTCOMES = {
 }
 
 
-def nav(current: str = "") -> str:
-    """The links between the analysts' pages, the same on each."""
-    items = (("/home", "home"), ("/run", "run"), ("/decision", "decisions"), ("/exposure", "exposure paths"))
-    return " · ".join(
-        f"<b>{esc(label)}</b>" if href == current else f"<a href='{href}'>{esc(label)}</a>" for href, label in items
-    )
-
-
 def ms(value: Any) -> str:
     """A time in ms as a page writes it: 12 ms, 3.4 s, 9 min 02 s."""
     try:
@@ -415,7 +407,7 @@ def decision_page(data: dict[str, Any]) -> str:
     """One decision with its path, or the decisions a search found, or the search alone."""
     tenant = esc(data.get("tenant", ""))
     query = data.get("query") or {}
-    head = f"<b>NGVM decisions — {tenant}</b><span>{nav('/decision')}</span>"
+    head = f"<b>NGVM decisions — {tenant}</b>"
     body = "<h2>Find a decision</h2>" + _form(query)
     if data.get("decision"):
         body += _decision(data["decision"], data.get("graph") or {})
@@ -444,64 +436,7 @@ def decision_page(data: dict[str, Any]) -> str:
     elif data.get("not_found"):
         body += f"<p class='note'>{esc(data['not_found'])}</p>"
     footer = Safe("The decisions of the last run, from the decision service; nothing on this page is computed again")
-    return shell(f"NGVM decisions — {tenant}", head, body, footer)
-
-
-# -- the central page -----------------------------------------------------------------------------------
-def home_page(data: dict[str, Any]) -> str:
-    """One page to reach the others (v0.28.0): the run, the decisions, the exposure, the dashboards, the chat."""
-    tenant = esc(data.get("tenant", ""))
-    run = data.get("run") or {}
-    summary = data.get("summary") or {}
-    findings = summary.get("findings") or {}
-    head = f"<b>NGVM — {tenant}</b><span>{nav('/home')} · times in UTC</span>"
-
-    def tile(title: str, href: str, note: str, body: str, external: bool = False) -> str:
-        target = " rel='noopener noreferrer'" if external else ""
-        return card(title, note, body + f"<p><a href='{esc(href)}'{target}>Open</a></p>")
-
-    tiles = [
-        tile(
-            "The run",
-            "/run",
-            "the daily chain, step by step, and the time of the triage",
-            kpi([("State", run.get("state_text")), ("Started", run.get("started")), ("Next", data.get("next_run"))]),
-        ),
-        tile(
-            "The decisions",
-            "/decision",
-            "find one by CVE or asset, and its path through the SSVC tree",
-            kpi(
-                [
-                    ("ACT", findings.get("ACT")),
-                    ("ATTEND", findings.get("ATTEND")),
-                    ("TRACK", findings.get("TRACK")),
-                    ("For review", summary.get("needs_review")),
-                ]
-            ),
-        ),
-        tile(
-            "The exposure paths",
-            "/exposure",
-            "why an asset is exposed as it is, and where the paths meet",
-            kpi([("Assets", summary.get("assets")), ("With a finding", summary.get("assets_with_findings"))]),
-        ),
-    ]
-    watch = data.get("watch") or {}
-    if data.get("review_url"):
-        tiles.append(
-            tile(
-                "The watch",
-                data["review_url"],
-                "the alerts drafted on the CVEs published, to review",
-                kpi([("Last passage", watch.get("last_passage")), ("Alerts in 24 h", watch.get("alerts_last_24h"))]),
-            )
-        )
-    for link in data.get("links") or []:
-        tiles.append(tile(link["name"], link["url"], link.get("note", ""), "", external=True))
-    body = "<div class='cards'>" + "".join(tiles) + "</div>"
-    footer = Safe(f"Run <code>{esc(run.get('run', 'none'))}</code> · the numbers come from the services that own them")
-    return shell(f"NGVM — {tenant}", head, body, footer)
+    return shell(f"NGVM decisions — {tenant}", head, body, footer, frame=data.get("frame"))
 
 
 def decision_href(rid: str) -> str:

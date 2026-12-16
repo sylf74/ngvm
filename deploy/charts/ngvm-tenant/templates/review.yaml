@@ -73,6 +73,8 @@ spec:
             - --upstream={{ printf "http://%s-tools:8080/exposure" $name }}
             - --upstream={{ printf "http://%s-tools:8080/decision" $name }}
             - --upstream={{ printf "http://%s-tools:8080/home" $name }}
+            - --upstream={{ printf "http://%s-tools:8080/review" $name }}   # v0.35.0: the guided review
+            - --upstream={{ printf "http://%s-tools:8080/fonts/" $name }}
             {{- end }}
             - --scope=openid email profile
             - --code-challenge-method=S256
