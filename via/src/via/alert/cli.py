@@ -767,8 +767,8 @@ def cmd_test_mail(args: argparse.Namespace) -> int:
         return 2
     where = os.environ.get("CI_PROJECT_PATH", "local run")
     body = (
-        f"NGVM test message ({where}).\n\nIf you read it, the watch's alerts will come the same way: "
-        "sender, relay and recipients are right."
+        f"NGVM test message ({where}).\n\nIf you read it, the vulnerability intelligence's alerts will come the "
+        "same way: sender, relay and recipients are right."
     )
     msg = message(f"[CERT Alert] Sending test — {where}", f"<p>{body}</p>".replace("\n\n", "</p><p>"), body, to)
     print(f"From: {msg['From']}  To: {msg['To']}  transport: {env('MAIL_TRANSPORT', 'smtp')}")

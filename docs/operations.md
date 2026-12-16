@@ -1,4 +1,4 @@
-# Operator's manual (v0.34.1)
+# Operator's manual (v0.35.0)
 
 Day-to-day operation of a tenant deployed on Kubernetes (`NGVM_RUN_MODE: kubernetes`): where each
 part runs, the usual actions, how to check the state, the known failures and their remedies,
@@ -138,13 +138,14 @@ The second command gives the page at `http://127.0.0.1:8080/run` for a tenant wi
 page; whoever reaches that port sees it, so the NetworkPolicy lets only oauth2-proxy and the chat
 reach it, as for the review page.
 
-### The central page, and the triage decision by decision (v0.28.0)
+### Today, the guided review, and the triage decision by decision (v0.28.0, v0.35.0)
 
-At `/home` of the same host: one card for each page of the tenant — the run, the decisions, the
-exposure paths, the alerts to review — with its state and its numbers, and the outside dashboards
-the tenant links to: the chat (from its host) and the portal's Grafana on the reporting database
-(`NGVM_GRAFANA_URL`, v0.28.1: one portal, so one address). An address that is not `https://…` is
-left out, and the deployment log says so.
+At `/home` of the same host, **Today**: how many decisions need a hand, the path of the day, the next
+actions, how the run went; `/review` tells each decision in four steps
+([`guided-interface.md`](guided-interface.md)). The bar at the top of every page leads to the decisions, the
+exposure, the run, the alerts, the chat (from its host) and, as "Reports", the portal's Grafana
+(`NGVM_GRAFANA_URL`, v0.28.1: one portal, so one address). An address that is not `https://…` is left out,
+and the deployment log says so.
 
 On `/run`, under the pillars, **the triage, decision by decision**: the SSVC tree (CISA Coordinator)
 drawn as the run's decisions walked it — one column per decision point (Exploitation, Automatable,

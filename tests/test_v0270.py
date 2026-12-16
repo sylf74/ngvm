@@ -202,7 +202,7 @@ def test_the_graph_is_drawn_on_the_page() -> None:
 def test_the_drawing_carries_its_own_colours(tmp_path) -> None:
     """A stylesheet rule that goes missing must not turn the drawing into black on black (v0.27.1)."""
     page = exposure.page({"tenant": TENANT, "assets": [], "total": 0, "graph": GRAPH})
-    drawing = page.split("<svg")[1].split("</svg>")[0]
+    drawing = page.split("<svg viewBox=")[1].split("</svg>")[0]
     rects = re.findall(r"<rect [^>]*>", drawing)
     assert rects and all("fill='#" in r and "stroke='#" in r for r in rects)
     texts = re.findall(r"<text [^>]*>", drawing)

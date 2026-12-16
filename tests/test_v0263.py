@@ -194,7 +194,7 @@ def test_the_pages_share_their_shell() -> None:
 
 def test_the_run_page_leads_to_the_exposure_page(tmp_path) -> None:
     page = supervision.page({"tenant": TENANT, "run": {}, "pillars": {}, "agents": {}})
-    assert "<a href='/exposure'>exposure paths</a>" in page
+    assert "<a href='/exposure'>Exposure</a>" in page
 
 
 def test_the_page_is_behind_the_sign_in_of_the_review_page() -> None:

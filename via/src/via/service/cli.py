@@ -31,6 +31,11 @@ from .client import ServiceError, WatchClient
 # Exit codes: 0 done; 1 refused or failed; 3 done with warnings (a source down, a mail failed).
 
 
+def _https(url: str) -> str:
+    """An address for a link of the page: https or nothing."""
+    return url if url.startswith("https://") else ""
+
+
 def _secret(path: str) -> str:
     try:
         value = Path(path).read_text(encoding="utf-8").strip()
@@ -93,6 +98,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 profile=args.review_profile,
                 audit=audit,
                 actions=actions,
+                pages=args.pages,
+                reports_url=_https(args.reports_url),
+                chat_url=_https(args.chat_url),
             )
         except (OSError, ValueError) as exc:
             print(f"review page: {exc}", file=sys.stderr)
@@ -370,6 +378,9 @@ def main(argv: list[str]) -> int:
     s.add_argument("--review-key", help="file of the key that signs the page's forms (32 bytes at least)")
     s.add_argument("--review-readers", default="", help="groups that read the alerts, comma-separated")
     s.add_argument("--review-validators", default="", help="groups that also correct, validate and dismiss")
+    s.add_argument("--pages", action="store_true", help="the tool server's pages answer on this host (v0.35.0)")
+    s.add_argument("--reports-url", default="", help="the dashboards, in the bar of the page (v0.35.0)")
+    s.add_argument("--chat-url", default="", help="the chat, in the bar of the page (v0.35.0)")
     s.add_argument("--review-contacts", help="contacts.yaml: the recipients a validator chooses from, their language")
     s.add_argument("--review-profile", help="client.yaml: its alerts.recipients also receive (in English)")
     s.set_defaults(func=cmd_serve)

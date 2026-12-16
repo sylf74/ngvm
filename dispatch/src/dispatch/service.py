@@ -110,7 +110,11 @@ class Service:
                 "with_itsm_ref": sum(1 for t in items if t.external.get("ref")),
             }
             limit, offset = _page(query, len(items))
-            out["items"] = [_summary(t) for t in items[offset : offset + limit]]
+            named = query.get("with") == "findings"  # v0.35.0: which decisions each ticket carries
+            out["items"] = [
+                {**_summary(t), **({"finding_ids": [f.id for f in t.open_findings]} if named else {})}
+                for t in items[offset : offset + limit]
+            ]
             if offset + limit < len(items):
                 out["next_offset"] = offset + limit
             return out

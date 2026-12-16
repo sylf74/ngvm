@@ -22,6 +22,8 @@ EXPOSURES = ("open", "controlled", "small")
 TITLE_MAX = 140
 LIMIT_DEFAULT = 25
 LIMIT_MAX = 200
+MISSIONS = ("high", "medium", "low")
+TOUCHED_MAX = 60  # assets shown for one CVE of the guided review (v0.35.0); the others are counted
 DECISIONS_MAX = 2000  # pages of GET decisions, for the services that read them all (v0.20.2, pillar 4)
 SORTS = ("level", "epss", "cvss", "due_date", "cve", "asset", "priority", "sla_due", "updated")
 
@@ -72,6 +74,16 @@ def sla_due(row: dict[str, Any]) -> str | None:
 def _cvss(row: dict[str, Any]) -> float | None:
     c = row.get("cvss") or {}
     return c.get("score") if isinstance(c, dict) else None
+
+
+def _due(row: dict[str, Any]) -> str | None:
+    """The day a decision is due: the client's SLA when it has one, else BOD 26-04 (as the tickets)."""
+    return sla_due(row) or due_date(row)
+
+
+def _value(point: Any) -> str:
+    """The value of a decision point, written {value, source, note}."""
+    return str(point.get("value") or "") if isinstance(point, dict) else str(point or "")
 
 
 def _asset(row: dict[str, Any]) -> str:
@@ -451,6 +463,126 @@ class RunIndex:
         if found is not None and self.inventory.get(found):  # v0.29.3: where each attribute came from
             out["asset_attributes"] = attributes_of(self.inventory[found])
         return out
+
+    # -- the guided interface (v0.35.0): one CVE with its assets is one decision to take ----------------
+    @staticmethod
+    def _urgency(row: dict[str, Any]) -> tuple[Any, ...]:
+        """The finding that speaks for its CVE: the highest decision, not accepted, the soonest due, the most
+        exposed, then the asset's name, so that two readings of a run give the same one."""
+        exposure = row.get("exposure", "")
+        return (
+            _level_rank(row["delivery_decision"]),
+            bool(row.get("risk_accepted")),
+            _due(row) or "9999",
+            EXPOSURES.index(exposure) if exposure in EXPOSURES else len(EXPOSURES),
+            _asset(row),
+        )
+
+    def _grouped(self, rows: list[dict[str, Any]]) -> dict[str, Any]:
+        rows = sorted(rows, key=self._urgency)
+        lead = rows[0]
+        match = lead.get("match") or {}
+        mission = [m for m in (_value(r.get("mission_wellbeing")) for r in rows) if m in MISSIONS]
+        return {
+            "cve": lead["cve_id"],
+            "lead": row_id(lead),
+            "level": lead["delivery_decision"],
+            "vendor": match.get("vendor", ""),
+            "product": match.get("product", ""),
+            "title": _short(lead.get("description", "")),
+            "assets": len({_asset(r) for r in rows}),
+            "asset_names": sorted({r["asset_id"] for r in rows})[:5],
+            "finding_ids": [row_id(r) for r in rows],
+            "due": min((d for d in map(_due, rows) if d), default=None),
+            "kev": any(r.get("in_kev") for r in rows),
+            "epss": lead.get("epss"),
+            "cvss": _cvss(lead),
+            "exploitation": _value(lead.get("exploitation")),
+            "technical_impact": _value(lead.get("technical_impact")),
+            "exposure": next((e for e in EXPOSURES if any(r.get("exposure") == e for r in rows)), ""),
+            "mission": min(mission, key=MISSIONS.index, default=""),
+            "fixes": sorted({f for r in rows for f in r.get("fixes") or []})[:20],
+            "escalations": lead.get("escalations") or [],
+            "needs_review": any(r.get("needs_review") for r in rows),
+        }
+
+    def review_queue(self, query: dict[str, str]) -> dict[str, Any]:
+        """The CVEs whose decision is `level` (ACT by default) on an asset or more, the soonest due first,
+        the accepted risks left out; with the counts of the run in CVEs and in findings, the rules that
+        raised decisions, and the asset whose fix cuts the most attack paths."""
+        level = query.get("level", "ACT").upper()
+        if level not in LEVELS:
+            raise QueryError("level: ACT, ATTEND or TRACK")
+        worst = Counter(min((r["delivery_decision"] for r in rows), key=_level_rank) for rows in self.by_cve.values())
+        findings = Counter(r["delivery_decision"] for r in self.rows)
+        raised = Counter(str(e.get("rule")) for r in self.rows for e in r.get("escalations") or [])
+        groups = []
+        for rows in self.by_cve.values():
+            mine = [r for r in rows if r["delivery_decision"] == level and not r.get("risk_accepted")]
+            if mine:
+                groups.append(self._grouped(mine))
+        groups.sort(key=lambda g: (g["due"] or "9999", not g["kev"], -(g["epss"] or 0), g["cve"]))
+        limit, offset = page(query, DECISIONS_MAX)
+        return {
+            "run": self.run,
+            "today": self.today(),
+            "level": level,
+            "counts": {
+                "cves": {lv: worst.get(lv, 0) for lv in LEVELS},
+                "findings": {lv: findings.get(lv, 0) for lv in LEVELS},
+                "risk_accepted": sum(1 for r in self.rows if r.get("risk_accepted")),
+            },
+            "raised": dict(sorted(raised.items())),
+            "best_move": self._best_move(),
+            **_paged(groups, limit, offset),
+        }
+
+    def _best_move(self) -> dict[str, Any] | None:
+        """The chokepoint of the attack paths on the most paths (v0.32.1); None when the run has none."""
+        found = [(a, e["chokepoint"]) for a, e in self.inventory.items() if e.get("chokepoint")]
+        if not found:
+            return None
+        asset, c = min(found, key=lambda x: (-x[1].get("paths", 0), -len(x[1].get("must_pass") or []), x[0]))
+        return {"asset": asset, "name": self._card(asset)["name"], "paths": c.get("paths", 0),
+                "targets": c.get("targets") or [], "must_pass": c.get("must_pass") or []}  # fmt: skip
+
+    def review_item(self, cve: str) -> dict[str, Any] | None:
+        """One CVE told step by step: what it is, each asset it touches, the finding that speaks for it."""
+        rows = self.by_cve.get(cve.upper())
+        if not rows:
+            return None
+        rows = sorted(rows, key=self._urgency)
+        lead, level = rows[0], rows[0]["delivery_decision"]
+        same = [r for r in rows if r["delivery_decision"] == level and not r.get("risk_accepted")] or rows
+        return {
+            "run": self.run,
+            "today": self.today(),
+            **self._grouped(same),
+            "description": lead.get("description", ""),
+            "cwes": lead.get("cwes") or [],
+            "published": lead.get("cve_published") or None,
+            "updated": lead.get("cve_updated") or None,
+            "kev_date_added": lead.get("kev_date_added") or None,
+            "touched_total": len(rows),
+            "touched": [
+                {
+                    "id": row_id(r),
+                    "name": r["asset_id"],
+                    "asset": _asset(r),
+                    "description": r.get("asset_description", ""),
+                    "level": r["delivery_decision"],
+                    "exposure": r.get("exposure", ""),
+                    "zone": r.get("zone", ""),
+                    "owner": r.get("owner", ""),
+                    "mission": _value(r.get("mission_wellbeing")),
+                    "due": _due(r),
+                    "fixes": list(r.get("fixes") or []),
+                    "risk_accepted": (r.get("risk_accepted") or {}).get("id", ""),
+                }
+                for r in rows[:TOUCHED_MAX]
+            ],
+            "decision": self.decision(row_id(lead)),
+        }
 
     def not_affected(self, cve: str) -> list[dict[str, Any]]:
         return [

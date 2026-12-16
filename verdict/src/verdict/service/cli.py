@@ -178,6 +178,7 @@ def cmd_tools(args: argparse.Namespace) -> int:
         timezone=args.timezone,
         tools=offered,
         links=_links(args.link),
+        remediation_url=args.remediation_url if args.remediation_url.startswith("https://") else "",
     )
     print(
         f"{args.tenant}: tool server on {args.verdict_url}, "
@@ -329,6 +330,7 @@ def main(argv: list[str]) -> int:
     t.add_argument("--intel-token-file", default="", help="the tenant's read token of the shared service")
     t.add_argument("--detect-url", default="", help="detection service, for the collectors (v0.23.9)")
     t.add_argument("--review-url", default="", help="review page, where a validator confirms the actions (v0.23.10)")
+    t.add_argument("--remediation-url", default="", help="page that sends the tickets, for the guided review (v0.35.0)")
     t.add_argument("--daily-schedule", default="", help="the daily run's cron schedule (v0.23.10)")
     t.add_argument("--daily-timezone", default="UTC", help="its time zone")
     t.add_argument("--detect-token-file", default="", help="read token of the detection service")

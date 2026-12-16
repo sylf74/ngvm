@@ -60,9 +60,6 @@ BOX_W, BOX_H, GAP_Y, COL_W, PER_COLUMN = 196, 44, 56, 244, 8
 MARGIN_TOP = 34
 
 
-LINKS = "<a href='/run'>the run</a> · <a href='/decision'>decisions</a> · <a href='/home'>home</a>"
-
-
 def _short(text: str, keep: int = 26) -> str:
     return text if len(text) <= keep else text[: keep - 1] + "…"
 
@@ -266,7 +263,7 @@ def _node_page(graph: dict[str, Any], tenant: str, depth: int) -> tuple[str, str
     head = (
         f"<b>Exposure — {esc(label)}</b>"
         f"<span>{esc(KINDS.get(kind, kind))} · {hops} hop(s) around it · {level} findings"
-        " · <a href='/exposure'>the whole picture</a> · " + LINKS + "</span>"
+        " · <a href='/exposure'>the whole picture</a></span>"
     )
     facts = kpi(
         [
@@ -367,7 +364,7 @@ def _asset_page(detail: dict[str, Any], tenant: str, gaps: list[dict[str, Any]])
         f"<b>Exposure — {esc(detail.get('name') or asset)}</b>"
         f"<span>{badge(exposure or 'unknown', 'assumed' if assumed else exposure)}"
         f" · {esc(WHY.get(exposure, ''))} · times in UTC"
-        " · <a href='/exposure'>all the assets</a> · " + LINKS + "</span>"
+        " · <a href='/exposure'>all the assets</a></span>"
     )
     mine = [g for g in gaps if g.get("asset") == asset or (not g.get("asset") and g.get("kind") == "no-external-scan")]
     gap_block = ""
@@ -414,7 +411,7 @@ def _list_page(
     head = (
         f"<b>Exposure — {esc(tenant)}</b>"
         f"<span>{esc(len(assets))} of {esc(total)} assets{f' · exposure {esc(chosen)}' if chosen else ''}"
-        " · most ACT first · " + LINKS + "</span>"
+        " · most ACT first</span>"
     )
     chips = [f"<a href='/exposure?exposure={e}'>{e}</a>" for e in EXPOSURES]
     links = " · ".join([*chips, "<a href='/exposure'>all</a>"])
@@ -445,6 +442,7 @@ def _list_page(
 def page(data: dict[str, Any]) -> str:
     """The exposure page, from what `Tools._exposure_data` gathered: one asset, or the list."""
     tenant = str(data.get("tenant", ""))
+    frame = data.get("frame")
     detail = data.get("asset") or {}
     if data.get("not_found"):
         head = (
@@ -455,7 +453,7 @@ def page(data: dict[str, Any]) -> str:
             f"<p class='note'>The latest run knows no asset called <code>{esc(data['not_found'])}</code>. "
             "It may have been scanned under another name, or not scanned at all.</p>"
         )
-        return shell(f"Exposure — {tenant}", head, body)
+        return shell(f"Exposure — {tenant}", head, body, frame=frame)
     if data.get("node"):  # v0.27.2: the neighbourhood of one node
         graph = data.get("graph") or {}
         asked = str(data["node"])
@@ -468,7 +466,7 @@ def page(data: dict[str, Any]) -> str:
                 f"<p class='note'>The graph could not be read: {esc(graph.get('state', 'no answer'))}. "
                 "The paths themselves are on each asset's page.</p>"
             )
-            return shell(f"Exposure — {tenant}", head, body)
+            return shell(f"Exposure — {tenant}", head, body, frame=frame)
         if graph.get("focus_unknown") or not graph.get("focus"):
             head = (
                 f"<b>Exposure — {esc(tenant)}</b><span>node not in the latest run"
@@ -480,9 +478,9 @@ def page(data: dict[str, Any]) -> str:
                 "an earlier run may point at something this one no longer observes — or the level asked "
                 "for has no finding behind it.</p>"
             )
-            return shell(f"Exposure — {tenant}", head, body)
+            return shell(f"Exposure — {tenant}", head, body, frame=frame)
         head, body, footer = _node_page(graph, tenant, int(data.get("depth") or 2))
-        return shell(f"Exposure — {graph['focus'].get('label') or asked}", head, body, footer)
+        return shell(f"Exposure — {graph['focus'].get('label') or asked}", head, body, footer, frame=frame)
     if detail:
         head, body, footer = _asset_page(detail, tenant, data.get("exposure_gaps") or [])
         title = f"Exposure — {detail.get('name') or detail.get('asset', '')}"
@@ -495,4 +493,4 @@ def page(data: dict[str, Any]) -> str:
             _graph_block(data.get("graph") or {}),
         )
         title = f"Exposure — {tenant}"
-    return shell(title, head, body, footer)
+    return shell(title, head, body, footer, frame=frame)

@@ -71,6 +71,8 @@ def test_contract_names_the_routes_the_service_answers():
         "/v1/tenants/{tenant}/exposure-graph",  # v0.27.0
         "/v1/tenants/{tenant}/triage-graph",  # v0.28.0
         "/v1/tenants/{tenant}/status",  # served since v0.23.9, in the contract since v0.27.3
+        "/v1/tenants/{tenant}/review-queue",  # v0.35.0
+        "/v1/tenants/{tenant}/review-queue/{cve}",  # v0.35.0
         "/healthz",
         "/readyz",
     }

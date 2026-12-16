@@ -154,7 +154,7 @@ def test_the_radar_watch_drafts_event_sheets(tmp_path, monkeypatch):
     assert len(pan) == 1 and pan[0]["cves"] == ["CVE-2024-3400"] and pan[0]["radar"]["score"] >= 7
     assert pan[0]["level"] == "urgent"
     md = (tmp_path / "alerts" / f"{pan[0]['id']}.md").read_text()
-    assert "Radar of the watch team: an event of magnitude" in md and "not matched to a client's assets" in md
+    assert "Vulnerability intelligence: an event of magnitude" in md and "not matched to a client's assets" in md
     assert "## Links" in md and "CERTFR-2024-ALE-006" in md
 
 
