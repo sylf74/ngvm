@@ -151,6 +151,7 @@ def collect_direct(sources: Sources, cve_ids: list[str], packages: bool = False,
     out = Collection(requested=list(cve_ids))
     kev = sources.kev()
     epss = sources.epss(cve_ids)
+    unread = getattr(sources, "epss_note", "")
     workers = max(1, getattr(sources.settings, "fetch_workers", 1))
     with ThreadPoolExecutor(max_workers=workers) as pool:
         fetched = list(pool.map(lambda c: _fetch(sources, c), cve_ids))
@@ -180,4 +181,6 @@ def collect_direct(sources: Sources, cve_ids: list[str], packages: bool = False,
         out.notes = enrich(sources, out.records)
     if packages:
         out.notes += add_packages(sources, out.records)
+    if unread:
+        out.notes.append(unread)
     return out

@@ -154,6 +154,105 @@ spec:
     - name: http
       port: 8080
       targetPort: http
+{{- if $d.accounts }}
+---
+# v0.35.1: the accounts of NGVM_DEV_IDP_USERS the realm lacks, after each deployment (the revision in
+# the name: a Job is not changed, the one of the deployment before is removed by Helm).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-accounts
+  labels:
+    {{- include "ngvm-tenant.labels" . | nindent 4 }}
+    app.kubernetes.io/component: idp-dev-accounts
+data:
+  accounts.sh: {{ $d.accounts | quote }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-accounts-%d" $name (int .Release.Revision) }}
+  labels:
+    {{- include "ngvm-tenant.labels" . | nindent 4 }}
+    app.kubernetes.io/component: idp-dev-accounts
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 1200
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        {{- include "ngvm-tenant.labels" . | nindent 8 }}
+        app.kubernetes.io/component: idp-dev-accounts
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: accounts
+          image: {{ $d.image | quote }}
+          imagePullPolicy: IfNotPresent
+          # Keycloak answers for the realm first (its first start takes minutes), then the script.
+          command: ["bash", "-c"]
+          args:
+            - |
+              ready() {
+                exec 3<>"/dev/tcp/$KC_HOST/8080" || return 1
+                printf 'GET /realms/%s HTTP/1.0\r\nHost: %s\r\n\r\n' "$KC_REALM" "$KC_HOST" >&3
+                read -r -t 10 line <&3; exec 3>&-
+                case "$line" in *" 200 "*) return 0 ;; *) return 1 ;; esac
+              }
+              n=0
+              until ready 2>/dev/null; do
+                n=$((n + 1))
+                if [ "$n" -ge 60 ]; then echo "dev identity provider not ready after 10 minutes"; exit 1; fi
+                sleep 10
+              done
+              exec sh /accounts/accounts.sh
+          env:
+            - {name: KC_HOST, value: {{ $name | quote }}}
+            - {name: KC_REALM, value: {{ $d.realm.realm | quote }}}
+            - {name: KC_SERVER, value: {{ printf "http://%s:8080" $name | quote }}}
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ .Values.secret.name }}, key: dev-idp-admin-password}}
+            {{- range $i, $_ := until (int $d.users) }}
+            - name: {{ printf "NGVM_DEV_IDP_PW_%d" $i }}
+              valueFrom: {secretKeyRef: {name: {{ $.Values.secret.name }}, key: {{ printf "dev-idp-password-%d" $i }}}}
+            {{- end }}
+            {{- if $d.portal }}
+            - name: NGVM_DEV_IDP_PORTAL_SECRET
+              valueFrom: {secretKeyRef: {name: {{ .Values.secret.name }}, key: dev-idp-portal-secret}}
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - name: accounts
+              mountPath: /accounts
+              readOnly: true
+      volumes:
+        - name: accounts
+          configMap:
+            name: {{ $name }}-accounts
+{{- end }}
 {{- include "ngvm-tenant.hstsMiddleware" (dict "root" . "name" (include "ngvm-tenant.name" .) "component" "idp-dev" "ing" $d.ingress) }}
 ---
 apiVersion: networking.k8s.io/v1

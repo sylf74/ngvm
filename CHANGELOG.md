@@ -5,6 +5,32 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.35.1 — 2026-12-17
+
+Corrective release, after the deployment of v0.35.0.
+
+- **A source that misses one answer no longer costs the run.** A request without a connection, or answered
+  500, 502, 503 or 504, is asked again after 2 then 8 seconds (CVE records, KEV, EPSS, deltaLog, advisories;
+  not GTI, counted in its budget). A host that fails every try gets a single one until it answers. On
+  2026-12-17 one 502 of EPSS, among 130 questions, had stopped the daily run at the step `via`.
+- **EPSS down**: the run goes on. The CVEs not read keep their last known score, 30 days old at most and with
+  its day; `WARN EPSS not read for N CVEs` says how many, and how many have none. Nothing else falls back: the
+  KEV not read still stops the run, since it decides of ACT.
+- **`deploy-k8s` no longer waits for the development Keycloak.** The job followed its start, then ran the
+  accounts' script in its pod, both through the GitLab agent: it stood there for six minutes and more, the
+  release installed. A Job of the chart (`<release>-idp-dev-accounts-<revision>`) now does it in the cluster.
+- **Corrections of the development Keycloak**: an account added to `NGVM_DEV_IDP_USERS` after the first start
+  was said to be created and was not (Keycloak refuses the last name `(dev)` through its API); an account of the
+  first start stopped at its first sign-in on "Update Account Information", for the same reason. The last name
+  is now `dev`; an account that cannot be created is a `WARN` and a failed Job.
+- **Sign-in to the portal's Grafana**: `grafana.oidc.caSecret`, for a provider whose certificate comes from a
+  private CA; `NGVM_DEV_IDP_PORTAL=true` in **one** tenant project makes the client `ngvm-portal` in its
+  development Keycloak (`docs/dev-idp.md` §5). The admin's password of Grafana still works.
+- "Exposure at a glance": a count of five figures or more went out of its tile.
+
+**Upgrade**: `ref` and `NGVM_REF` to `v0.35.1`. No change of a database; no variable to change. A development
+Keycloak restarts once (its realm's file changes; the accounts are kept). The portal only for the sign-in.
+
 ## v0.35.0 — 2026-12-16
 
 - **The guided interface** (`docs/guided-interface.md`). `/home` becomes **Today**: how many decisions need a

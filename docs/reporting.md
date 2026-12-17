@@ -192,7 +192,9 @@ helm upgrade --install portal deploy/charts/ngvm-portal -n ngvm-portal --create-
   jsonpath='{.data.admin-password}' | base64 -d | pbcopy`.
 - **Sign-in** (`grafana.oidc.*`): a client of the identity provider with the redirect URI
   `https://<host>/login/generic_oauth`; its secret in the Secret `portal-portal-oidc`, key
-  `oidc-client-secret`, made by hand; `viewers` and `admins` groups; anyone else is refused.
+  `oidc-client-secret`, made by hand; `viewers` and `admins` groups; anyone else is refused. Its certificate signed by a private CA
+  (v0.35.1): `grafana.oidc.caSecret`, a Secret whose key `ca.crt` holds that CA
+  (`portal-portal-oidc` may hold both). The development Keycloak: `docs/dev-idp.md` §5.
 - **Tenants in the same cluster** publish with the writer's connection string, the URI of the
   Secret `portal-portal-db-app` (key `uri`, host `portal-portal-db-rw.ngvm-portal`) and the CA of
   `portal-portal-db-ca` (key `ca.crt`), as `NGVM_REPORTING_DSN` and `NGVM_REPORTING_CA` of each

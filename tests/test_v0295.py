@@ -232,5 +232,6 @@ def test_deploy_k8s_runs_the_sync_after_the_deployment(tmp_path, monkeypatch) ->
     assert m.main(["x", "lab", *out]) == 0 and "kcadm.sh" in (tmp_path / "sync.sh").read_text()
     assert m.main(["x", "lab", *out[:2]]) == 0  # without it, as before
     pipeline = (ROOT / "templates/client-pipeline.yml").read_text()
-    assert '"$K/oidc.env" "$K/sync.sh"' in pipeline
-    assert 'kubectl -n "$NS" exec -i "$IDP" -- sh -s < "$K/sync.sh"' in pipeline
+    assert "rollout status" not in pipeline and "exec -i" not in pipeline  # v0.35.1: a Job of the chart
+    chart = (ROOT / "deploy/charts/ngvm-tenant/templates/dev-idp.yaml").read_text()
+    assert "accounts.sh: {{ $d.accounts | quote }}" in chart

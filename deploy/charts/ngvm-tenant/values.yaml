@@ -431,6 +431,8 @@ devIdp:
   image: quay.io/keycloak/keycloak:26.4
   users: 0              # accounts in the realm, each its key dev-idp-password-<n> in the Secret
   realm: {}             # the realm imported at the first start (dev_idp_values.py)
+  accounts: ""          # script of the Job that keeps the accounts up to date (dev_idp_values.py, v0.35.1)
+  portal: false         # it also keeps the client of the portal's Grafana (key dev-idp-portal-secret)
   storage:
     size: 1Gi
     storageClass: ""    # empty: the cluster's default
