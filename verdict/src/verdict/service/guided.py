@@ -266,8 +266,8 @@ a.arrow:hover{color:var(--night);background:#FDFBFE}.arrow:focus-visible{outline
 .ACT{background:var(--red);color:#fff}.ATTEND{background:var(--orange);color:var(--night)}.TRACK{background:var(--lilac);color:var(--plum)}
 .tags{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.tag{font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:#F1EAF6;color:var(--plum)}
 .glance{background:var(--night);color:#fff;border-radius:18px;padding:24px}.glance h2{color:#fff;font-size:22px}.glance .faint{color:#D9CCE6;margin:4px 0 16px}
-.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.tile{display:block;background:rgba(255,255,255,.07);border-radius:12px;padding:14px;color:#fff;text-decoration:none}
-a.tile:hover{background:rgba(255,255,255,.13);color:#fff}.tile .k{font-size:12px;font-weight:700;letter-spacing:1px}.tile .v{font:700 clamp(20px,2.3vw,32px) var(--head)}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.tile{container-type:inline-size;display:block;background:rgba(255,255,255,.07);border-radius:12px;padding:14px 11px;color:#fff;text-decoration:none}
+a.tile:hover{background:rgba(255,255,255,.13);color:#fff}.tile .k{font-size:12px;font-weight:700;letter-spacing:1px}.tile .v{font:700 clamp(15px,25cqw,32px) var(--head)}
 .tile svg{display:block;width:100%;height:28px;margin:4px 0}.tile .c{font-size:12px;color:#D9CCE6}
 .glance .foot{margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,.14);font-size:14px;color:#E9E0F0;line-height:1.5}.glance .foot b{color:#FFB366}
 .move .name{font:700 20px var(--head);margin-top:8px;color:var(--night);overflow-wrap:anywhere}.move p{margin-top:6px;font-size:14px;color:var(--soft);line-height:1.5}

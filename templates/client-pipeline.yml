@@ -14,7 +14,7 @@
 #
 #     include:
 #       - project: vulnops/ngvm
-#         ref: v0.35.0
+#         ref: v0.35.1
 #         file: templates/client-pipeline.yml
 #     variables:
 #       NGVM_REF: v0.19.0        # same version as the include
@@ -42,6 +42,8 @@
 #                            their volumes; NGVM_DATABASE_SIZE, _STORAGE_CLASS, _INSTANCES (docs/kubernetes.md §5)
 #   NGVM_CHAT_HOST        the analysts' chat on the decision service (Open WebUI); NGVM_CHAT_ALLOW,
 #                            NGVM_CHAT_ADMIN_EMAIL, NGVM_CHAT_RETENTION_DAYS, NGVM_CHAT_LLM_EGRESS... (docs/chat.md)
+#   NGVM_DEV_IDP_PORTAL   true in one tenant: its development Keycloak signs in to the portal's Grafana
+#                            at NGVM_GRAFANA_URL (v0.35.1, docs/dev-idp.md)
 #   NGVM_COPILOT_HOST     v0.34.0: NGVM in Teams through Copilot Studio, on the chat's tool server;
 #                            NGVM_ENTRA_TENANT_ID, NGVM_COPILOT_AUDIENCE, NGVM_COPILOT_GROUPS or _ROLES,
 #                            NGVM_COPILOT_PROXY, NGVM_COPILOT_ALLOW... (docs/copilot.md)
@@ -433,10 +435,11 @@ deploy-k8s:
         echo "WARN NGVM_DEV_IDP_HOST ignored: NGVM_OIDC_ISSUER names the identity provider"
       elif [ -n "${NGVM_DEV_IDP_HOST:-}" ]; then
         command -v python3 >/dev/null || apk add --no-cache -q python3
-        python3 .ngvm/deploy/chat/dev_idp_values.py "$(echo "$CI_PROJECT_NAME" | tr 'A-Z_' 'a-z-')" "$K/values.json" "$K/oidc.env" "$K/sync.sh"
+        python3 .ngvm/deploy/chat/dev_idp_values.py "$(echo "$CI_PROJECT_NAME" | tr 'A-Z_' 'a-z-')" "$K/values.json" "$K/oidc.env"
         n="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['devIdp']['users'])" "$K/values.json")"
         keys="dev-idp-admin-password dev-idp-client-secret"; i=0
         while [ "$i" -lt "$n" ]; do keys="$keys dev-idp-password-$i"; i=$((i + 1)); done
+        if [ "${NGVM_DEV_IDP_PORTAL:-false}" = "true" ]; then keys="$keys dev-idp-portal-secret"; fi
         for k in $keys; do
           kubectl -n "$NS" get secret ngvm-tenant -o jsonpath="{.data.$k}" 2>/dev/null | base64 -d > "$K/$k" 2>/dev/null || true
           if [ "$(wc -c < "$K/$k")" -lt 16 ]; then od -An -tx1 -N16 /dev/urandom | tr -d ' \n' > "$K/$k"; fi
@@ -520,6 +523,7 @@ deploy-k8s:
       if [ -n "$DEVIDP" ]; then
         put dev-idp-admin-password "$(cat "$K/dev-idp-admin-password")"
         put dev-idp-client-secret "$(cat "$K/dev-idp-client-secret")"
+        if [ -f "$K/dev-idp-portal-secret" ]; then put dev-idp-portal-secret "$(cat "$K/dev-idp-portal-secret")"; fi
         for f in "$K"/dev-idp-password-*; do put "$(basename "$f")" "$(cat "$f")"; done
       fi
       if [ -n "$SIGNIN" ]; then
@@ -584,14 +588,6 @@ deploy-k8s:
         --set daily.suspend="${NGVM_K8S_SUSPEND:-false}" \
         --set watch.schedule="${NGVM_WATCH_SCHEDULE:-*/10 * * * *}" \
         $LINKS $PULL $FILES $INTAKE $VERDICT $DATABASE $CHAT $WATCH $DEVIDP $SIGNIN $DISPATCH $INTEL $OUT -f "$ENVF"
-      if [ -n "$DEVIDP" ]; then
-        IDP="$(kubectl -n "$NS" get deployment -l app.kubernetes.io/component=idp-dev -o name | head -1)"
-        if [ -n "$IDP" ] && kubectl -n "$NS" rollout status "$IDP" --timeout=600s > /dev/null; then
-          kubectl -n "$NS" exec -i "$IDP" -- sh -s < "$K/sync.sh" || echo "WARN dev identity provider: accounts not synchronised"
-        else
-          echo "WARN dev identity provider not ready: accounts not synchronised, they will be at the next deployment"
-        fi
-      fi
       rm -rf "$I" "$V" "$C" "$W" "$O" "$D" "$N" "$K"
       kubectl -n "$NS" get cronjob,pvc
       if [ -n "$INTAKE" ]; then kubectl -n "$NS" get deployment,service,ingress -l app.kubernetes.io/component=detect; fi
@@ -602,7 +598,11 @@ deploy-k8s:
       if [ -n "$SIGNIN" ] && [ -n "${NGVM_ALERTS_HOST:-}" ]; then kubectl -n "$NS" get deployment,ingress -l 'app.kubernetes.io/component in (review,send)'; fi
       if [ -n "$DATABASE" ]; then kubectl -n "$NS" get cluster -l app.kubernetes.io/component=database; fi
       if [ -n "$DISPATCH" ]; then kubectl -n "$NS" get deployment,ingress -l 'app.kubernetes.io/component in (dispatch,dispatch-page)'; fi
-      if [ -n "$DEVIDP" ]; then kubectl -n "$NS" get deployment,ingress,pvc -l app.kubernetes.io/component=idp-dev; fi
+      # The accounts of the development Keycloak: a Job of the chart, in the cluster (v0.35.1). This job
+      # no longer waits for it.
+      if [ -n "$DEVIDP" ]; then
+        kubectl -n "$NS" get deployment,ingress,pvc,job -l 'app.kubernetes.io/component in (idp-dev,idp-dev-accounts)'
+      fi
 
 # Exit code 3 = collection incomplete: the job shows as a warning and the pipeline goes on with
 # what was collected (plus the declared inventory).

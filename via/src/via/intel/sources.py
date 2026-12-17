@@ -38,6 +38,15 @@ from ngvm.config import SourceSettings
 CVE_ID = re.compile(r"^CVE-(\d{4})-(\d{4,})$")
 
 
+# v0.35.1: what a source answers when it, or the relay before it, missed one connection. One 502 of
+# EPSS among 130 questions stopped the daily run of 2026-12-17; asked again, it answered.
+TRANSIENT = frozenset({500, 502, 503, 504})
+RETRY_WAITS = (2.0, 8.0)  # seconds before the second and the third try
+EPSS_LAST = "epss-last.json"  # the last score known of each CVE, in the cache
+EPSS_LAST_DAYS = 30  # an older score says nothing any more
+EPSS_GIVE_UP = 3  # questions in a row without an answer: EPSS is down, the others are not asked
+
+
 class SourceError(RuntimeError):
     pass
 
@@ -271,6 +280,8 @@ class Sources:
         self.cache_repaired = 0  # cache files found unreadable and fetched again (v0.26.0)
         self.cache_full = ""  # why the cache keeps nothing more in this run ("" when it does)
         self.epss_dates: dict[str, str] = {}  # cve -> day of its EPSS score (since v0.15.2)
+        self.epss_note = ""  # why some EPSS scores are the last ones known, or absent (v0.35.1)
+        self._down: set[str] = set()  # hosts that failed every try: one try each until they answer
 
     # -- plumbing ---------------------------------------------------------------------------
     def _cache_path(self, url: str) -> Path:
@@ -293,6 +304,30 @@ class Sources:
             return path
         return None
 
+    def _get(self, url: str, params: dict | None, headers: dict[str, str] | None) -> httpx.Response:
+        """GET, asked again after a passing failure (v0.35.1): no connection, or a 5xx of `TRANSIENT`.
+        A host that failed every try gets a single one until it answers, so a source that is down
+        costs the waits once, not once per CVE. A request with a key (GTI) is sent once: it counts in
+        the budget of the day."""
+        host = urlsplit(url).hostname or ""
+        waits = () if headers or host in self._down else RETRY_WAITS
+        for wait in (*waits, None):
+            try:
+                resp = self._client.get(url, params=params, headers=headers)
+            except httpx.TransportError:
+                if wait is None:
+                    self._down.add(host)
+                    raise
+            else:
+                if resp.status_code not in TRANSIENT:
+                    self._down.discard(host)
+                    return resp
+                if wait is None:
+                    self._down.add(host)
+                    return resp
+            time.sleep(wait)
+        raise AssertionError("unreachable")
+
     def _get_json(
         self,
         url: str,
@@ -312,9 +347,9 @@ class Sources:
                 print(f"WARN cache unreadable, fetched again: {path.name} ({url})", file=sys.stderr)
         for attempt in range(retries_429 + 1):
             try:
-                resp = self._client.get(url, params=params, headers=headers)
+                resp = self._get(url, params, headers)
             except httpx.HTTPError as exc:
-                raise SourceError(f"GET {url}: {exc}") from exc
+                raise SourceError(f"GET {url}: {exc or type(exc).__name__}") from exc
             if resp.status_code != 429 or attempt == retries_429:
                 break
             wait = resp.headers.get("Retry-After", "")
@@ -409,23 +444,62 @@ class Sources:
     # -- EPSS -------------------------------------------------------------------------------
     def epss(self, cve_ids: list[str]) -> dict[str, tuple[float, float]]:
         """cve -> (score, percentile). Missing CVEs (too recent, rejected) are simply absent.
-        The day of each score is kept in `epss_dates` (since v0.15.2)."""
+        The day of each score is kept in `epss_dates` (since v0.15.2).
+
+        v0.35.1: EPSS not answering no longer stops the run. The CVEs of the questions without an
+        answer keep the last score known (30 days at most, with its day), and `epss_note` says how
+        many, and how many have none."""
         out: dict[str, tuple[float, float]] = {}
         if self.fixtures:
             rows = (self._fixture("epss.json") or {}).get("data", [])
             wanted = set(cve_ids)
             rows = [r for r in rows if r["cve"] in wanted]
         else:
-            rows = []
+            rows, missing, in_a_row, reason = [], [], 0, ""
             for i in range(0, len(cve_ids), 50):
                 chunk = cve_ids[i : i + 50]
-                data = self._get_json(self.settings.epss_url, self.settings.feed_cache_hours, {"cve": ",".join(chunk)})
+                params = {"cve": ",".join(chunk)}
+                if in_a_row >= EPSS_GIVE_UP:
+                    missing += chunk
+                    continue
+                try:
+                    data = self._get_json(self.settings.epss_url, self.settings.feed_cache_hours, params)
+                except SourceError as exc:
+                    missing += chunk
+                    in_a_row, reason = in_a_row + 1, str(exc)
+                    continue
+                in_a_row = 0
                 rows.extend((data or {}).get("data", []))
+            rows += self._epss_last(rows, missing, reason)
         for r in rows:
             out[r["cve"]] = (float(r["epss"]), float(r["percentile"]))
             if r.get("date"):
                 self.epss_dates[r["cve"]] = r["date"]
         return out
+
+    def _epss_last(self, rows: list[dict[str, Any]], missing: list[str], reason: str) -> list[dict[str, Any]]:
+        """Keep the scores just read as the last known; answer those of the CVEs not read."""
+        path = self.cache / EPSS_LAST
+        try:
+            known = json.loads(path.read_text(encoding="utf-8"))
+            known = known if isinstance(known, dict) else {}
+        except (ValueError, OSError):
+            known = {}
+        oldest = (dt.datetime.now(dt.UTC).date() - dt.timedelta(days=EPSS_LAST_DAYS)).isoformat()
+        known = {c: r for c, r in known.items() if str(r.get("date") or "") >= oldest}
+        fresh = {r["cve"]: {k: r[k] for k in ("cve", "epss", "percentile", "date")} for r in rows if r.get("date")}
+        if fresh:
+            self._keep(path, json.dumps({**known, **fresh}))
+        if not missing:
+            return []
+        found = [known[c] for c in missing if c in known]
+        days = sorted({r["date"] for r in found})
+        kept = f"{len(found)} keep their last known score" + (f" (of {days[0]} at the oldest)" if days else "")
+        self.epss_note = (
+            f"WARN EPSS not read for {len(missing)} CVEs ({reason}): {kept}, "
+            f"{len(missing) - len(found)} have none in this run"
+        )
+        return found
 
     # -- CERT-FR -----------------------------------------------------------------------------
     def certfr_feed(self, kind: str, max_age_hours: float = 0.1) -> str:

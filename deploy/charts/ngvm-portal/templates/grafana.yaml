@@ -191,6 +191,9 @@ spec:
             - {name: GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT, value: "true"}
             - name: GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH
               value: {{ include "ngvm-portal.roles" $o | quote }}
+            {{- if $o.caSecret }}
+            - {name: GF_AUTH_GENERIC_OAUTH_TLS_CLIENT_CA, value: /etc/ngvm-oidc-ca/ca.crt}
+            {{- end }}
             {{- end }}
           ports:
             - name: http
@@ -217,6 +220,9 @@ spec:
             - {name: dashboards-rssi, mountPath: /var/lib/ngvm-dashboards/rssi, readOnly: true}
             {{- end }}
             - {name: db-ca, mountPath: /etc/ngvm-db-ca, readOnly: true}
+            {{- if and $o.enabled $o.caSecret }}
+            - {name: oidc-ca, mountPath: /etc/ngvm-oidc-ca, readOnly: true}
+            {{- end }}
           {{- with $g.resources }}
           resources:
             {{- toYaml . | nindent 12 }}
@@ -243,6 +249,13 @@ spec:
             secretName: {{ $db }}-ca
             items:
               - {key: ca.crt, path: ca.crt}
+        {{- if and $o.enabled $o.caSecret }}
+        - name: oidc-ca
+          secret:
+            secretName: {{ $o.caSecret | quote }}
+            items:
+              - {key: ca.crt, path: ca.crt}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service

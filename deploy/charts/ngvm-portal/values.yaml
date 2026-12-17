@@ -54,6 +54,7 @@ grafana:
     viewers: []         # groups that read the dashboards
     admins: []          # groups that administer Grafana
     egress: []          # {cidr, port} of the provider, for the NetworkPolicy
+    caSecret: ""        # Secret (key ca.crt) of the CA of the provider's certificate, when it is private
     inCluster: false    # the provider is reached through the cluster's ingress controller
   ingress:
     className: ""

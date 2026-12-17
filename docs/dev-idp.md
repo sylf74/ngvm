@@ -19,6 +19,7 @@ deployed. With `NGVM_OIDC_ISSUER` set, `NGVM_DEV_IDP_HOST` is ignored: the compa
 | `NGVM_DEV_IDP_USERS` | The accounts, `e-mail:group` comma-separated, group `readers`, `validators` or `admins`, e.g. `ana@example.org:admins,bob@example.org:validators` | Visible |
 | `NGVM_DEV_IDP_STORAGE_CLASS` | Optional: storage class of its volume (1 GiB), else the cluster's default | Visible |
 | `NGVM_DEV_IDP_TLS_SECRET` | Optional: an existing certificate (Secret of type TLS) for its host | Visible |
+| `NGVM_DEV_IDP_PORTAL` | Optional (v0.35.1), `true` in one tenant: this Keycloak signs in to the portal's Grafana too (§5) | Visible |
 | `NGVM_OIDC_CA` | The CA of the ingress certificates when it is not public (cert-manager with a company CA): the chat and the review page check the provider's certificate | File |
 
 Its ingress is the chat's: controller, class and cert-manager issuer (`NGVM_CHAT_INGRESS_*`,
@@ -62,13 +63,19 @@ One Keycloak per tenant: an account of `via`'s does not exist in `lab`'s. The re
 the first start only: an existing realm is left as it is, its accounts with it — the volume and its
 H2 base outlive the deployments (`Realm 'ngvm-dev' already exists. Import skipped`).
 
-**An account added to `NGVM_DEV_IDP_USERS` (v0.29.5).** After each deployment, `deploy-k8s` runs
-in the Keycloak pod a script made from the variable (kcadm, the admin's password from the pod's
-environment, no secret in the script): an account of the variable the realm lacks is created, with
-its temporary password (`dev-idp-password-<n>`) and its groups; every existing account is left as
-it is, its password and groups included, one made in the console too; the job lists what it created
-and the accounts of the realm the variable does not name. Removing an account from the variable
-does not delete it: the console does.
+**An account added to `NGVM_DEV_IDP_USERS` (v0.29.5).** After each deployment, a Job of the chart
+(`<release>-idp-dev-accounts-<revision>`, v0.35.1; before, `deploy-k8s` itself, in the Keycloak pod)
+waits for Keycloak, then runs a script made from the variable (kcadm, the passwords from the Secret,
+none in the script): an account of the variable the realm lacks is created, with its temporary
+password (`dev-idp-password-<n>`) and its groups; every existing account is left as it is, its
+password and groups included, one made in the console too; the Job's log says what it created and
+which accounts of the realm the variable does not name. Removing an account from the variable does
+not delete it: the console does.
+
+```bash
+NS=ngvm-lab
+kubectl -n $NS logs -l app.kubernetes.io/component=idp-dev-accounts --tail=20
+```
 
 The admin console's user is `admin` (realm `master`), not an e-mail. The volume is a
 `local-path` one at work: it lives on one node; keep a copy of the base now and then:
@@ -97,13 +104,47 @@ kubectl -n $NS delete pvc -l app.kubernetes.io/component=idp-dev
 
 then run `deploy-k8s` again.
 
-## 5. Moving to the company's provider
+## 5. Sign-in to the portal's Grafana (v0.35.1)
+
+One portal serves every tenant, so **one** development Keycloak signs its readers in. Its accounts
+then see the dashboards of every tenant the portal's reading role reads: choose the Keycloak, and its
+accounts, with that in mind.
+
+1. In that tenant project, `NGVM_DEV_IDP_PORTAL` = `true`, with `NGVM_GRAFANA_URL` the portal's
+   Grafana (`https://portal.apps.example.org`); run `deploy-k8s`. The accounts' Job makes the client
+   `ngvm-portal` (redirect `https://<host>/login/generic_oauth`), its secret kept in the Secret
+   `ngvm-tenant`, key `dev-idp-portal-secret`.
+2. Copy that secret, and the CA of the ingress (`NGVM_OIDC_CA`), into the portal's namespace. Nothing
+   is shown:
+
+   ```bash
+   NS=ngvm-lab
+   kubectl -n ngvm-portal create secret generic portal-portal-oidc \
+     --from-file=oidc-client-secret=<(kubectl -n $NS get secret ngvm-tenant -o jsonpath='{.data.dev-idp-portal-secret}' | base64 -d) \
+     --from-file=ca.crt=<(kubectl -n $NS get secret ngvm-tenant -o jsonpath='{.data.oidc-ca}' | base64 -d)
+   ```
+
+3. Turn the sign-in on, from a checkout of the portal's version:
+
+   ```bash
+   helm upgrade portal deploy/charts/ngvm-portal -n ngvm-portal --reset-then-reuse-values \
+     --set grafana.oidc.enabled=true --set grafana.oidc.clientId=ngvm-portal \
+     --set grafana.oidc.issuerUrl=https://idp-dev.apps.example.org/realms/ngvm-dev \
+     --set grafana.oidc.caSecret=portal-portal-oidc --set grafana.oidc.inCluster=true \
+     --set 'grafana.oidc.viewers={ngvm-readers,ngvm-validators}' \
+     --set 'grafana.oidc.admins={ngvm-admins}' --wait --timeout 10m
+   ```
+
+The sign-in page of Grafana then shows "Sign in with SSO" beside the password of `admin`, which still
+works. An account in none of the groups is refused.
+
+## 6. Moving to the company's provider
 
 Ask for a client as in `docs/sign-in.md` §1, set `NGVM_OIDC_ISSUER`, `NGVM_OIDC_CLIENT_ID`,
 `NGVM_OIDC_CLIENT_SECRET` and the groups, remove `NGVM_DEV_IDP_*`, run `deploy-k8s`. Then remove
 the Keycloak's volume (§4). Nothing else changes in NGVM.
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
@@ -111,3 +152,5 @@ the Keycloak's volume (§4). Nothing else changes in NGVM.
 | Chat or review page do not start: certificate verify failed on the issuer | The ingress certificate is signed by a private CA | `NGVM_OIDC_CA` (File) |
 | Keycloak pod not ready for minutes | First start: Keycloak builds itself, then imports the realm | Wait; `kubectl logs` shows `Realm 'ngvm-dev' imported` |
 | « Account is not fully set up » | The first password was not changed | Sign in through the chat, which asks for a new one |
+| `WARN … account … not created` in the log of the accounts' Job | Keycloak refused it; its reason is the line above | Correct the variable, run `deploy-k8s` again |
+| Asked to "Update Account Information" at the first sign-in (before v0.35.1) | The last name `(dev)` of the account, refused by Keycloak | Write a last name without parentheses |

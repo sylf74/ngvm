@@ -20,11 +20,17 @@ Writes the chart's values (devIdp) and the NGVM_OIDC_* variables to export (no s
 passwords and the client's secret are keys of the Secret ngvm-tenant, read by Keycloak as ${...}).
 
 v0.29.5: the realm is imported at the first start only, so an account added to NGVM_DEV_IDP_USERS
-later was never created (found at work: "user_not_found"). With <sync.sh>, a script deploy-k8s runs
-in the Keycloak pod after each deployment (kcadm, the admin's password from the pod's environment):
-it creates the accounts of the variable the realm lacks, with their temporary password and groups,
-leaves every existing account as it is (its password, its groups, one made in the console), and
-lists the accounts of the realm the variable does not name. No secret is in the script.
+later was never created (found at work: "user_not_found"). The values carry a script (`devIdp.accounts`)
+run after each deployment (kcadm, the admin's password from the environment): it creates the accounts
+of the variable the realm lacks, with their temporary password and groups, leaves every existing
+account as it is (its password, its groups, one made in the console), and lists the accounts of the
+realm the variable does not name. No secret is in the script. <sync.sh>: the same script in a file.
+
+v0.35.1: a Job of the chart runs it inside the cluster. deploy-k8s ran it through the GitLab agent
+(`kubectl rollout status`, then `kubectl exec`), and three deployments of 2026-12-17 waited there for
+six minutes and more, the release already installed and Keycloak ready.
+With NGVM_DEV_IDP_PORTAL=true it also keeps the client `ngvm-portal`, for the sign-in to the Grafana
+of the portal at NGVM_GRAFANA_URL (docs/dev-idp.md).
 """
 
 from __future__ import annotations
@@ -34,6 +40,7 @@ import re
 import sys
 
 REALM = "ngvm-dev"
+PORTAL_CLIENT = "ngvm-portal"
 GROUPS = {"readers": "ngvm-readers", "validators": "ngvm-validators", "admins": "ngvm-admins"}
 # An admin of the chat also uses it and validates; a validator also reads.
 MEMBERSHIP = {
@@ -44,6 +51,33 @@ MEMBERSHIP = {
 EMAIL = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 HOST = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$")
 MAX_USERS = 20
+GROUPS_MAPPER = {
+    "name": "groups",
+    "protocol": "openid-connect",
+    "protocolMapper": "oidc-group-membership-mapper",
+    "consentRequired": False,
+    "config": {
+        "full.path": "false",
+        "claim.name": "groups",
+        "id.token.claim": "true",
+        "access.token.claim": "true",
+        "userinfo.token.claim": "true",
+    },
+}
+
+
+def portal_host(env: dict[str, str]) -> str:
+    """The host of the portal's Grafana, when this Keycloak signs its readers in (v0.35.1); else ""."""
+    wanted = env.get("NGVM_DEV_IDP_PORTAL", "").strip().lower()
+    if wanted in ("", "false"):
+        return ""
+    if wanted != "true":
+        raise ValueError("NGVM_DEV_IDP_PORTAL: true or false")
+    url = env.get("NGVM_GRAFANA_URL", "").strip().lower()
+    host = url.removeprefix("https://").split("/", 1)[0]
+    if not url.startswith("https://") or not HOST.match(host):
+        raise ValueError("NGVM_DEV_IDP_PORTAL=true needs NGVM_GRAFANA_URL, the portal's Grafana: https://<host>")
+    return host
 
 
 def users_of(value: str) -> list[dict]:
@@ -68,6 +102,13 @@ def users_of(value: str) -> list[dict]:
     if len(out) > MAX_USERS:
         raise ValueError(f"NGVM_DEV_IDP_USERS: {MAX_USERS} accounts at most (a development provider)")
     return out
+
+
+def first_name(email: str) -> str:
+    """The first name of an account, in characters Keycloak accepts in a name. "(dev)" as a last name
+    was refused (found in v0.35.1): an imported account stopped at its first sign-in on "Update
+    Account Information", and one added later was never created, though said to be."""
+    return re.sub(r"[^A-Za-z0-9._+-]", "", email.split("@")[0]) or "account"
 
 
 def realm(tenant: str, users: list[dict], hosts: dict[str, str]) -> dict:
@@ -97,21 +138,7 @@ def realm(tenant: str, users: list[dict], hosts: dict[str, str]) -> dict:
             "pkce.code.challenge.method": "S256",
             "post.logout.redirect.uris": f"https://{hosts['chat']}/*" if hosts.get("chat") else "",
         },
-        "protocolMappers": [
-            {
-                "name": "groups",
-                "protocol": "openid-connect",
-                "protocolMapper": "oidc-group-membership-mapper",
-                "consentRequired": False,
-                "config": {
-                    "full.path": "false",
-                    "claim.name": "groups",
-                    "id.token.claim": "true",
-                    "access.token.claim": "true",
-                    "userinfo.token.claim": "true",
-                },
-            }
-        ],
+        "protocolMappers": [GROUPS_MAPPER],
     }
     accounts = [
         {
@@ -119,8 +146,8 @@ def realm(tenant: str, users: list[dict], hosts: dict[str, str]) -> dict:
             "email": u["email"],
             "emailVerified": True,  # oauth2-proxy refuses an unverified e-mail
             "enabled": True,
-            "firstName": u["email"].split("@")[0],
-            "lastName": "(dev)",
+            "firstName": first_name(u["email"]),
+            "lastName": "dev",
             "groups": [f"/{g}" for g in MEMBERSHIP[u["group"]]],
             "credentials": [{"type": "password", "value": "${NGVM_DEV_IDP_PW_" + str(i) + "}", "temporary": True}],
             "requiredActions": ["UPDATE_PASSWORD"],
@@ -145,7 +172,45 @@ def realm(tenant: str, users: list[dict], hosts: dict[str, str]) -> dict:
     }
 
 
-def sync_script(users: list[dict]) -> str:
+def portal_lines(host: str) -> list[str]:
+    """The client of the portal's Grafana: made when the realm lacks it, its address and its secret
+    set again otherwise. The secret comes from the environment, never from the script."""
+    client = {
+        "clientId": PORTAL_CLIENT,
+        "name": "NGVM portal, Grafana (development)",
+        "enabled": True,
+        "protocol": "openid-connect",
+        "publicClient": False,
+        "clientAuthenticatorType": "client-secret",
+        "standardFlowEnabled": True,
+        "implicitFlowEnabled": False,
+        "directAccessGrantsEnabled": False,
+        "serviceAccountsEnabled": False,
+        "redirectUris": [f"https://{host}/login/generic_oauth"],
+        "webOrigins": [f"https://{host}"],
+        "attributes": {"pkce.code.challenge.method": "S256"},
+        "protocolMappers": [GROUPS_MAPPER],
+    }
+    uris = json.dumps(client["redirectUris"])
+    origins = json.dumps(client["webOrigins"])
+    return [
+        f'cid="$($KC get clients -r $R -q clientId={PORTAL_CLIENT} --fields id --format csv --noquotes '
+        '--config $CFG)" || exit 1',
+        'if [ -z "$cid" ]; then',
+        '  $KC create clients -r $R -f - -s secret="$NGVM_DEV_IDP_PORTAL_SECRET" --config $CFG '
+        "> /dev/null <<'JSON' || exit 1",
+        json.dumps(client),
+        "JSON",
+        f'  echo "dev identity provider: client {PORTAL_CLIENT} created for https://{host}"',
+        "else",
+        f"  $KC update \"clients/$cid\" -r $R -s 'redirectUris={uris}' -s 'webOrigins={origins}' "
+        '-s secret="$NGVM_DEV_IDP_PORTAL_SECRET" --config $CFG > /dev/null || exit 1',
+        f'  echo "dev identity provider: client {PORTAL_CLIENT} up to date for https://{host}"',
+        "fi",
+    ]
+
+
+def sync_script(users: list[dict], portal: str = "") -> str:
     """The accounts of NGVM_DEV_IDP_USERS the realm lacks, created; the others listed (v0.29.5)."""
     import shlex
 
@@ -154,35 +219,40 @@ def sync_script(users: list[dict]) -> str:
         "KC=/opt/keycloak/bin/kcadm.sh",
         "CFG=/tmp/kcadm-ngvm-sync.config",
         f"R={REALM}",
-        "if ! $KC config credentials --server http://localhost:8080 --realm master --user admin "
+        'if ! $KC config credentials --server "${KC_SERVER:-http://localhost:8080}" --realm master --user admin '
         '--password "$KC_BOOTSTRAP_ADMIN_PASSWORD" --config $CFG > /dev/null 2>&1; then',
         '  echo "WARN dev identity provider: accounts not checked (the admin\'s password was changed in the console?)"',
         "  exit 0",
         "fi",
-        'existing="$($KC get users -r $R --fields username --format csv --noquotes -q max=1000 --config $CFG)"',
+        'existing="$($KC get users -r $R --fields username --format csv --noquotes -q max=1000 '
+        '--config $CFG)" || exit 1',
+        # The image of Keycloak is a minimal one: the shell only, no grep nor awk (v0.35.1).
+        'has() { while read -r have; do if [ "$have" = "$1" ]; then return 0; fi; done; return 1; }',
         "group_id() { $KC get groups -r $R --fields id,name --format csv --noquotes --config $CFG | "
-        "awk -F, -v n=\"$1\" '$2 == n {print $1}'; }",
-        "created=0",
+        'while IFS=, read -r id name; do if [ "$name" = "$1" ]; then echo "$id"; fi; done; }',
+        "created=0; failed=0",
     ]
     for i, u in enumerate(users):
         email = shlex.quote(u["email"])
         groups = " ".join(shlex.quote(g) for g in MEMBERSHIP[u["group"]])
-        first = shlex.quote(u["email"].split("@")[0])
+        first = shlex.quote(first_name(u["email"]))
         lines += [
-            f"if ! printf '%s\\n' \"$existing\" | grep -qxF {email}; then",
-            f"  $KC create users -r $R -s username={email} -s email={email} -s emailVerified=true -s enabled=true "
-            f"-s firstName={first} -s 'lastName=(dev)' -s 'requiredActions=[\"UPDATE_PASSWORD\"]' "
-            "--config $CFG > /dev/null",
-            f'  $KC set-password -r $R --username {email} --new-password "$NGVM_DEV_IDP_PW_{i}" --temporary '
-            "--config $CFG",
-            f'  uid="$($KC get users -r $R -q username={email} -q exact=true --fields id --format csv --noquotes '
+            f"if ! printf '%s\\n' \"$existing\" | has {email}; then",
+            f"  if $KC create users -r $R -s username={email} -s email={email} -s emailVerified=true -s enabled=true "
+            f"-s firstName={first} -s lastName=dev -s 'requiredActions=[\"UPDATE_PASSWORD\"]' "
+            "--config $CFG > /dev/null &&",
+            f'    $KC set-password -r $R --username {email} --new-password "$NGVM_DEV_IDP_PW_{i}" --temporary '
+            "--config $CFG; then",
+            f'    uid="$($KC get users -r $R -q username={email} -q exact=true --fields id --format csv --noquotes '
             '--config $CFG)"',
-            f'  for g in {groups}; do gid="$(group_id "$g")"; '
+            f'    for g in {groups}; do gid="$(group_id "$g")"; '
             '[ -n "$gid" ] && $KC update "users/$uid/groups/$gid" -r $R -s realm=$R -s userId="$uid" '
-            '-s groupId="$gid" -n --config $CFG; done',
-            f'  echo "dev identity provider: account {u["email"]} ({u["group"]}) created, password '
+            '-s groupId="$gid" -n --config $CFG || failed=1; done',
+            f'    echo "dev identity provider: account {u["email"]} ({u["group"]}) created, password '
             f'dev-idp-password-{i}"',
-            "  created=$((created + 1))",
+            "    created=$((created + 1))",
+            f'  else echo "WARN dev identity provider: account {u["email"]} not created (the reason above)"; '
+            "failed=1; fi",
             "fi",
         ]
     named = " ".join(shlex.quote(u["email"]) for u in users)
@@ -190,7 +260,9 @@ def sync_script(users: list[dict]) -> str:
         f'for a in $(printf \'%s\\n\' "$existing"); do case " {named} " in *" $a "*) ;; *) '
         'echo "dev identity provider: account $a kept (made in the console, not in NGVM_DEV_IDP_USERS)";; esac; done',
         'echo "dev identity provider: $created account(s) created, the others left as they are"',
+        *(portal_lines(portal) if portal else []),
         "rm -f $CFG",
+        "exit $failed",
     ]
     return "\n".join(lines) + "\n"
 
@@ -216,6 +288,8 @@ def values(tenant: str, env: dict[str, str]) -> tuple[dict, dict[str, str]]:
         "users": len(users),
         "ingress": ingress,
         "realm": realm(tenant, users, hosts),
+        "accounts": sync_script(users, portal_host(env)),
+        "portal": bool(portal_host(env)),
     }
     if env.get("NGVM_DEV_IDP_STORAGE_CLASS", "").strip():
         dev["storage"] = {"storageClass": env["NGVM_DEV_IDP_STORAGE_CLASS"].strip()}
@@ -251,7 +325,7 @@ def main(argv: list[str]) -> int:
     users = users_of(os.environ.get("NGVM_DEV_IDP_USERS", ""))
     if len(argv) == 5:
         with open(argv[4], "w", encoding="utf-8") as f:
-            f.write(sync_script(users))
+            f.write(out["devIdp"]["accounts"])
     for i, u in enumerate(users):
         print(f"dev identity provider: dev-idp-password-{i} {u['email']} ({u['group']})")
     return 0
