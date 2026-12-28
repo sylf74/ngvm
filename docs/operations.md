@@ -1,4 +1,4 @@
-# Operator's manual (v0.36.0)
+# Operator's manual (v0.37.0)
 
 Day-to-day operation of a tenant deployed on Kubernetes (`NGVM_RUN_MODE: kubernetes`): where each
 part runs, the usual actions, how to check the state, the known failures and their remedies,
@@ -141,7 +141,8 @@ reach it, as for the review page.
 ### Today, the guided review, and the triage decision by decision (v0.28.0, v0.35.0)
 
 At `/home` of the same host, **Today**: how many decisions need a hand, the path of the day, the next
-actions, how the run went; `/review` tells each decision in four steps
+actions, how the run went; `/review` tells each decision in four steps; `/paths` (v0.37.0) draws the
+exposure paths and the attack paths of the run, each drawing downloadable as SVG
 ([`guided-interface.md`](guided-interface.md)). The bar at the top of every page leads to the decisions, the
 exposure, the run, the alerts, the chat (from its host) and, as "Reports", the portal's Grafana
 (`NGVM_GRAFANA_URL`, v0.28.1: one portal, so one address). An address that is not `https://…` is left out,

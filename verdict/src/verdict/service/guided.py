@@ -86,7 +86,9 @@ WORDS: dict[str, dict[str, str]] = {
         "move": "One move, biggest gain", "move_title": "Start with {name}",
         "move_paths": "It is on {n} attack paths of this run.",
         "move_must": "Every path to {targets} goes through it.", "move_end": "Its fixes cut them all at once.",
-        "paths_link": "See the paths", "run_title": "How the run went", "run_live": "The run is going on",
+        "paths_link": "See the paths", "reached": "How it is reached", "assumed_short": "reach assumed, not seen",
+        "on_paths": "on {n} attack paths", "on_path": "on 1 attack path", "cut_here": "chokepoint: cuts {n} paths",
+        "run_title": "How the run went", "run_live": "The run is going on",
         "run_detail": "Every step in detail", "step_partial": "{step}, partial:", "step_failed": "{step}, stopped:",
         "step_no_reason": "the log of the step says why.", "stopped_figures": "The run stopped at “{step}”: the "
                           "decisions shown are those of the last run published.",
@@ -174,7 +176,9 @@ WORDS: dict[str, dict[str, str]] = {
         "move_paths": "Il est sur {n} chemins d'attaque de ce run.",
         "move_must": "Tous les chemins vers {targets} passent par lui.",
         "move_end": "Ses correctifs les coupent tous d'un coup.",
-        "paths_link": "Voir les chemins", "run_title": "Comment le run s'est passé", "run_live": "Le run est en cours",
+        "paths_link": "Voir les chemins", "reached": "Comment on l'atteint", "assumed_short": "accès supposé, non vu",
+        "on_paths": "sur {n} chemins d'attaque", "on_path": "sur 1 chemin d'attaque", "cut_here": "point d'étranglement : coupe {n} chemins",
+        "run_title": "Comment le run s'est passé", "run_live": "Le run est en cours",
         "run_detail": "Chaque étape en détail", "step_partial": "{step}, partiel :", "step_failed": "{step}, arrêté :",
         "step_no_reason": "le journal de l'étape dit pourquoi.", "stopped_figures": "Le run s'est arrêté à « {step} » : "
                           "les décisions affichées sont celles du dernier run publié.",
@@ -287,7 +291,7 @@ li:first-child>.tab{padding-left:22px}.tab .num{width:28px;height:28px;font-size
 .prose{font-size:16px;line-height:1.6;color:#2F2A36;overflow-wrap:anywhere}.facts{display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:1.45}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:16px;margin-top:18px}
 .asset{border:2px solid var(--lilac);border-radius:14px;padding:16px 18px;font-size:13px;line-height:1.5;color:var(--faint)}.asset .n{font-weight:700;font-size:16px;color:var(--ink);overflow-wrap:anywhere}
-.asset b{color:var(--red-dark)}.asset .pill{min-width:0;padding:3px 9px;font-size:11px;border-radius:7px;float:right}
+.asset b{color:var(--red-dark)}.chain{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:10px 0 4px}.chain .st{background:var(--mist);border:1px solid var(--lilac);border-radius:8px;padding:2px 8px;font-size:12px;color:var(--plum);overflow-wrap:anywhere}.chain .st.last{border-color:var(--red);color:var(--ink);font-weight:700}.chain .st.none{border-style:dashed;font-style:italic}.chain i{font-style:normal;color:var(--faint)}.chain small{font-size:10.5px;color:var(--faint);margin-right:3px}.asset .pill{min-width:0;padding:3px 9px;font-size:11px;border-radius:7px;float:right}
 .why{margin-top:20px}.why>li{flex:1 1 190px}.why .arrow{min-height:0;color:#fff;padding:20px 34px 20px 40px}.why li:first-child .arrow{padding-left:22px}
 .why li:nth-child(1) .arrow{background:var(--night)}.why li:nth-child(2) .arrow{background:var(--plum)}.why li:nth-child(3) .arrow{background:var(--grape)}.why li:nth-child(4) .arrow{background:var(--mauve)}
 .why .q{font-size:12px;font-weight:700;letter-spacing:.8px;text-transform:uppercase}.why .a{font:700 23px var(--head);margin-top:8px}.why .f{font-size:13px;margin-top:8px;line-height:1.4}
@@ -605,7 +609,8 @@ def _move(d: dict[str, Any]) -> str:
     return (
         f"<section class='panel move'><p class='eyebrow'>{esc(word(lang, 'move'))}</p><div class='name'>"
         f"{esc(word(lang, 'move_title', name=m['name']))}</div><p>{esc(' '.join(text))}</p>"
-        f"<a class='more' href='/exposure?{esc(urlencode({'asset': m['asset']}))}'>{esc(word(lang, 'paths_link'))} →</a>"
+        f"<a class='more' href='{esc(href('/paths', lang, d['client_lang'], asset=m['asset']))}'>"
+        f"{esc(word(lang, 'paths_link'))} →</a>"
         "</section>"
     )
 
@@ -712,7 +717,37 @@ def _what(g: dict[str, Any], lang: str) -> str:
     )
 
 
-def _where(g: dict[str, Any], lang: str) -> str:
+def _reach(a: dict[str, Any], lang: str, client: str) -> str:
+    """How an asset is reached, in a line of steps (v0.37.0), its attack paths, and the way to the drawing."""
+    steps = a.get("path") or []
+    chain = ""
+    if steps:
+        parts = []
+        for i, st in enumerate(steps):
+            label = esc(st.get("label") or st.get("node") or "")
+            via = f"<small>{esc(st['via'])}</small>" if i and st.get("via") else ""
+            parts.append(f"{via}<span class='st{' last' if i == len(steps) - 1 else ''}'>{label}</span>")
+        chain = f"<div class='chain' aria-label='{esc(word(lang, 'reached'))}'>{'<i>→</i>'.join(parts)}</div>"
+    elif a.get("exposure"):
+        chain = f"<div class='chain'><span class='st none'>{esc(word(lang, 'assumed_short'))}</span></div>"
+    facts = []
+    n = int(a.get("attack_paths") or 0)
+    if n:
+        facts.append(word(lang, "on_path") if n == 1 else word(lang, "on_paths", n=n))
+    cut = (a.get("chokepoint") or {}).get("paths")
+    if cut:
+        facts.append(word(lang, "cut_here", n=cut))
+    line = f"<div class='said'>{esc(' · '.join(facts))}</div>" if facts else ""
+    link = (
+        f"<div><a href='{esc(href('/paths', lang, client, asset=a['asset']))}'>{esc(word(lang, 'paths_link'))} →</a></div>"
+        if a.get("asset") and (steps or n)
+        else ""
+    )
+    return chain + line + link
+
+
+def _where(g: dict[str, Any], lang: str, client: str = "") -> str:
+    client = client or lang
     cards = ""
     for a in g.get("touched") or []:
         reach = WORDS[lang].get(f"w.{a.get('exposure')}", "")
@@ -729,7 +764,7 @@ def _where(g: dict[str, Any], lang: str) -> str:
         cards += (
             f"<div class='asset'><span class='pill {esc(a['level'])}'>{esc(a['level'])}</span><div class='n'>"
             f"{esc(a['name'])}</div><div>{esc(' · '.join(str(x) for x in about if x))}</div>"
-            f"<div style='margin-top:8px'>{' · '.join(f for f in facts if f)}</div>"
+            f"<div style='margin-top:8px'>{' · '.join(f for f in facts if f)}</div>{_reach(a, lang, client)}"
             f"<a href='/decision?{esc(urlencode({'id': a['id']}))}'>{esc(word(lang, 'why_asset'))}</a></div>"
         )
     more = int(g.get("touched_total") or 0) - len(g.get("touched") or [])
@@ -905,7 +940,9 @@ def review_page(d: dict[str, Any]) -> str:
             f"<li><a class='arrow tab {look}' href='{esc(link)}'{here}><span class='num'>{'✓' if i < step else i}</span>"
             f"{esc(word(lang, f's{i}'))}</a></li>"
         )
-    section = (_what(g, lang), _where(g, lang), _why(g, lang), _do(g, lang, d["item_tickets"]))[step - 1]
+    section = (_what(g, lang), _where(g, lang, d["client_lang"]), _why(g, lang), _do(g, lang, d["item_tickets"]))[
+        step - 1
+    ]
     body = (
         f"<div class='crumb'>{home}<b>{esc(word(lang, 'guided'))}</b><span>{esc(where)}</span>{progress}</div>"
         f"<section class='head'><span class='pill {esc(g['level'])}'>{esc(g['level'])}</span><div><h1>"

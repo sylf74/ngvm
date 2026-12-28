@@ -50,10 +50,11 @@ LOGO = (
     "<circle cx='21' cy='9' r='2.6' fill='#CF022B'/></svg>"
 )
 NAV = {
-    "en": {"today": "Today", "decisions": "Decisions", "exposure": "Exposure", "run": "The run", "reports": "Reports",
-           "chat": "Chat", "applications": "Applications", "actions": "Actions"},
-    "fr": {"today": "Aujourd'hui", "decisions": "Décisions", "exposure": "Exposition", "run": "Le run",
-           "reports": "Rapports", "chat": "Chat", "applications": "Applications", "actions": "Actions"},
+    "en": {"today": "Today", "decisions": "Decisions", "exposure": "Exposure", "paths": "Paths", "run": "The run",
+           "reports": "Reports", "chat": "Chat", "applications": "Applications", "actions": "Actions"},
+    "fr": {"today": "Aujourd'hui", "decisions": "Décisions", "exposure": "Exposition", "paths": "Chemins",
+           "run": "Le run", "reports": "Rapports", "chat": "Chat", "applications": "Applications",
+           "actions": "Actions"},
 }  # fmt: skip
 
 
@@ -84,7 +85,8 @@ class Frame:
         out = []
         if self.pages:
             out += [("today", names["today"], "/home" + lang), ("decisions", names["decisions"], "/decision"),
-                    ("exposure", names["exposure"], "/exposure"), ("run", names["run"], "/run")]  # fmt: skip
+                    ("exposure", names["exposure"], "/exposure"), ("paths", names["paths"], "/paths" + lang),
+                    ("run", names["run"], "/run")]  # fmt: skip
         if self.intelligence_url:
             out.append(("intelligence", INTELLIGENCE.get(self.lang, INTELLIGENCE["en"]), self.intelligence_url))
         out += [(key, names.get(key, key), url) for key, url in self.extra]

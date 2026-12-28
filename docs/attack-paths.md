@@ -109,3 +109,10 @@ attack_paths:
 
 Not verified on a real tool: Tenable One APA's answer and BloodHound CE's are read tolerantly (the
 usual keys); check the first reading (`detect paths fetch`).
+
+## 5. Seeing them (v0.37.0)
+
+`/paths` on the host of the alerts draws them: the map of the run's paths with the chokepoints, each
+asset's exposure path followed by the paths that start from it, the paths to a target; a step a tool
+found that is not a host of the run is dashed. The decision service gives them step by step at
+`GET /v1/tenants/<t>/attack-paths` ([`guided-interface.md`](guided-interface.md) §3).
