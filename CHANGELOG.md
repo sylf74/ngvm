@@ -5,6 +5,35 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.36.0 — 2026-12-28
+
+The bootstrap of a tenant: a new tenant, or the same one rebuilt, without the sixty to eighty questions.
+
+- **`ngvm tenant export <project>`** writes `<out>/<tenant>-export/`: `tenant-answers.yaml`, the answers of
+  `ngvm tenant new` read from the tenant's files (`client.yaml`, `contacts.yaml`, `collectors.yaml`,
+  `dispatch.yaml`, `.gitlab-ci.yml`) and from the CI/CD variables of its project and parent groups, each with
+  where it comes from in a comment; `project/`, the files as they are; `environment.yaml` and `groups.sh`, the
+  groups' variables and the Helm releases of the tenant and of the portal (secret-looking values masked);
+  `SECRETS.md`, every secret, where it is set, whether it was exported and where to find it again.
+- **`--with-secrets`** (off by default): `tenant-secrets.env` (the project's) and `group-secrets.env` (the
+  groups'), created with mode 0600 and listed in a `.gitignore`. A masked variable is read from GitLab; a hidden
+  one, which GitLab never gives back, from the tenant's Secret `ngvm-tenant` (or `ngvm-registry`) when kubectl
+  reaches it. No value is ever printed nor written to another file.
+- **`ngvm tenant new --from <answers>`** reviews instead of asking: the answers given and the defaults are taken
+  silently, only what is missing or refused is asked, then the answers by block; name the blocks to change
+  (asked again whole), `e` to edit them in `$EDITOR`, Enter to write. A new tenant like the exported one has its
+  id, name, hosts, collectors, accounts and recipients asked; **`--rebuild`** keeps them, and writes the exported
+  project's files back as they are (rules, assets and SLA included).
+- **`variables.sh <secrets file>`** sets the secrets of that file without asking, never showing them; a new
+  tenant does not take the exported one's own (`NGVM_OIDC_CLIENT_SECRET`, `NGVM_TEAMS_CLIENT_WEBHOOK`). A
+  variable inherited from a parent group is no longer set again on the project (it would hide the group's).
+  The project's other variables (those the questionnaire does not ask) are replayed.
+- The collectors' connectors' settings live on their VMs: an export knows their name, VM and connectors; the
+  URLs are asked, and the files written are to compare with `/etc/ngvm/collector*/` before installing.
+
+**Upgrade**: nothing to change in the tenants; the package `ngvm` on the workstation
+(`pip install ~/dev/ngvm/ngvm`).
+
 ## v0.35.1 — 2026-12-17
 
 Corrective release, after the deployment of v0.35.0.

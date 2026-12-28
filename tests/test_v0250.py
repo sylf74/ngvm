@@ -44,7 +44,8 @@ A2VM_ALLOWED = {
     "docs/lld/vulnerability-detection.md",
     "detect/src/detect/cmdb.py",
     "ngvm/src/ngvm/__init__.py",
-    "ngvm/src/ngvm/tenant.py",  # v0.29.4: `ngvm tenant check` names the variables of the former name
+    "ngvm/src/ngvm/tenant.py",
+    "ngvm/src/ngvm/tenant_export.py",  # v0.29.4: `ngvm tenant check` names the variables of the former name
     "tests/test_v0294.py",
     "tests/test_v0341.py",  # v0.34.1: `ngvm tenant rename-variables` moves the variables of the former name
     "docs/tenants.md",
