@@ -102,7 +102,7 @@ def load_profile(path: str | Path) -> ClientProfile:
     errors = validate_profile_data(data, str(path))
     if errors:
         raise ProfileError("\n".join(errors))
-    warnings = _normalise_exposures(data)
+    warnings = _normalise_exposures(data) + shadowed_rules(data.get("rules") or [])
     try:
         sla = sla_policy.parse(data.get("sla"), f"{path}: sla")
     except sla_policy.SlaError as exc:
@@ -141,6 +141,41 @@ def _coverage(data: dict[str, Any]) -> CoveragePolicy:
     expected = dict(DEFAULT_EXPECTED)
     expected.update({str(k): [str(v) for v in vals] for k, vals in (data.get("expected") or {}).items()})
     return CoveragePolicy(stale_days=int(data.get("stale_days", 7)), expected=expected)
+
+
+RULE_FIELDS = ("hostname", "fqdn", "ip", "image", "tag")
+
+
+def _catch_all(rule: dict[str, Any]) -> list[str]:
+    """The fields on which a rule matches every value (a glob of '*' only, 0.0.0.0/0), or [] when it selects."""
+    fields = [f for f in RULE_FIELDS if rule.get(f)]
+    every = [
+        f for f in fields if (str(rule[f]).strip("*") == "" if f != "ip" else str(rule[f]) in ("0.0.0.0/0", "::/0"))
+    ]
+    return fields if fields and every == fields else []
+
+
+def shadowed_rules(rules: list[dict[str, Any]]) -> list[str]:
+    """v0.37.1: the attributes of a rule that a rule before it, matching every host, always sets first (the first
+    rule that matches sets an attribute): the later rule never applies to them."""
+    out = []
+    for j, later in enumerate(rules):
+        for i, first in enumerate(rules[:j]):
+            fields = _catch_all(first)
+            both = sorted(set(first.get("set") or {}) & set(later.get("set") or {}))
+            if not fields or not both:
+                continue
+            name = lambda n, r: f"rules/{n}" + (f" ({r['description']})" if r.get("description") else "")  # noqa: E731
+            if all(later.get(f) for f in fields):
+                how = "is never used for"
+            else:
+                how = f"is used only on assets without a {' or '.join(fields)} for"
+            out.append(
+                f"{name(j, later)} {how} {', '.join(both)}: {name(i, first)} before it matches every "
+                f"{' and '.join(fields)} and the first matching rule wins; put the catch-all rule last"
+            )
+            break
+    return out
 
 
 def _normalise_exposures(data: dict[str, Any]) -> list[str]:

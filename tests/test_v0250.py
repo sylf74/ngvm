@@ -30,6 +30,7 @@ A2VM_ALLOWED = {
     "CHANGELOG.md",
     "tests/fixtures/reporting-schema-v1.sql",
     "tests/test_v0250.py",
+    "tests/test_v0371.py",
     "tests/test_config.py",
     "tests/test_restitution.py",
     "tests/test_itop_extension.py",

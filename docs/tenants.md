@@ -42,6 +42,12 @@ It writes `~/tenants/lab-export/`:
 | `SECRETS.md` | every secret: where it is set, whether it was exported, where to find it again. Never a value |
 | `tenant-secrets.env`, `group-secrets.env` | with `--with-secrets` only: the values, mode 0600, in `.gitignore`. A hidden variable (GitLab never gives it back) comes from the Secret `ngvm-tenant` of the tenant's namespace when kubectl reaches it (`--context` to name the cluster) |
 
+A tenant whose variables still carry the former names (`A2VM_*`) is exported under the `NGVM_` names
+the pipeline reads them as (v0.37.1): the answers, `tenant-secrets.env` and the variables inherited
+from a group carry `NGVM_<x>` (an `A2VM_<x>` whose `NGVM_<x>` is set too is left out, as the pipeline
+does); `SECRETS.md` says under which name each was set. `groups.sh` keeps the groups' names as they are.
+A collector's token is never among the variables a new tenant replays.
+
 Keep the secrets files out of any repository and of any mail; delete them once the tenant is made.
 `--dir <clone>` reads the files of a clone instead of GitLab; `--no-kubectl` reads neither the cluster
 nor the releases.
@@ -52,8 +58,13 @@ nor the releases.
 ~/.venvs/ngvm/bin/ngvm tenant new --from ~/tenants/lab-export/tenant-answers.yaml --out ~/tenants
 ```
 
-Nothing is asked that the export answers: only the new tenant's own (its id, its accounts, its
-collectors), what is missing and what is refused. Then the answers are shown by block: type the
+Nothing is asked that the export answers: only the new tenant's own (its id, its name, its hosts, its
+accounts, its collectors: asked even where they have a default, v0.37.1), what is missing and what is
+refused. A collector on a VM that already serves the exported tenant gets its own instance by default
+(`--instance <tenant>`: a second tenant in the default instance would take the first one's place). The
+exported tenant's delays (its `sla:`) and what its rules set besides the exposure (mission, owner…)
+are kept; a rule matching every host (`hostname: "*"`) is written after the others, since the first
+rule that matches sets an attribute. Then the answers are shown by block: type the
 numbers of the blocks to change (they are asked again, with the current answers as defaults), `e`
 to edit them all in your editor (`$EDITOR`), Enter to write the tenant. Then:
 

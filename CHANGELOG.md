@@ -5,6 +5,34 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.37.1 — 2026-12-28
+
+Corrections of the bootstrap of a tenant (v0.36.0), found by running it on a tenant made by hand before
+v0.25.0, ahead of its first real use.
+
+- **The former variable names.** `ngvm tenant export` reads an `A2VM_<x>` variable as `NGVM_<x>`, as the
+  pipeline does (except the variables the template defines): the answers, `tenant-secrets.env` and the
+  variables inherited from a group carry the `NGVM_` names, so `variables.sh <secrets file>` finds them
+  (it asked them all again); a hidden `A2VM_` value is found again in the Secret `ngvm-tenant`; an
+  `A2VM_<x>` whose `NGVM_<x>` is set as well is left out, and said. `SECRETS.md` gives the name each was
+  set under; `groups.sh` keeps the groups' names as they are.
+- **A collector's token** of the exported tenant never goes to the variables a new tenant replays (an
+  `A2VM_COLLECTOR_TOKEN_*` did, with its value in the secrets file).
+- **`ngvm tenant new --from`, a new tenant**: its own answers — name, hosts, collectors (short name,
+  instance, time, connectors) — are asked even where they have a default (they were taken without a
+  word: a collector on the exported tenant's VM went to the default instance, the other tenant's, with
+  the `ssh` connector). A collector on a VM of the exported tenant gets its own instance by default, and
+  the question says why.
+- **The tenant's own delays and rules**: the export keeps its `sla:` (`priority.sla_policy`) and what its
+  rules set besides the exposure (`also`); a new tenant gets them instead of the questionnaire's four
+  delays and an exposure alone.
+- **The order of the rules**: the first rule that matches sets an attribute. `ngvm tenant new` writes a
+  rule matching every host (`hostname: "*"`) after the others, and `ngvm validate` (the `validate` job)
+  warns of a rule that a catch-all rule before it hides.
+
+**Upgrade**: nothing to change for a tenant. Run `ngvm validate client.yaml` on each tenant's profile: a
+`WARN … is never used for …` names a rule that never applied — put the catch-all rule last.
+
 ## v0.37.0 — 2026-12-28
 
 The paths, drawn: how an asset is reached and where an attacker goes from it, as pictures rather than lists.
