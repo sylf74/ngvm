@@ -151,6 +151,21 @@ class Prompter:
     ask_blocks: set[int] | None = None
     titles: dict[int, str] = field(default_factory=dict)
     log: list[tuple[int, str, str, Any, str]] = field(default_factory=list)  # block, path, question, value, how
+    # v0.37.1: in review mode, the paths of a new tenant (`OWN_ANSWERS` of a copy): asked even with a default
+    own: tuple[str, ...] = ()
+
+    def _own(self, path: str) -> bool:
+        return any(path == o or path.startswith(o + ".") for o in self.own)
+
+    def keep(self, path: str, label: str, shown: str = "") -> Any:
+        """v0.37.1: an answer the questionnaire does not ask (the tenant's own SLA, what a rule sets besides
+        the exposure), kept as given and shown in the summary."""
+        known = _get(self.given, path)
+        if known in (None, "", [], {}):
+            return None
+        _set(self.out, path, known)
+        self.log.append((self.block, path, label, shown or str(known), "given"))
+        return known
 
     def _reviewing(self) -> bool:
         return self.review and (self.ask_blocks is None or self.block not in self.ask_blocks)
@@ -188,6 +203,7 @@ class Prompter:
             self._reviewing()
             and not force
             and (known is not None or not _problem(default, kind, options, required, check))
+            and not (known is None and self._own(path))
         ):
             quick = True  # v0.36.0: taken as it is; refused, it is asked below
         while True:
@@ -448,7 +464,10 @@ def questionnaire(p: Prompter) -> dict[str, Any]:
         p.ask("mail.from", "Sender shown", "Veille vulnérabilités <noreply@example.org>")
 
     p.section("6. Prioritisation")
-    p.ask("priority.sla", "Delays", "bod", choices=["bod", "client"])
+    if p.ask("priority.sla", "Delays", "bod", choices=["bod", "client"]) == "client":
+        policy = _get(p.given, "priority.sla_policy")
+        n = len(policy.get("rules") or []) if isinstance(policy, dict) else 0
+        p.keep("priority.sla_policy", "The tenant's own delays", f"{n} rules (client.yaml of the tenant exported)")
     p.ask("priority.hot_topic_epss", "EPSS from which an untriaged alert is a Hot Topic", 0.8, "float")
     p.ask("priority.default_exposure", "Exposure of an asset nothing describes", "controlled",
           choices=["open", "controlled", "small"])  # fmt: skip
@@ -462,6 +481,11 @@ def questionnaire(p: Prompter) -> dict[str, Any]:
         p.ask(f"{base}.match", f"Rule {i + 1}: {on} glob (e.g. 'web*' or 'cyberwatch:Exposés Internet')", None)
         p.ask(f"{base}.exposure", f"Rule {i + 1}: exposure", "controlled", choices=["open", "controlled", "small"])
         p.ask(f"{base}.description", f"Rule {i + 1}: description", f"rule {i + 1}")
+        given_also = _get(p.given, f"{base}.also")
+        shown = ", ".join(f"{k}: {v}" for k, v in given_also.items()) if isinstance(given_also, dict) else ""
+        also = p.keep(f"{base}.also", f"Rule {i + 1}: sets as well", shown)
+        if also is not None and not isinstance(also, dict):
+            raise TenantError(f"{base}.also: a mapping of attributes")
 
     p.section("7. Collectors", "one per network or VM; a VM may serve several tenants (--instance)")
     n = p.count("collectors", "How many collectors?")
@@ -471,9 +495,11 @@ def questionnaire(p: Prompter) -> dict[str, Any]:
     for i in range(n):
         base = f"collectors.{i}"
         name = p.ask(f"{base}.name", f"Collector {i + 1}: short name", "lan" if i == 0 else f"net{i + 1}", check=is_id)
-        p.ask(f"{base}.vm", f"Collector {i + 1}: its VM (ssh host)", None)
+        vm = p.ask(f"{base}.vm", f"Collector {i + 1}: its VM (ssh host)", None)
+        shared = vm in (p.facts.get("tenant_vms") or {})  # v0.37.1: a VM that already serves another tenant
+        hint = f"{vm} already serves {p.facts['tenant_vms'][vm]}: an instance keeps both apart" if shared else ""
         p.ask(f"{base}.instance", f"Collector {i + 1}: several tenants on this VM (an instance per tenant)?",
-              False, "bool")  # fmt: skip
+              shared, "bool", hint=hint)  # fmt: skip
         p.ask(f"{base}.schedule", f"Collector {i + 1}: daily time", "*-*-* 07:30:00")
         kinds = p.ask(
             f"{base}.connectors", f"Collector {i + 1} ({name}): connectors", ["ssh"], "list",
@@ -572,6 +598,14 @@ def token_variable(cid: str) -> str:
     return "NGVM_COLLECTOR_TOKEN_" + cid.upper().replace("-", "_")
 
 
+def rule_rank(rule: dict[str, Any]) -> int:
+    """v0.37.1: the order of the rules written: tag rules, then the others, those matching every host last."""
+    if "tag" in rule:
+        return 0
+    globs = [str(rule[k]) for k in ("hostname", "fqdn", "image") if k in rule]
+    return 2 if globs and all(g.strip("*") == "" for g in globs) else 1
+
+
 def client_yaml(a: dict[str, Any]) -> str:
     t, w, pr = a["tenant"], a["watch"], a["priority"]
     alerts: dict[str, Any] = {
@@ -614,12 +648,15 @@ def client_yaml(a: dict[str, Any]) -> str:
     }
     rules = []
     for r in pr.get("rules") or []:
-        rule = {"description": r["description"], r["match_on"]: r["match"], "set": {"exposure": r["exposure"]}}
+        also = {k: v for k, v in (r.get("also") or {}).items() if k != "exposure"}  # v0.37.1
+        rule = {"description": r["description"], r["match_on"]: r["match"], "set": {"exposure": r["exposure"], **also}}
         rules.append(rule)
-    rules.sort(key=lambda r: "tag" not in r)  # a tag rule before a hostname rule: the first match wins
+    rules.sort(key=rule_rank)  # the first match wins: a tag rule first, a rule that matches every host last
     if rules:
         doc["rules"] = rules
-    if pr["sla"] == "client":
+    if pr["sla"] == "client" and isinstance(pr.get("sla_policy"), dict) and pr["sla_policy"].get("rules"):
+        doc["sla"] = {**pr["sla_policy"], "timezone": t["timezone"]}  # v0.37.1: the tenant's own delays
+    elif pr["sla"] == "client":
         doc["sla"] = {
             "calendar": "business",
             "holidays": "FR",
@@ -1613,11 +1650,15 @@ def _edit(answers: dict[str, Any], read: Callable[[str], str], write: Callable[[
 
 
 def review(given: dict[str, Any], read: Callable[[str], str], write: Callable[[str], None],
-           facts: dict[str, Any] | None = None) -> dict[str, Any]:  # fmt: skip
-    """`--from`: the answers taken, what is missing asked, then the summary until it is accepted."""
+           facts: dict[str, Any] | None = None, own: tuple[str, ...] = ()) -> dict[str, Any]:  # fmt: skip
+    """`--from`: the answers taken, what is missing asked, then the summary until it is accepted. `own`: the
+    answers of a new tenant, asked the first time even when they have a default (v0.37.1)."""
     ask_blocks: set[int] | None = None
+    first = True
     while True:
-        p = Prompter(given=given, read=read, write=write, review=True, ask_blocks=ask_blocks, facts=facts or {})
+        p = Prompter(given=given, read=read, write=write, review=True, ask_blocks=ask_blocks, facts=facts or {},
+                     own=own if first else ())  # fmt: skip
+        first = False
         a = questionnaire(p)
         for key in ("extra_variables", "inherited", "source_files", "rebuild"):
             if key in given:
@@ -1704,15 +1745,22 @@ def cmd_from(from_file: str, out: str, rebuild: bool = False, no_input: bool = F
         given["rebuild"] = True
         write(f"NGVM — rebuilding the tenant {exported} from {from_file}: its answers taken, its project's files "
               "written back as they are.")  # fmt: skip
-    else:
+    facts: dict[str, Any] = {}
+    own: tuple[str, ...] = ()
+    if not rebuild:
+        # v0.37.1: the VMs of the exported tenant's collectors, so that a collector of the new one on the same VM
+        # gets its own instance (a second tenant in the default instance would take the first one's place)
+        vms = {str(c.get("vm")): exported for c in given.get("collectors") or [] if isinstance(c, dict) and c.get("vm")}
         for path in OWN_ANSWERS:
             _drop(given, path)
-        write(f"NGVM — a new tenant like {exported}: its answers taken; its own id, hosts, collectors and "
+        own = OWN_ANSWERS
+        write(f"NGVM — a new tenant like {exported}: its answers taken; its own id, name, hosts, collectors and "
               "recipients asked.")  # fmt: skip
-    facts: dict[str, Any] = {}
     if discover and not no_input:
         found, facts = discover_cluster(run)
         given = _merge(found, given)
+    if not rebuild:
+        facts = {**facts, "tenant_vms": vms}
     try:
         if no_input:
             p = Prompter(given=given, interactive=False)
@@ -1722,7 +1770,7 @@ def cmd_from(from_file: str, out: str, rebuild: bool = False, no_input: bool = F
                     a[key] = given[key]
         else:
             write("Only what is missing is asked; then the answers by block, to change what must be.")
-            a = review(given, read, write, facts)
+            a = review(given, read, write, facts, own)
         target = Path(out) / a["tenant"]["id"]
         files = generate(a, target)
     except TenantError as exc:

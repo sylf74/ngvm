@@ -111,6 +111,7 @@ SENSITIVE = re.compile(r"(password|secret|token|key|dsn|webhook|credential)", re
 
 
 def help_for(key: str) -> str:
+    key = canonical(key)
     if key in HELP:
         return HELP[key]
     for pattern, text in PATTERN_HELP:
@@ -136,6 +137,7 @@ def secret_key_of(key: str) -> str:
 def is_secret(key: str, info: Variable | None = None) -> bool:
     if info is not None and (info.masked or info.hidden or info.file):
         return True
+    key = canonical(key)
     return bool(secret_key_of(key)) or key in OTHER_SECRETS or key.startswith("NGVM_COLLECTOR_TOKEN_")
 
 
@@ -152,6 +154,41 @@ class Variable:
     environment: str = "*"
     description: str = ""
     recovered: str = ""  # where a hidden value was found again (the Kubernetes Secret)
+    legacy: str = ""  # v0.37.1: the A2VM_ name it is set under, read as `key` (its NGVM_ name)
+
+
+# v0.37.1: the pipeline reads A2VM_<X> as NGVM_<X> when NGVM_<X> is not set (templates/client-pipeline.yml,
+# legacy_variables), except the variables the template defines itself.
+NOT_LEGACY = ("NGVM_REF", "NGVM_PROJECT", "NGVM_PROFILE", "NGVM_TARGETS")
+
+
+def canonical(key: str) -> str:
+    """The NGVM_ name the pipeline reads a variable as."""
+    if key.startswith("A2VM_") and "NGVM_" + key[5:] not in NOT_LEGACY:
+        return "NGVM_" + key[5:]
+    return key
+
+
+def fold_legacy(effective: dict[str, Variable]) -> list[str]:
+    """The A2VM_ variables read under their NGVM_ name, as the pipeline does; an A2VM_ variable whose NGVM_
+    name is set as well is left out (the pipeline ignores it). Returns the notes."""
+    moved, ignored = [], []
+    for key in sorted(k for k in effective if canonical(k) != k):
+        v = effective.pop(key)
+        new = canonical(key)
+        if new in effective:
+            ignored.append(key)
+            continue
+        v.key, v.legacy = new, key
+        effective[new] = v
+        moved.append(key)
+    notes = []
+    if moved:
+        notes.append(f"{len(moved)} variables of the former name read as NGVM_* (the pipeline does the same; a new "
+                     f"tenant gets the NGVM_ names): {', '.join(moved)}")  # fmt: skip
+    if ignored:
+        notes.append(f"left out, their NGVM_ name being set as well (the pipeline ignores them): {', '.join(ignored)}")
+    return notes
 
 
 # -- reading GitLab ---------------------------------------------------------------------------------------
@@ -234,7 +271,9 @@ def read_variables(glab: Glab, project: str) -> tuple[dict[str, Variable], list[
                 groups.append(v)
             if v.environment not in ("*", "production") and v.key in effective:
                 continue
-            effective.setdefault(v.key, v)
+            if v.key not in effective:  # a group's own copy: the tenant's view is renamed, groups.sh is not
+                effective[v.key] = Variable(**v.__dict__) if kind == "groups" else v
+    notes += fold_legacy(effective)
     return effective, groups, notes
 
 
@@ -375,7 +414,8 @@ def answers_from(
         if v is None or v.value is None:
             return None
         value = convert(v.value)
-        put(path, value, f"{v.key} ({'project' if v.scope == 'project' else 'group ' + v.scope})")
+        where = "project" if v.scope == "project" else "group " + v.scope
+        put(path, value, f"{v.key} ({where}{', set as ' + v.legacy if v.legacy else ''})")
         return value
 
     def present(key: str) -> bool:
@@ -517,6 +557,9 @@ def answers_from(
 
     # 6. prioritisation, from client.yaml
     put("priority.sla", "client" if client.get("sla") else "bod", "client.yaml (sla present or not)")
+    sla = {k: v for k, v in (client.get("sla") or {}).items() if k != "timezone"}
+    if sla.get("rules"):  # v0.37.1: the tenant's own delays, not the questionnaire's four
+        put("priority.sla_policy", sla, "client.yaml (sla)")
     for rule in ((client.get("alerts") or {}).get("kinds") or {}).get("untriaged") or []:
         when = rule.get("when") or {}
         if rule.get("kind") == "hot_topic" and "epss_min" in when:
@@ -533,7 +576,11 @@ def answers_from(
             what = r.get("description", r)
             notes.append(f"client.yaml: a rule the questionnaire cannot hold (kept by --rebuild): {what}")
             continue
-        rules.append({"match_on": on, "match": r[on], "exposure": exposure, "description": r.get("description") or ""})
+        entry = {"match_on": on, "match": r[on], "exposure": exposure, "description": r.get("description") or ""}
+        also = {k: v for k, v in (r.get("set") or {}).items() if k != "exposure"}
+        if also:  # v0.37.1: what the rule sets besides the exposure (mission, owner...)
+            entry["also"] = also
+        rules.append(entry)
     put("priority.rules", rules, "client.yaml (rules)")
 
     # 7. collectors, from collectors.yaml (the connectors' details are on their VMs)
@@ -744,15 +791,17 @@ def cmd_export(
         for v in list(variables.values()) + groups:
             if v.value is not None:
                 continue
-            if secret_data and secret_key_of(v.key) and secret_data.get(secret_key_of(v.key)):
-                v.value, v.recovered = secret_data[secret_key_of(v.key)], f"Secret ngvm-tenant of {namespace}"
-            elif v.key == "NGVM_REGISTRY_PASSWORD":
+            skey = secret_key_of(canonical(v.key))
+            if secret_data and skey and secret_data.get(skey):
+                v.value, v.recovered = secret_data[skey], f"Secret ngvm-tenant of {namespace}"
+            elif canonical(v.key) == "NGVM_REGISTRY_PASSWORD":
                 pw = registry_password(run, namespace, context)
                 if pw:
                     v.value, v.recovered = pw, f"Secret ngvm-registry of {namespace}"
         for v in groups:  # a group's hidden value is the one the tenant sees, when it is the same variable
-            seen = variables.get(v.key)
-            if v.value is None and seen is not None and seen.scope == v.scope and seen.value is not None:
+            seen = variables.get(canonical(v.key))
+            same = seen is not None and seen.scope == v.scope and (seen.legacy or seen.key) == v.key
+            if v.value is None and same and seen.value is not None:
                 v.value, v.recovered = seen.value, seen.recovered
 
     answers, origin, more = answers_from(tid, project, host, variables, files)
@@ -806,7 +855,8 @@ def cmd_export(
         else:
             state = f"yes ({v.recovered})" if v.recovered else "yes (GitLab)"
         flags = ", ".join(k for k in ("masked", "hidden", "protected", "file") if getattr(v, k)) or "-"
-        rows.append(f"| `{v.key}` ({flags}) | {scope} | {state} | {help_for(v.key)} |")
+        name = f"`{v.key}`" + (f" (set as `{v.legacy}`)" if v.legacy else "")
+        rows.append(f"| {name} ({flags}) | {scope} | {state} | {help_for(v.key)} |")
     secrets_md = [
         f"# Secrets of the tenant `{tid}` (export of {day})",
         "",

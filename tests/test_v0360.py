@@ -277,8 +277,10 @@ def test_a_new_tenant_like_the_exported_one_asks_only_its_own(tmp_path) -> None:
                           from_file=str(out / "tenant-answers.yaml"))  # fmt: skip
     assert code == 0, said
     asked = [q.split(" (")[0].split(" [")[0].strip().rstrip(":") for q in read.asked]
-    assert asked == ["Tenant id", "Accounts, e-mail:readers|validators|admins", "How many collectors?",
-                     "Blocks to change"], asked  # fmt: skip
+    # v0.37.1: the new tenant's own answers are asked even where they have a default (Enter keeps it)
+    assert asked == ["Tenant id", "Name shown", "Path of this tenant's project", "Host of the review page",
+                     "Host of the dev Keycloak", "Accounts, e-mail:readers|validators|admins", "Host of the chat",
+                     "Client recipients", "How many collectors?", "Blocks to change"], asked  # fmt: skip
     a = yaml.safe_load((tmp_path / "new" / "dmz" / "tenant-answers.yaml").read_text())
     assert a["hosts"]["alerts"] == "alerts-dmz.ngvm.lan" and a["gitlab"]["project"] == "acme/ngvm/clients/dmz"
     assert a["llm"]["model"] == "gpt-oss-120b" and a["cluster"]["image_registry"] == "harbor.example.org/ngvm"
