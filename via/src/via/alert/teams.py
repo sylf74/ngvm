@@ -24,6 +24,8 @@ import httpx
 from ngvm.config import env
 from ngvm.theme import INTELLIGENCE
 
+from .kinds import explain
+
 TIMEOUT = 20.0
 
 
@@ -89,6 +91,7 @@ def card(
     facts = [
         {"title": "Kind", "value": KIND_NAMES[kind]},
         {"title": "Level", "value": level or "-"},
+        {"title": "Why", "value": explain(alert)},  # v0.37.2: the level's reasons and the kind's rule
         {"title": "Tenant", "value": profile.id},
     ]
     if alert.get("cves"):

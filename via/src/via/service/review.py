@@ -42,6 +42,7 @@ from via.alert import journal, mailhtml
 from via.alert.autosend import BY
 from via.alert.contacts import Contact, ContactsError, load_contacts
 from via.alert.i18n import name as language_name
+from via.alert.kinds import explain
 from via.alert.translate import text_hash
 
 from .store import ALERT_ID, EDIT_MAX, LANG, STATUSES, WatchStore
@@ -532,6 +533,7 @@ class Review:
             f'<p><span class="badge {a["status"]}">{STATUS_TEXT[a["status"]]}</span> '
             f"level {html.escape(a.get('level', ''))} · {html.escape(', '.join(a.get('cves') or []))}"
             f"{' · reference enriched' if a.get('edited') else ''}</p>{err}"
+            f'<p class="note">Why: {html.escape(explain(a))}</p>'  # v0.37.2: the level and the kind
             + (  # v0.29.3: for the analysts only; the bulletin never says it
                 f'<p class="note">Draft written by: {html.escape(written_by(a["prose"]))} '
                 "(for the analysts, not in the bulletin)</p>"

@@ -80,6 +80,13 @@ assets are in <n> groups`. A large master read whole may also go over what the d
 takes (200 MiB uncompressed, about 450 assets with their CVEs on a real master): the push is refused
 with `push refused (413)` and the size; `groups` again.
 
+**`groups: all`** (v0.37.2) takes every asset the API key sees, on purpose: for a key bound to a
+project of Cyberwatch (its *Project* field), which narrows the perimeter already. No warning then.
+**A filter that matches no asset fails** (v0.37.2): when none of the assets the key sees is in
+`groups` (a group renamed, emptied or moved in Cyberwatch), the connector fails and names the groups
+it saw — `FAIL cyberwatch: none of the 447 assets is in the groups [...]; groups seen: ...` — rather
+than pushing an empty detection, which the run would read as every CVE fixed.
+
 Its timer runs before the daily run (`sudo systemctl enable --now ngvm-collector@lan-cbw.timer`). In
 the tenant project, `collectors.yaml` declares the source: `sources: [..., cyberwatch]`. The journal
 shows `cyberwatch: <n> assets, <m> open CVEs, components on <k>`, then `ok   cyberwatch [<url>]`. A

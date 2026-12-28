@@ -148,7 +148,7 @@ the Keycloak's volume (§4). Nothing else changes in NGVM.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| Chat: « Invalid redirect URI » | The chat's host changed after the first start | §4: the admin console, or start again |
+| Chat: « Invalid redirect URI » | The chat's host changed after the first start | v0.37.2: the next deployment sets the client's addresses again (job `…-accounts-<n>`); before, §4: the admin console |
 | Chat or review page do not start: certificate verify failed on the issuer | The ingress certificate is signed by a private CA | `NGVM_OIDC_CA` (File) |
 | Keycloak pod not ready for minutes | First start: Keycloak builds itself, then imports the realm | Wait; `kubectl logs` shows `Realm 'ngvm-dev' imported` |
 | « Account is not fully set up » | The first password was not changed | Sign in through the chat, which asks for a new one |

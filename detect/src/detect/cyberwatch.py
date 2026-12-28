@@ -63,6 +63,9 @@ class CyberwatchConfig:
     assets_path: str = "/api/v3/vulnerabilities/servers"
     asset_path: str = "/api/v3/vulnerabilities/servers/{id}"
     groups: list[str] | None = None  # only the assets of these Cyberwatch groups (names)
+    # v0.37.2: `groups: all` says every asset the API key sees, on purpose (a key bound to a project of
+    # Cyberwatch already narrows the perimeter): no warning about the groups seen.
+    all_groups: bool = False
     include_ignored: bool = False  # the CVEs an analyst ignored in Cyberwatch
 
     @classmethod
@@ -83,6 +86,9 @@ class CyberwatchConfig:
                 raise ValueError(f"{where}: `{key}` is a path of the API, starting with /api/")
         if bool(data.get("cert_file")) != bool(data.get("key_file")):
             raise ValueError(f"{where}: `cert_file` and `key_file` go together (the client certificate and its key)")
+        every = data.get("groups") == "all"
+        if isinstance(data.get("groups"), str) and not every:
+            raise ValueError(f"{where}: `groups` is a list of group names, or `all`")
         if "asset_path" in data and "{id}" not in str(data["asset_path"]):
             raise ValueError(f"{where}: `asset_path` holds {{id}}")
         return cls(
@@ -96,7 +102,8 @@ class CyberwatchConfig:
             page_size=size,
             assets_path=str(data.get("assets_path") or cls.assets_path),
             asset_path=str(data.get("asset_path") or cls.asset_path),
-            groups=[str(g) for g in data["groups"]] if data.get("groups") else None,
+            groups=None if every else [str(g) for g in data["groups"]] if data.get("groups") else None,
+            all_groups=every,
             include_ignored=bool(data.get("include_ignored", False)),
         )
 
@@ -356,10 +363,12 @@ def fetch(
     observations: list[AssetObservation] = []
     findings: list[Finding] = []
     skipped: dict[str, int] = {}
+    seen_groups: set[str] = set()
     try:
         for asset in client.assets():
             if cfg.groups is not None:
                 names = {g.get("name") for g in asset.get("groups") or [] if isinstance(g, dict)}
+                seen_groups.update(n for n in names if n)
                 if not names & set(cfg.groups):
                     skipped["asset outside the groups"] = skipped.get("asset outside the groups", 0) + 1
                     continue
@@ -373,7 +382,17 @@ def fetch(
     finally:
         if own:
             client.close()
-    if cfg.groups is None:
+    outside = skipped.get("asset outside the groups", 0)
+    if cfg.groups is not None and outside and not observations:
+        # v0.37.2: the groups matched none of the assets the key sees (a group renamed, emptied or moved
+        # in Cyberwatch). Pushing an empty detection would read as "everything fixed" for two weeks, as on
+        # 14 December: the connector fails instead, naming the groups that exist.
+        raise CyberwatchError(
+            f"none of the {outside} assets is in the groups {cfg.groups}; groups seen: "
+            f"{', '.join(sorted(seen_groups)[:8])}{', ...' if len(seen_groups) > 8 else ''} "
+            "(a group renamed or emptied in Cyberwatch? set `groups` again, or `groups: all`)"
+        )
+    if cfg.groups is None and not cfg.all_groups:
         seen = {g for o in observations for g in o.attributes.get("cyberwatch_groups", "").split(", ") if g}
         if len(seen) > 1:  # v0.23.17: a master shared between perimeters gives the others' assets too
             log(f"WARN cyberwatch: no `groups` in the connector and the assets are in {len(seen)} groups "

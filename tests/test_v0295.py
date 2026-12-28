@@ -116,6 +116,8 @@ def test_glab_s_lists_are_read_on_stderr_too() -> None:
     from ngvm import tenant
 
     def run(cmd, **kw):  # glab writes its list to stderr
+        if cmd[1] == "api":  # v0.37.2: the API first; not read here, the table of glab then
+            return SimpleNamespace(returncode=1, stdout="", stderr="")
         if cmd[4] == "acme":
             return SimpleNamespace(
                 returncode=1,

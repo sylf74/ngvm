@@ -162,3 +162,28 @@ def split_for_mail(index: list[dict[str, Any]], profile: Any, mailed: set[str] |
     if len(digest) == 1:  # a digest of one is a mail like the others
         return [], ""
     return digest, f"{len(todo)} alerts to mail, more than alerts.max_mails_per_passage ({cap})"
+
+
+def explain(entry: dict[str, Any]) -> str:
+    """Why this level and why this kind, in a line for the analysts (v0.37.2). An alert at level urgent
+    mailed as an Information puzzled its readers: the level comes from the watch's reasons (KEV, an
+    urgent source...), the kind from the rules alerts.kinds and the decision of the run."""
+    reasons = [str(r) for r in entry.get("reasons") or []]
+    level = str(entry.get("level", ""))
+    if level == "urgent":
+        said = f"level urgent: {'; '.join(reasons)}" if reasons else "level urgent"
+    else:
+        none = "none of the urgent reasons (KEV, active exploitation, urgent source, PoC, open asset)"
+        said = f"level {level or 'info'}: {none}"
+    k = entry.get("kind") or {}
+    name = {"alerte": "Alerte", "hot_topic": "Hot Topic", "information": "Information"}.get(k.get("kind", ""), "")
+    if not name:
+        return said
+    if k.get("rule"):
+        when = ", ".join(f"{a}={b}" for a, b in (k["rule"].get("when") or {}).items()) or "always"
+        how = f"rule {when}" + (f", decision of the run {k['decision']}" if k.get("decision") else "")
+    elif k.get("triaged") is False:
+        how = "no decision of the run on the client's assets, and no rule of alerts.kinds matched"
+    else:
+        how = f"no rule of alerts.kinds matched (decision of the run {k.get('decision') or 'none'})"
+    return f"{said} · kind {name}: {how}"

@@ -330,9 +330,11 @@ def are_emails(value: Any) -> str:
 def are_cidrs(value: Any) -> str:
     for v in value:
         try:
-            ipaddress.ip_network(str(v), strict=False)
+            net = ipaddress.ip_network(str(v), strict=False)
         except ValueError:
             return f"not an address or network: {v}"
+        if "/" not in str(v):  # v0.37.2: the mask forgotten went through unnoticed
+            return f"{v}: the mask is missing, e.g. {net.network_address}/{net.max_prefixlen} for this address alone"
     return ""
 
 
@@ -490,12 +492,14 @@ def questionnaire(p: Prompter) -> dict[str, Any]:
     p.section("7. Collectors", "one per network or VM; a VM may serve several tenants (--instance)")
     n = p.count("collectors", "How many collectors?")
     if n:
-        p.ask("hosts.intake", "Host of the push endpoint", f"detect-{tid}.{domain}", check=is_host)
+        p.ask("hosts.intake", "Host of the push endpoint", f"intake-{tid}.{domain}", check=is_host)
         p.ask("intake.allow", "Addresses of the collectors (CIDR, comma-separated)", None, "list", check=are_cidrs)
     for i in range(n):
         base = f"collectors.{i}"
         name = p.ask(f"{base}.name", f"Collector {i + 1}: short name", "lan" if i == 0 else f"net{i + 1}", check=is_id)
-        vm = p.ask(f"{base}.vm", f"Collector {i + 1}: its VM (ssh host)", None)
+        vm = p.ask(f"{base}.vm", f"Collector {i + 1}: its VM (ssh host)", None,
+                   hint="its full name (vm01.example.org); user@vm01.example.org when ~/.ssh/config does not "
+                   "set the user")  # fmt: skip
         shared = vm in (p.facts.get("tenant_vms") or {})  # v0.37.1: a VM that already serves another tenant
         hint = f"{vm} already serves {p.facts['tenant_vms'][vm]}: an instance keeps both apart" if shared else ""
         p.ask(f"{base}.instance", f"Collector {i + 1}: several tenants on this VM (an instance per tenant)?",
@@ -1094,6 +1098,20 @@ def collector_files_commands(a: dict[str, Any], c: dict[str, Any]) -> list[str]:
     return cmds
 
 
+def create_project_commands(host: str, project: str) -> list[str]:
+    """The project created through the API (v0.37.2): `glab repo create` with a nested path (a group of
+    a group) answered 404 Group Not Found; the API takes the parent group's id."""
+    parent, _, name = project.rpartition("/")
+    group = parent.replace("/", "%2F")
+    nsid = (f'NSID="$(GITLAB_HOST={host} glab api "namespaces/{group}" | '
+            "python3 -c 'import json,sys; print(json.load(sys.stdin)[\"id\"])')\"")  # fmt: skip
+    return [
+        nsid,
+        f'GITLAB_HOST={host} glab api -X POST projects -f name={name} -f path={name} -f namespace_id="$NSID" '
+        "-f visibility=private -f default_branch=main > /dev/null && echo OK",
+    ]
+
+
 def setup_md(a: dict[str, Any]) -> str:
     t, g = a["tenant"], a["gitlab"]
     tid, host = t["id"], g["host"]
@@ -1107,7 +1125,7 @@ def setup_md(a: dict[str, Any]) -> str:
         "## 1. The GitLab project",
         "",
         "```bash",
-        f"GITLAB_HOST={host} glab repo create {g['project']} --private --defaultBranch main 2>&1",
+        *create_project_commands(host, g["project"]),
         "```",
         "",
         f"Then the agent: in `{g['agent'].partition(':')[0]}`, merge `agent-ci-access.yaml` into the agent's",
@@ -1418,6 +1436,30 @@ def parse_keys(text: str) -> set[str]:
     return keys
 
 
+def api_variable_keys(run: Callable[..., Any], env: dict[str, str], endpoint: str) -> set[str] | None:
+    """The variable names of a project or group, every page read (glab api --paginate); None: not read."""
+    try:
+        done = run(["glab", "api", "--paginate", f"{endpoint}?per_page=100"], capture_output=True, text=True,
+                   env=env, timeout=60, check=False)  # fmt: skip
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if done.returncode != 0:
+        return None
+    text, keys, at = (done.stdout or "").strip(), set(), 0
+    decoder = json.JSONDecoder()
+    while at < len(text):  # the pages one after the other: [...][...]
+        try:
+            page, at = decoder.raw_decode(text, at)
+        except ValueError:
+            return None
+        while at < len(text) and text[at].isspace():
+            at += 1
+        if not isinstance(page, list):
+            return None
+        keys |= {str(v.get("key")) for v in page if isinstance(v, dict) and v.get("key")}
+    return keys
+
+
 def glab_keys(project: str, host: str, run: Callable[..., Any] = subprocess.run) -> tuple[set[str], list[str]]:
     """The variable names of the project and of its parent groups, read with glab."""
     env = {"GITLAB_HOST": host} if host else {}
@@ -1426,6 +1468,15 @@ def glab_keys(project: str, host: str, run: Callable[..., Any] = subprocess.run)
     parts = project.split("/")
     scopes = [("--repo", project)] + [("--group", "/".join(parts[:i])) for i in range(len(parts) - 1, 0, -1)]
     for flag, path in scopes:
+        # v0.37.2: through the API, every page: `glab variable list` stopped at 20 variables (no
+        # --per-page in the glab of the workstations) and failed on the groups outside a git clone
+        # (git: exit status 128). The table of glab stays the way when the API cannot be read.
+        kind = "projects" if flag == "--repo" else "groups"
+        listed = api_variable_keys(run, {**os.environ, **env}, f"{kind}/{path.replace('/', '%2F')}/variables")
+        if listed is not None:
+            keys |= listed
+            notes.append(f"{path}: {len(listed)} variables")
+            continue
         done = None
         for extra in (["--per-page", "100"], []):  # an older glab has no --per-page
             try:
@@ -1728,6 +1779,25 @@ def cmd_new(answers: str | None, out: str, no_input: bool, read: Callable[[str],
     return 0
 
 
+# v0.37.2: the exported variables whose value names the exported tenant: a TLS Secret ngvm-lab-tls copied
+# into ghc-tdp pointed the new tenant's ingresses at a Secret of another namespace's name.
+RETARGET = re.compile(r"_TLS_SECRET$")
+
+
+def retarget(a: dict[str, Any], old: str, new: str) -> list[tuple[str, str, str]]:
+    """The exported tenant's id replaced by the new one in the values of RETARGET's variables."""
+    if not old or old == new or old == "?":
+        return []
+    word = re.compile(rf"(?<![a-z0-9]){re.escape(old)}(?![a-z0-9])")
+    done = []
+    for key, e in (a.get("extra_variables") or {}).items():
+        value = e.get("value") if isinstance(e, dict) else None
+        if RETARGET.search(key) and isinstance(value, str) and word.search(value):
+            e["value"] = word.sub(new, value)
+            done.append((key, value, e["value"]))
+    return done
+
+
 def cmd_from(from_file: str, out: str, rebuild: bool = False, no_input: bool = False,
              read: Callable[[str], str] = input, write: Callable[[str], None] = print, discover: bool = True,
              run: Callable[..., Any] = subprocess.run) -> int:  # fmt: skip
@@ -1772,6 +1842,7 @@ def cmd_from(from_file: str, out: str, rebuild: bool = False, no_input: bool = F
             write("Only what is missing is asked; then the answers by block, to change what must be.")
             a = review(given, read, write, facts, own)
         target = Path(out) / a["tenant"]["id"]
+        renamed = [] if rebuild else retarget(a, str(exported), a["tenant"]["id"])
         files = generate(a, target)
     except TenantError as exc:
         write(f"ERROR {exc}")
@@ -1779,6 +1850,8 @@ def cmd_from(from_file: str, out: str, rebuild: bool = False, no_input: bool = F
     except (KeyboardInterrupt, EOFError):
         write("\nStopped: nothing written.")
         return 130
+    for key, before, after in renamed:
+        write(f"{key}: {before} -> {after} (the name of {exported} in it, the new tenant's put instead)")
     write(f"\nWritten in {target}:")
     for f in files:
         write(f"  {f.relative_to(target)}")

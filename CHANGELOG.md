@@ -5,6 +5,40 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.37.2 — 2026-12-28
+
+Corrections found while setting up a second tenant (`ghc-tdp`) next to `lab` on the same cluster and the
+same collector VM.
+
+- **The collector with Podman alone.** `install-collector.sh` stopped at the pull (`docker: command not
+  found`) on a VM with Podman and no `docker` alias. It finds the engine, says which, and the units call it
+  by its full path; with Podman they run with `--http-proxy=false` (the host's proxy variables kept out of
+  the agent) and wait for no `docker.service`.
+- **A Cyberwatch group filter that matches nothing fails.** When `groups` matches none of the assets the
+  API key sees (a group renamed, emptied or moved in Cyberwatch), the connector fails and names the groups
+  it saw, instead of pushing an empty detection: on a tenant, Cyberwatch had pushed 0 assets every day for
+  two weeks with `0 errors`. `groups: all` takes every asset the key sees on purpose (a key bound to a
+  Cyberwatch project already narrows it), without the warning about the groups seen.
+- **The LLM budget in Kubernetes.** `NGVM_LLM_MAX_CALLS` is handed to the run like the other LLM settings
+  (it was read only in GitLab mode).
+- **The development Keycloak**: the accounts job sets the tenant client's redirect URIs, web origins and
+  post-logout address again at each deployment. The realm is imported once: a host changed later (a new
+  domain) kept the old addresses, and the sign-in failed with `Invalid parameter: redirect_uri`.
+- **`ngvm tenant new`**: an address without its mask is refused (`192.0.2.10` → give `192.0.2.10/32`); the
+  push endpoint defaults to `intake-<tenant>.<domain>`; a collector's VM is asked by its full name
+  (`user@host` when `~/.ssh/config` does not set the user); with `--from`, a `*_TLS_SECRET` variable that
+  names the exported tenant gets the new tenant's name, and says so; `SETUP.md` creates the project
+  through the API (`glab repo create` answered 404 on a nested group).
+- **`ngvm tenant check`** reads the variables through the API, every page (`glab variable list` stopped at
+  20 and failed on the groups outside a git clone with `git: exit status 128`).
+- **Why an alert has its level and its kind**: the review page and the Teams card say it in a line — the
+  reasons of the level (KEV, active exploitation, an urgent source, a PoC, an open asset) and the rule of
+  `alerts.kinds` that gave the kind. An alert at level urgent mailed as an Information puzzled its readers.
+
+**Upgrade**: nothing to change for a tenant. On a collector VM with Podman whose units were adapted by hand,
+`install-collector.sh` can be run again: it writes the same units. A Cyberwatch connector with `groups` that
+now fails names the groups that exist: set `groups` again, or `groups: all`.
+
 ## v0.37.1 — 2026-12-28
 
 Corrections of the bootstrap of a tenant (v0.36.0), found by running it on a tenant made by hand before
