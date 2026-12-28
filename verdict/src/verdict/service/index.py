@@ -14,7 +14,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ngvm import sla
 
-from ..policy import describe_escalation, escalated_by
+from ..explain import explain, policy_of
+from ..policy import Policy, describe_escalation, escalated_by
 from . import chokepoints, ssvcgraph
 
 LEVELS = ("ACT", "ATTEND", "TRACK")
@@ -472,7 +473,21 @@ class RunIndex:
         found = self._find_asset(str(row.get("asset_id") or ""))
         if found is not None and self.inventory.get(found):  # v0.29.3: where each attribute came from
             out["asset_attributes"] = attributes_of(self.inventory[found])
+        # v0.38.0: the decision step by step (tree, BOD delay, each rule of the run's policy) and the
+        # single changes that would move it; how the asset is reached.
+        out["explained"] = explain(row, *self.policy)
+        if found is not None:
+            reach = self._reach(found)
+            if reach:
+                out["reach"] = reach
         return out
+
+    @property
+    def policy(self) -> tuple[Policy, bool]:
+        """The policy the run applied, from its document; the default one for a run before v0.38.0."""
+        if not hasattr(self, "_policy"):
+            self._policy = policy_of(self.document)
+        return self._policy
 
     # -- the guided interface (v0.35.0): one CVE with its assets is one decision to take ----------------
     @staticmethod

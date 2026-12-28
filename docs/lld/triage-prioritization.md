@@ -400,6 +400,33 @@ as a mark beside the delay in the run's report with a count of the decisions rai
 reporting database (`decisions.escalated_by`, schema 8), and in the chat's answers (`raised_by`,
 `raised`).
 
+**The decision explained (v0.38.0).** A run keeps the policy it applied in its document (`policy`:
+the mapping, the rules, the EPSS range). From it, the decision service explains each decision
+(`verdict.explain`, `GET decisions/{id}` field `explained`): the tree's outcome and its four inputs
+(value, source, note, estimated or not), the BOD 26-04 delay and its four inputs (in KEV, exposure,
+automatable, technical impact), then **each rule in its order with its state**:
+
+| State | Meaning |
+| --- | --- |
+| `applied` | the mapping gave the level, as CISA's |
+| `raised` | the rule raised the level (`from`, `to`) |
+| `not-met` | its condition is false (the delay is not 3 days, EPSS below the range...) |
+| `nothing-to-raise` | its condition holds, but the level was already as high |
+| `off` | disabled in the tenant's policy |
+
+`changes` lists every change of **one** input that gives another decision, recomputed with the same
+tables and policy: exploitation, automatable, technical impact, mission & well-being, exposure
+(open ↔ controlled), KEV, and EPSS across the range. Each is marked by what it is about: `cve` (it
+changes with the world), `asset` (with what is known or done about the asset: a filtering device
+on the way in, declared, makes an exposure `controlled`), `assessment` (an estimate an analyst may
+correct); `way` up or down. A run before v0.38.0 is explained with the default policy and says so
+(`policy_known: false`); when the policy does not give the run's decision, `differs` says it. A test
+checks on every combination that the rules' states give the decision `escalate` gives.
+
+`/decision` shows "Why this decision, step by step", "How the asset is reached" (the exposure path
+of §5.5) and "What would change it"; the guided review (`/review`, step 3) the rules in a list and
+the first changes up and down, in English and French; the chat's `get_decision` returns `explained`.
+
 ### 4.5 Review flags
 
 A row needs review when any of these holds, and each reason is listed in English:
