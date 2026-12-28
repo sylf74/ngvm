@@ -56,7 +56,7 @@ def test_the_questionnaire_writes_a_tenant_project_ready_to_push(tmp_path) -> No
     agent = yaml.safe_load((out / "agent-ci-access.yaml").read_text())
     assert agent == {"ci_access": {"projects": [{"id": "acme/ngvm/clients/srv-fleet"}]}}
     setup = (out / "SETUP.md").read_text()
-    assert "glab repo create acme/ngvm/clients/srv-fleet" in setup and "bash variables.sh" in setup
+    assert "namespaces/acme%2Fngvm%2Fclients" in setup and "bash variables.sh" in setup  # v0.37.2: the API
     assert "ngvm tenant check project --project acme/ngvm/clients/srv-fleet" in setup
     assert [p.level for p in tenant.check_files(project, "srv-fleet")].count("ERROR") == 0
 
@@ -162,6 +162,8 @@ def test_glab_reads_the_project_and_its_groups_names_only() -> None:
     calls = []
 
     def run(cmd, **kw):
+        if cmd[1] == "api":  # v0.37.2: the API first; not read here, the table of glab then
+            return SimpleNamespace(returncode=1, stdout="", stderr="")
         calls.append(cmd)
         if "--per-page" in cmd and cmd[4] == "acme":
             return SimpleNamespace(returncode=1, stdout="", stderr="unknown flag: --per-page")

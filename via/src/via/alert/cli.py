@@ -40,6 +40,7 @@ from . import autosend, journal, kinds, mailhtml, radar, teams, word
 from .contacts import ContactsError, load_contacts, recipients
 from .feeds import load_catalogue
 from .fiche import _when, build, kind_of
+from .i18n import reason
 from .inventory import Inventory, describe, fetch, load
 from .mail import MailError, message, send
 from .translate import TranslationError, translate
@@ -280,6 +281,7 @@ def cmd_watch(args: argparse.Namespace) -> int:
             entry = {
                 "id": alert.id,
                 "level": alert.level,
+                "reasons": [reason("en", r) for r in alert.reasons],  # v0.37.2: why this level, worded
                 "title": fiche.title,
                 "prose": fiche.prose_source,
                 "cves": list(alert.item.cves),

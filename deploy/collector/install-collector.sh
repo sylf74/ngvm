@@ -82,6 +82,25 @@ REGISTRY=${IMAGE%%/*}
 step() { echo "== $*"; }
 fail() { echo "$*" >&2; exit 1; }
 
+# v0.37.2: the container engine, Docker or Podman. A VM with Podman and no `docker` alias stopped the
+# script at the pull (docker: command not found). The units call the engine found, by its full path;
+# with Podman, --http-proxy=false keeps the host's proxy variables out of the agent (it reaches the
+# push endpoint directly, as the units made by hand did) and there is no docker.service to wait for.
+ENGINE_BIN="" ENGINE_KIND=""
+if command -v docker > /dev/null 2>&1; then
+  ENGINE_BIN=$(command -v docker)
+  if docker --version 2>/dev/null | grep -qi podman; then ENGINE_KIND=podman; else ENGINE_KIND=docker; fi
+elif command -v podman > /dev/null 2>&1; then
+  ENGINE_BIN=$(command -v podman) ENGINE_KIND=podman
+else
+  fail "neither docker nor podman found (sudo dnf install -y podman)"
+fi
+if [ "$ENGINE_KIND" = podman ] && command -v podman > /dev/null 2>&1; then ENGINE_BIN=$(command -v podman); fi
+docker() { "$ENGINE_BIN" "$@"; }
+echo "container engine: $ENGINE_KIND ($ENGINE_BIN)"
+RUN_FLAGS="" ENGINE_UNIT=""
+if [ "$ENGINE_KIND" = podman ]; then RUN_FLAGS="--http-proxy=false "; else ENGINE_UNIT=" docker.service"; fi
+
 step "folders"
 install -d -m 0750 -o 10001 -g 10001 "$C" "$C/ssh" "$DATA" "$SSHD"
 for f in "$C/token" "$C/ca.pem"; do [ -s "$f" ] || fail "missing $f (docs/collectors.md §2)"; done
@@ -187,7 +206,7 @@ step "image $IMAGE"
 # (an old robot account) made the pull of a new image fail. The login goes to the persistent file, the
 # registry's entry of the runtime file is removed, and the pull reads the persistent file.
 AUTH=()
-if docker --version 2>/dev/null | grep -qi podman; then
+if [ "$ENGINE_KIND" = podman ]; then
   AUTHFILE=/root/.config/containers/auth.json
   install -d -m 0700 /root/.config/containers
   for stale in "${XDG_RUNTIME_DIR:-/run/containers/0}/containers/auth.json" /run/containers/0/auth.json; do
@@ -235,8 +254,8 @@ unit() {
   cat <<EOF
 [Unit]
 Description=$1
-Wants=network-online.target docker.service
-After=network-online.target docker.service
+Wants=network-online.target$ENGINE_UNIT
+After=network-online.target$ENGINE_UNIT
 
 [Service]
 Type=oneshot
@@ -244,7 +263,7 @@ SuccessExitStatus=3
 TimeoutStartSec=6h
 EOF
   [ -z "${4:-}" ] || printf 'ExecStartPre=%s\n' "$4"
-  printf 'ExecStart=/usr/bin/docker run --rm --name %s --user 10001:10001 %s\\\n' "$2" "$GROUP_ADD"
+  printf 'ExecStart=%s run --rm %s--name %s --user 10001:10001 %s\\\n' "$ENGINE_BIN" "$RUN_FLAGS" "$2" "$GROUP_ADD"
   [ -z "$ENV_FILE" ] || printf '%s\n' "$ENV_FILE"
   printf '  -v %s:%s:ro \\\n  -v %s:%s \\\n  -v %s:/home/ngvm/.ssh \\\n' "$C" "$C" "$DATA" "$DATA" "$SSHD"
   [ -z "$SOCKET_MOUNT" ] || printf '%s\n' "$SOCKET_MOUNT"

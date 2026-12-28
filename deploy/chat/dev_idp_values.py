@@ -111,8 +111,8 @@ def first_name(email: str) -> str:
     return re.sub(r"[^A-Za-z0-9._+-]", "", email.split("@")[0]) or "account"
 
 
-def realm(tenant: str, users: list[dict], hosts: dict[str, str]) -> dict:
-    """The realm Keycloak imports at its first start (`${...}`: from its environment, the Secret)."""
+def addresses(hosts: dict[str, str]) -> tuple[list[str], list[str], str]:
+    """The redirect URIs, web origins and post-logout URIs of the tenant's client, from its hosts."""
     redirects = []
     if hosts.get("chat"):
         redirects.append(f"https://{hosts['chat']}/oauth/oidc/callback")
@@ -120,6 +120,13 @@ def realm(tenant: str, users: list[dict], hosts: dict[str, str]) -> dict:
         if hosts.get(key):
             redirects.append(f"https://{hosts[key]}/oauth2/callback")
     origins = [f"https://{h}" for h in hosts.values() if h]
+    logout = f"https://{hosts['chat']}/*" if hosts.get("chat") else ""
+    return redirects, origins, logout
+
+
+def realm(tenant: str, users: list[dict], hosts: dict[str, str]) -> dict:
+    """The realm Keycloak imports at its first start (`${...}`: from its environment, the Secret)."""
+    redirects, origins, logout = addresses(hosts)
     client = {
         "clientId": f"ngvm-{tenant}",
         "name": f"NGVM {tenant} (development)",
@@ -136,7 +143,7 @@ def realm(tenant: str, users: list[dict], hosts: dict[str, str]) -> dict:
         "webOrigins": origins,
         "attributes": {
             "pkce.code.challenge.method": "S256",
-            "post.logout.redirect.uris": f"https://{hosts['chat']}/*" if hosts.get("chat") else "",
+            "post.logout.redirect.uris": logout,
         },
         "protocolMappers": [GROUPS_MAPPER],
     }
@@ -210,7 +217,27 @@ def portal_lines(host: str) -> list[str]:
     ]
 
 
-def sync_script(users: list[dict], portal: str = "") -> str:
+def tenant_lines(tenant: str, hosts: dict[str, str]) -> list[str]:
+    """The addresses of the tenant's own client set again at each deployment (v0.37.2). The realm is
+    imported once: a host changed later (a new domain) kept the old redirect URIs, and the sign-in
+    failed with "Invalid parameter: redirect_uri" until they were set by hand with kcadm."""
+    redirects, origins, logout = addresses(hosts)
+    client = f"ngvm-{tenant}"
+    attrs = json.dumps({"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": logout})
+    return [
+        f'cid="$($KC get clients -r $R -q clientId={client} --fields id --format csv --noquotes '
+        '--config $CFG)" || exit 1',
+        'if [ -n "$cid" ]; then',
+        f"  $KC update \"clients/$cid\" -r $R -s 'redirectUris={json.dumps(redirects)}' "
+        f"-s 'webOrigins={json.dumps(origins)}' -s 'attributes={attrs}' --config $CFG > /dev/null || exit 1",
+        f'  echo "dev identity provider: client {client} up to date ({len(redirects)} redirect URIs)"',
+        "else",
+        f'  echo "WARN dev identity provider: no client {client} in the realm (deleted in the console?)"',
+        "fi",
+    ]
+
+
+def sync_script(users: list[dict], portal: str = "", tenant: str = "", hosts: dict[str, str] | None = None) -> str:
     """The accounts of NGVM_DEV_IDP_USERS the realm lacks, created; the others listed (v0.29.5)."""
     import shlex
 
@@ -260,6 +287,7 @@ def sync_script(users: list[dict], portal: str = "") -> str:
         f'for a in $(printf \'%s\\n\' "$existing"); do case " {named} " in *" $a "*) ;; *) '
         'echo "dev identity provider: account $a kept (made in the console, not in NGVM_DEV_IDP_USERS)";; esac; done',
         'echo "dev identity provider: $created account(s) created, the others left as they are"',
+        *(tenant_lines(tenant, hosts) if tenant and hosts else []),
         *(portal_lines(portal) if portal else []),
         "rm -f $CFG",
         "exit $failed",
@@ -288,7 +316,7 @@ def values(tenant: str, env: dict[str, str]) -> tuple[dict, dict[str, str]]:
         "users": len(users),
         "ingress": ingress,
         "realm": realm(tenant, users, hosts),
-        "accounts": sync_script(users, portal_host(env)),
+        "accounts": sync_script(users, portal_host(env), tenant, hosts),
         "portal": bool(portal_host(env)),
     }
     if env.get("NGVM_DEV_IDP_STORAGE_CLASS", "").strip():
