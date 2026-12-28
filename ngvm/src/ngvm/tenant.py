@@ -12,6 +12,13 @@ The questionnaire never asks the value of a secret: only that there is one, and 
 it when they run. The answers are kept in `tenant-answers.yaml`: `ngvm tenant new --answers` asks
 again with them as defaults (to change a tenant), `--no-input` writes from them alone (to clone one).
 
+v0.36.0: `ngvm tenant new --from <answers>` reviews instead of asking: the answers given are taken,
+the defaults fill what they lack, only what is missing or refused is asked, then a summary by block
+where you name the blocks to change (or open the answers in $EDITOR). A new tenant like the one
+exported (`ngvm tenant export`, tenant_export.py) has its own id, hosts, collectors and recipients
+asked; `--rebuild` keeps them all and writes the exported project's files back as they are.
+`variables.sh <secrets file>` sets the secrets of that file without asking.
+
 `ngvm tenant check <project folder>` audits a tenant project: its files, and its CI/CD variables
 (names only) read with glab for the project and its parent groups, or from lists given.
 """
@@ -138,15 +145,25 @@ class Prompter:
     blocks: int = BLOCKS
     block: int = 0
     asked: int = 0
+    # v0.36.0: review mode (`--from`): the answers given and the defaults are taken without a word,
+    # only what is missing or refused is asked; `ask_blocks` are asked whole (the blocks to change)
+    review: bool = False
+    ask_blocks: set[int] | None = None
+    titles: dict[int, str] = field(default_factory=dict)
+    log: list[tuple[int, str, str, Any, str]] = field(default_factory=list)  # block, path, question, value, how
+
+    def _reviewing(self) -> bool:
+        return self.review and (self.ask_blocks is None or self.block not in self.ask_blocks)
 
     def section(self, title: str, note: str = "") -> None:
         self.block += 1
-        if self.interactive:
+        self.titles[self.block] = title
+        if self.interactive and not self._reviewing():
             where = f"block {self.block}/{self.blocks}, {self.asked} answered so far"
             self.write(f"\n== {title} ({where})" + (f" — {note}" if note else ""))
 
     def say(self, text: str) -> None:
-        if self.interactive:
+        if self.interactive and not self._reviewing():
             self.write(f"   {text}")
 
     def ask(
@@ -160,11 +177,19 @@ class Prompter:
         check: Callable[[Any], str] | None = None,
         store: bool = True,
         hint: str = "",
+        force: bool = False,
     ) -> Any:
         known = _get(self.given, path)
         default = known if known is not None else default
         options = list(choices or [])
         quick = self.accept_known and known is not None and not path.startswith(self.always_ask)
+        how = "given" if known is not None else "default"
+        if (
+            self._reviewing()
+            and not force
+            and (known is not None or not _problem(default, kind, options, required, check))
+        ):
+            quick = True  # v0.36.0: taken as it is; refused, it is asked below
         while True:
             if self.interactive and not quick:
                 if hint:
@@ -179,15 +204,21 @@ class Prompter:
             if not problem:
                 break
             if not self.interactive or quick:
-                if quick:  # a value copied that does not pass: asked after all
+                if quick and self.interactive:  # a value copied that does not pass: asked after all
                     quick = False
-                    self.write(f"   {question}: {problem} (the copied value is not kept)")
+                    if value not in (None, "", []):
+                        self.write(f"   {question}: {problem} (the value given is not kept)")
                     default = None
+                    how = "asked"
                     continue
                 raise TenantError(f"{path}: {problem}")
             self.write(f"   {problem}")
-        if quick and self.interactive:
+        if not quick and self.interactive:
+            how = "asked"
+        if quick and self.interactive and not self.review:
             self.write(f"   {question}: {_show(value, kind) or '-'} (from {self.origin or 'the answers given'})")
+        if store:
+            self.log.append((self.block, path, question, value, how))
         if value is not None and store:
             _set(self.out, path, value)
             self.asked += 1
@@ -206,8 +237,8 @@ class Prompter:
     def count(self, path: str, question: str) -> int:
         known = _get(self.given, path)
         n = len(known) if isinstance(known, list) else 0
-        if self.interactive:
-            n = self.ask(path + "_count", question, n, "int", store=False)
+        if self.interactive and not (self._reviewing() and isinstance(known, list)):
+            n = self.ask(path + "_count", question, n, "int", store=False, force=True)
         return int(n or 0)
 
 
@@ -898,6 +929,16 @@ def variables(a: dict[str, Any]) -> list[Var]:
         ]
         if r.get("grafana_url"):
             out.append(Var("NGVM_GRAFANA_URL", r["grafana_url"]))
+    # v0.36.0: the project's other variables, as exported (`ngvm tenant export`)
+    known = {v.key for v in out}
+    for key, e in sorted((a.get("extra_variables") or {}).items()):
+        if key in known or not KEY.match(key):
+            continue
+        if e.get("secret"):
+            out.append(Var(key, None, "file" if e.get("file") else "secret", "a variable of the tenant exported",
+                           masked=bool(e.get("masked") or e.get("hidden"))))  # fmt: skip
+        else:
+            out.append(Var(key, str(e.get("value") if e.get("value") is not None else "")))
     return out
 
 
@@ -906,9 +947,13 @@ SCRIPT_HEAD = """#!/bin/bash
 # Visible variables carry their value here; a secret is read with read -rs and piped to glab, never
 # shown nor written; a File variable is read from the path you give. Run it again: each variable is
 # set or updated. Requires glab logged in to {host} (glab auth login --hostname {host}).
+# v0.36.0: bash variables.sh <tenant-secrets.env> takes the secrets of that file (ngvm tenant export
+# --with-secrets) without asking; those of OWN are the exported tenant's own, asked all the same.
 set -u
 export GITLAB_HOST={host}
 REPO={repo}
+SECRETS="${{1:-}}"
+OWN="{own}"
 
 put() {{
   key=$1; value=$2; shift 2
@@ -919,8 +964,17 @@ put() {{
     echo "FAILED  $key (glab variable set $key --repo $REPO)" >&2
   fi
 }}
+lookup() {{
+  [ -n "$SECRETS" ] && [ -f "$SECRETS" ] || return 1
+  case " $OWN " in *" $1 "*) return 1;; esac
+  line="$(grep -m1 "^$1=" "$SECRETS")" || return 1
+  v="${{line#*=}}"
+  case "$v" in base64:*) v="$(printf '%s' "${{v#base64:}}" | base64 --decode)";; esac
+  [ -n "$v" ] && printf '%s' "$v"
+}}
 secret() {{
   key=$1; what=$2; shift 2
+  if v="$(lookup "$key")"; then put "$key" "$v" "$@"; unset v; return; fi
   printf '%s, %s (empty: skip): ' "$key" "$what"
   IFS= read -rs v; echo
   if [ -z "$v" ]; then echo "skipped $key"; return; fi
@@ -929,6 +983,7 @@ secret() {{
 }}
 file_var() {{
   key=$1; what=$2; shift 2
+  if v="$(lookup "$key")"; then put "$key" "$v" --type file "$@"; unset v; return; fi
   printf '%s, path of the file of %s (empty: skip): ' "$key" "$what"
   IFS= read -r path
   if [ -z "$path" ]; then echo "skipped $key"; return; fi
@@ -947,10 +1002,20 @@ collector_token() {{
 """
 
 
+# The secrets that belong to one tenant: never taken from another tenant's export (v0.36.0).
+OWN_SECRETS = ("NGVM_OIDC_CLIENT_SECRET", "NGVM_TEAMS_CLIENT_WEBHOOK")
+
+
 def variables_sh(a: dict[str, Any]) -> str:
-    lines = [SCRIPT_HEAD.format(tid=a["tenant"]["id"], host=a["gitlab"]["host"], repo=a["gitlab"]["project"])]
+    own = "" if a.get("rebuild") else " ".join(OWN_SECRETS)
+    lines = [SCRIPT_HEAD.format(tid=a["tenant"]["id"], host=a["gitlab"]["host"], repo=a["gitlab"]["project"],
+                                own=own)]  # fmt: skip
     collectors = {token_variable(collector_id(a, c)): c for c in a.get("collectors") or []}
+    inherited = a.get("inherited") or {}
     for v in variables(a):
+        if v.key in inherited:  # v0.36.0: set on a parent group, kept there
+            lines.append(f"# {v.key}: inherited from the group {inherited[v.key]} (groups.sh of the export)")
+            continue
         if v.kind == "visible":
             raw = " --raw" if "$" in (v.value or "") else ""  # a robot$name is not a variable to expand
             lines.append(f"put {v.key} {shlex.quote(v.value or '')}{raw}")
@@ -1031,6 +1096,9 @@ def setup_md(a: dict[str, Any]) -> str:
         "bash variables.sh",
         "```",
         "",
+        "With an export's secrets (`ngvm tenant export --with-secrets`): `bash variables.sh <tenant-secrets.env>`",
+        "sets them without asking.",
+        "",
         "It asks each secret (empty: skipped, run it again later) and each file's path, and reads the",
         "collectors' tokens from their VMs. Check what is set:",
         "",
@@ -1087,7 +1155,13 @@ def setup_md(a: dict[str, Any]) -> str:
 
 
 def generate(a: dict[str, Any], out: Path) -> list[Path]:
-    """Write the tenant's files under `out`; the project's files are checked before."""
+    """Write the tenant's files under `out`; the project's files are checked before. v0.36.0: with
+    `rebuild`, the exported project's files (`source_files`) are written back as they are."""
+    a = dict(a)
+    rebuild = bool(a.pop("rebuild", False))
+    source = Path(a["source_files"]) if rebuild and a.get("source_files") else None
+    if not rebuild:
+        a.pop("source_files", None)
     out.mkdir(parents=True, exist_ok=True)
     project = out / "project"
     project.mkdir(exist_ok=True)
@@ -1095,10 +1169,10 @@ def generate(a: dict[str, Any], out: Path) -> list[Path]:
         project / ".gitlab-ci.yml": gitlab_ci(a),
         project / "client.yaml": client_yaml(a),
         project / "contacts.yaml": contacts_yaml(a),
-        out / "variables.sh": variables_sh(a),
+        out / "variables.sh": variables_sh({**a, "rebuild": rebuild}),
         out / "agent-ci-access.yaml": agent_snippet(a),
         out / "SETUP.md": setup_md(a),
-        out / ANSWERS: "# The answers of `ngvm tenant new` (no secret): --answers to change, --no-input to clone.\n"
+        out / ANSWERS: "# The answers of `ngvm tenant new` (no secret): --from to review them, --no-input to clone.\n"
         + _dump(a),
     }
     if a.get("collectors"):
@@ -1114,6 +1188,13 @@ def generate(a: dict[str, Any], out: Path) -> list[Path]:
             files[base / "install.txt"] = install_command(a, c) + "\n"
     if (a.get("dispatch") or {}).get("enabled"):
         files[project / "dispatch.yaml"] = dispatch_yaml(a)
+    if source is not None:  # v0.36.0: the tenant's own files, its rules, assets and SLA included
+        for name in (".gitlab-ci.yml", "client.yaml", "contacts.yaml", "collectors.yaml", "dispatch.yaml"):
+            if (source / name).is_file():
+                files[project / name] = (source / name).read_text(encoding="utf-8")
+        for f in sorted(source.iterdir()) if source.is_dir() else []:
+            if f.is_file() and project / f.name not in files:
+                files[project / f.name] = f.read_text(encoding="utf-8")
     for path, text in files.items():
         path.write_text(text, encoding="utf-8")
     (out / "variables.sh").chmod(0o755)
@@ -1469,9 +1550,99 @@ def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
 
 
 # -- the commands -------------------------------------------------------------------------------------
+# v0.36.0: what makes a new tenant: never copied from the tenant exported, asked (--from without --rebuild)
+OWN_ANSWERS = (
+    "tenant.id", "tenant.name", "gitlab.project", "hosts", "collectors", "intake.allow", "signin.dev_users",
+    "watch.recipients", "dispatch.organization", "source_files",
+)  # fmt: skip
+
+
+def _drop(data: dict[str, Any], path: str) -> None:
+    parts = path.split(".")
+    node: Any = data
+    for part in parts[:-1]:
+        node = node.get(part) if isinstance(node, dict) else None
+        if node is None:
+            return
+    if isinstance(node, dict):
+        node.pop(parts[-1], None)
+
+
+def summary(p: Prompter, extra: dict[str, Any] | None = None) -> list[str]:
+    """The answers by block, as `--from` shows them before writing."""
+    lines: list[str] = []
+    for block in sorted(p.titles):
+        lines.append(f"\n== {p.titles[block]}")
+        for b, _path, question, value, how in p.log:
+            if b != block:
+                continue
+            shown = _show(value, "list" if isinstance(value, list) else "bool" if isinstance(value, bool) else "")
+            mark = {"default": "  (default)", "asked": "  (asked)"}.get(how, "")
+            lines.append(f"   {question}: {shown or '-'}{mark}")
+    if extra:
+        lines.append(f"\n== {len(p.titles) + 1}. Other variables of the project (replayed by variables.sh)")
+        for key, e in sorted(extra.items()):
+            lines.append(f"   {key}: {'(secret)' if e.get('secret') else e.get('value')}")
+    return lines
+
+
+def _edit(answers: dict[str, Any], read: Callable[[str], str], write: Callable[[str], None]) -> dict[str, Any]:
+    """The answers opened in $VISUAL / $EDITOR (vi), read back; unreadable YAML: edited again or left."""
+    import shutil
+    import tempfile
+
+    editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or ("nano" if shutil.which("nano") else "vi")
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
+        f.write(_dump(answers))
+        path = Path(f.name)
+    try:
+        while True:
+            subprocess.run([*shlex.split(editor), str(path)], check=False)
+            try:
+                data = yaml.safe_load(path.read_text(encoding="utf-8"))
+                if isinstance(data, dict):
+                    return data
+                write("   the file is not a mapping of answers")
+            except yaml.YAMLError as exc:
+                write(f"   not readable YAML: {exc}")
+            if (read("Edit again? [y/n] (y): ").strip() or "y")[:1] not in "yo":
+                return answers
+    finally:
+        with contextlib.suppress(OSError):
+            path.unlink()
+
+
+def review(given: dict[str, Any], read: Callable[[str], str], write: Callable[[str], None],
+           facts: dict[str, Any] | None = None) -> dict[str, Any]:  # fmt: skip
+    """`--from`: the answers taken, what is missing asked, then the summary until it is accepted."""
+    ask_blocks: set[int] | None = None
+    while True:
+        p = Prompter(given=given, read=read, write=write, review=True, ask_blocks=ask_blocks, facts=facts or {})
+        a = questionnaire(p)
+        for key in ("extra_variables", "inherited", "source_files", "rebuild"):
+            if key in given:
+                a[key] = given[key]
+        for line in summary(p, a.get("extra_variables")):
+            write(line)
+        raw = read(f"\nBlocks to change (numbers 1-{len(p.titles)}, comma-separated), e to edit the answers in "
+                   "your editor, Enter to write the tenant: ").strip().lower()  # fmt: skip
+        if not raw:
+            return a
+        if raw[:1] == "e":
+            given, ask_blocks = _edit(a, read, write), set()
+            continue
+        chosen = {int(x) for x in re.findall(r"\d+", raw) if 1 <= int(x) <= len(p.titles)}
+        if not chosen:
+            write("   no block named: numbers like 2,5")
+        given, ask_blocks = a, chosen
+
+
 def cmd_new(answers: str | None, out: str, no_input: bool, read: Callable[[str], str] = input,
             write: Callable[[str], None] = print, like: str = "", host: str = "",
-            discover: bool = True, run: Callable[..., Any] = subprocess.run) -> int:  # fmt: skip
+            discover: bool = True, run: Callable[..., Any] = subprocess.run,
+            from_file: str = "", rebuild: bool = False) -> int:  # fmt: skip
+    if from_file:
+        return cmd_from(from_file, out, rebuild, no_input, read, write, discover, run)
     given: dict[str, Any] = {}
     if answers:
         given = yaml.safe_load(Path(answers).read_text(encoding="utf-8")) or {}
@@ -1512,6 +1683,64 @@ def cmd_new(answers: str | None, out: str, no_input: bool, read: Callable[[str],
     write(f"\nWritten in {target}:")
     for f in files:
         write(f"  {f.relative_to(target)}")
+    write(f"Next: {target / 'SETUP.md'}")
+    return 0
+
+
+def cmd_from(from_file: str, out: str, rebuild: bool = False, no_input: bool = False,
+             read: Callable[[str], str] = input, write: Callable[[str], None] = print, discover: bool = True,
+             run: Callable[..., Any] = subprocess.run) -> int:  # fmt: skip
+    """`ngvm tenant new --from <answers> [--rebuild]` (v0.36.0)."""
+    try:
+        given = yaml.safe_load(Path(from_file).read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError) as exc:
+        write(f"ERROR {from_file}: {exc}")
+        return 2
+    if not isinstance(given, dict):
+        write(f"ERROR {from_file}: not a mapping of answers")
+        return 2
+    exported = given.get("tenant", {}).get("id", "?")
+    if rebuild:
+        given["rebuild"] = True
+        write(f"NGVM — rebuilding the tenant {exported} from {from_file}: its answers taken, its project's files "
+              "written back as they are.")  # fmt: skip
+    else:
+        for path in OWN_ANSWERS:
+            _drop(given, path)
+        write(f"NGVM — a new tenant like {exported}: its answers taken; its own id, hosts, collectors and "
+              "recipients asked.")  # fmt: skip
+    facts: dict[str, Any] = {}
+    if discover and not no_input:
+        found, facts = discover_cluster(run)
+        given = _merge(found, given)
+    try:
+        if no_input:
+            p = Prompter(given=given, interactive=False)
+            a = questionnaire(p)
+            for key in ("extra_variables", "inherited", "source_files", "rebuild"):
+                if key in given:
+                    a[key] = given[key]
+        else:
+            write("Only what is missing is asked; then the answers by block, to change what must be.")
+            a = review(given, read, write, facts)
+        target = Path(out) / a["tenant"]["id"]
+        files = generate(a, target)
+    except TenantError as exc:
+        write(f"ERROR {exc}")
+        return 2
+    except (KeyboardInterrupt, EOFError):
+        write("\nStopped: nothing written.")
+        return 130
+    write(f"\nWritten in {target}:")
+    for f in files:
+        write(f"  {f.relative_to(target)}")
+    secrets = Path(from_file).with_name("tenant-secrets.env")
+    if secrets.is_file():
+        write(f"Secrets: bash {target / 'variables.sh'} {secrets}  (those of the exported tenant, its own asked)"
+              if not rebuild else f"Secrets: bash {target / 'variables.sh'} {secrets}")  # fmt: skip
+    if a.get("collectors"):
+        write("Collectors: their connectors' settings are rebuilt from the answers: compare with "
+              "/etc/ngvm/collector*/ on each VM before installing.")  # fmt: skip
     write(f"Next: {target / 'SETUP.md'}")
     return 0
 

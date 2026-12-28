@@ -24,7 +24,58 @@ python3 -m venv ~/.venvs/ngvm
 before the first run. `glab variable list` shows names only, `glab variable get KEY -R <project>`
 a value; glab writes its lists to stderr: `glab variable list -R <project> 2>&1 | grep NGVM_`.
 
-## 1. `ngvm tenant new`
+## 1. From an existing tenant: `ngvm tenant export` (v0.36.0)
+
+The quickest way: export a tenant that works, then review its answers for the new one.
+
+```bash
+~/.venvs/ngvm/bin/ngvm tenant export acme/ngvm/clients/lab --host gitlab.example.org --out ~/tenants --with-secrets
+```
+
+It writes `~/tenants/lab-export/`:
+
+| File | What |
+| --- | --- |
+| `tenant-answers.yaml` | the answers of `ngvm tenant new`, from the project's files and the variables of the project and its parent groups; each answer's origin in a comment at the end, and what to check |
+| `project/` | the project's files as they are (`--rebuild` writes them back) |
+| `environment.yaml`, `groups.sh` | the parent groups' variables and the Helm releases (tenant, portal): `bash groups.sh group-secrets.env` sets the groups' variables again |
+| `SECRETS.md` | every secret: where it is set, whether it was exported, where to find it again. Never a value |
+| `tenant-secrets.env`, `group-secrets.env` | with `--with-secrets` only: the values, mode 0600, in `.gitignore`. A hidden variable (GitLab never gives it back) comes from the Secret `ngvm-tenant` of the tenant's namespace when kubectl reaches it (`--context` to name the cluster) |
+
+Keep the secrets files out of any repository and of any mail; delete them once the tenant is made.
+`--dir <clone>` reads the files of a clone instead of GitLab; `--no-kubectl` reads neither the cluster
+nor the releases.
+
+**A new tenant like it:**
+
+```bash
+~/.venvs/ngvm/bin/ngvm tenant new --from ~/tenants/lab-export/tenant-answers.yaml --out ~/tenants
+```
+
+Nothing is asked that the export answers: only the new tenant's own (its id, its accounts, its
+collectors), what is missing and what is refused. Then the answers are shown by block: type the
+numbers of the blocks to change (they are asked again, with the current answers as defaults), `e`
+to edit them all in your editor (`$EDITOR`), Enter to write the tenant. Then:
+
+```bash
+cd ~/tenants/<new tenant> && bash variables.sh ~/tenants/lab-export/tenant-secrets.env
+```
+
+The shared secrets (registry robot, LLM key, shared service, SMTP…) are set from the file without a
+question; the exported tenant's own (`NGVM_OIDC_CLIENT_SECRET`, `NGVM_TEAMS_CLIENT_WEBHOOK`) are asked.
+A variable set on a parent group stays there: `variables.sh` does not copy it onto the project.
+
+**The same tenant again** (a cluster rebuilt, a project lost): `--rebuild` keeps its id, hosts and
+collectors, and writes its project's files back as they were.
+
+```bash
+~/.venvs/ngvm/bin/ngvm tenant new --from ~/tenants/lab-export/tenant-answers.yaml --rebuild --out ~/tenants
+```
+
+The collectors' connectors are configured on their VMs, which an export does not read: their URLs are
+asked, and the files of `collectors/<name>/` are to compare with `/etc/ngvm/collector*/` on the VM.
+
+## 1b. `ngvm tenant new`
 
 From that workstation:
 

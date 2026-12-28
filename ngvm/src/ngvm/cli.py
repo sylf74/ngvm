@@ -108,13 +108,27 @@ def main(argv: list[str] | None = None) -> int:
     tn = tsub.add_parser("new", help="ask the questions and write the tenant's project, variables and setup")
     tn.add_argument("--answers", help="answers of an earlier run (tenant-answers.yaml): the defaults")
     tn.add_argument("--out", default=".", help="folder where <tenant id>/ is written (default: here)")
-    tn.add_argument("--no-input", action="store_true", help="ask nothing: write from --answers alone")
+    tn.add_argument("--no-input", action="store_true", help="ask nothing: write from --answers (or --from) alone")
+    tn.add_argument("--from", dest="from_file", default="", help="review an export's answers (ngvm tenant export): "
+                    "only what is missing is asked, then a summary by block (v0.36.0)")  # fmt: skip
+    tn.add_argument("--rebuild", action="store_true", help="with --from: the exported tenant itself, its id, hosts "
+                    "and files kept")  # fmt: skip
     tn.add_argument("--like", default="", help="copy an existing tenant: its visible CI/CD variables answer the "
                     "questions they can, only the new tenant's own are asked (v0.34.1)")  # fmt: skip
     tn.add_argument("--host", default="", help="the GitLab host, for glab (GITLAB_HOST), with --like")
     tn.add_argument(
         "--no-kubectl", action="store_true", help="do not read the ingress classes and issuers of the cluster"
     )
+    te = tsub.add_parser("export", help="the bootstrap of an existing tenant: answers, variables, secrets (v0.36.0)")
+    te.add_argument("project", help="the tenant's GitLab path, e.g. acme/ngvm/clients/lab")
+    te.add_argument("--out", default=".", help="folder where <tenant>-export/ is written (default: here)")
+    te.add_argument("--host", default="", help="the GitLab host, for glab (GITLAB_HOST)")
+    te.add_argument("--with-secrets", action="store_true", help="also the secrets' values, in files of mode 0600 "
+                    "(hidden ones from the Kubernetes Secret ngvm-tenant); never printed")  # fmt: skip
+    te.add_argument("--dir", default="", help="a clone of the tenant project, instead of reading its files in GitLab")
+    te.add_argument("--ref", default="", help="the branch read (default: the project's default branch)")
+    te.add_argument("--context", default="", help="the kubectl context of the tenant's cluster")
+    te.add_argument("--no-kubectl", action="store_true", help="read neither the cluster nor the Helm releases")
     tr = tsub.add_parser("rename-variables", help="copy the A2VM_* CI/CD variables to NGVM_* (v0.34.1)")
     tr.add_argument("project", help="the tenant's GitLab path, e.g. acme/ngvm/clients/lab")
     tr.add_argument("--host", default="", help="the GitLab host, for glab (GITLAB_HOST)")
@@ -134,12 +148,27 @@ def main(argv: list[str] | None = None) -> int:
         from . import tenant
 
         if args.action == "new":
-            if args.no_input and not args.answers:
-                print("--no-input needs --answers", file=sys.stderr)
+            if args.no_input and not (args.answers or args.from_file):
+                print("--no-input needs --answers or --from", file=sys.stderr)
+                return 2
+            if args.rebuild and not args.from_file:
+                print("--rebuild needs --from", file=sys.stderr)
                 return 2
             return tenant.cmd_new(
-                args.answers, args.out, args.no_input, like=args.like, host=args.host, discover=not args.no_kubectl
+                args.answers,
+                args.out,
+                args.no_input,
+                like=args.like,
+                host=args.host,
+                discover=not args.no_kubectl,
+                from_file=args.from_file,
+                rebuild=args.rebuild,
             )
+        if args.action == "export":
+            from .tenant_export import cmd_export
+
+            return cmd_export(args.project, args.out, args.host, args.with_secrets, args.dir, args.ref,
+                              not args.no_kubectl, args.context)  # fmt: skip
         if args.action == "rename-variables":
             return tenant.rename_variables(args.project, args.host, args.groups, args.apply, args.delete)
         return tenant.cmd_check(args.project, args.project_path, args.host, args.glab, args.variables)
