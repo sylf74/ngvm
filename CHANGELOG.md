@@ -5,6 +5,31 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.37.0 — 2026-12-28
+
+The paths, drawn: how an asset is reached and where an attacker goes from it, as pictures rather than lists.
+
+- **`/paths`**, a new page of the guided interface (EN/FR, link **Paths** in the bar): the map of the run's
+  attack paths, from the internet to the targets, the chokepoints ringed in orange with the paths they cut;
+  **Where to cut first**; the targets. **`/paths?asset=`**: how the asset is reached (each crossing with what was
+  crossed, who saw it and when), the chain from the internet to what matters through it, and each attack path
+  it is on. **`/paths?target=`**: the paths to one target. Each drawing downloads as an SVG file
+  (`&download=`), for a report or a deck.
+- The drawings are SVG written by the server (`pathdraw.py`): no script, the pages keep their CSP; a path too
+  long goes on to a second row; on the map a link over several columns is routed clear of the boxes, a cycle
+  is cut where it closes, a full column counts what it leaves out.
+- **The guided review**, at "where it touches you", shows how each asset is reached in a line of steps, the
+  attack paths it is on and whether it is a chokepoint, with **See the paths**. The "one move" of Today leads to
+  `/paths` instead of the exposure page.
+- **`GET /v1/tenants/<t>/attack-paths`** (decision service): the paths rebuilt step by step, computed (with the
+  zones crossed) or from a tool (with its unseen steps: an identity, a right), each step with its decision, the
+  entry's exposure path, the targets and the chokepoints; `asset` and `target` filter. `assets/<id>/exposure`
+  gives the decision that speaks for the asset (`top`).
+- The chart routes `/paths` through oauth2-proxy (`review.yaml`); visits and downloads go to the audit journal.
+
+**Upgrade**: redeploy the tenants (the chart adds the route); nothing to change in their files. The paths appear
+when the run has some ([`attack-paths.md`](docs/attack-paths.md)): with none, the page says how to get them.
+
 ## v0.36.0 — 2026-12-28
 
 The bootstrap of a tenant: a new tenant, or the same one rebuilt, without the sixty to eighty questions.

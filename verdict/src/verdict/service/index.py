@@ -24,6 +24,8 @@ LIMIT_DEFAULT = 25
 LIMIT_MAX = 200
 MISSIONS = ("high", "medium", "low")
 TOUCHED_MAX = 60  # assets shown for one CVE of the guided review (v0.35.0); the others are counted
+PATH_STEPS = 12  # steps of an exposure path given with an asset (v0.37.0)
+PATHS_MAX = 200  # attack paths per page (v0.37.0)
 DECISIONS_MAX = 2000  # pages of GET decisions, for the services that read them all (v0.20.2, pillar 4)
 SORTS = ("level", "epss", "cvss", "due_date", "cve", "asset", "priority", "sla_due", "updated")
 
@@ -154,6 +156,14 @@ def _day(value: str, name: str) -> str:
         return dt.date.fromisoformat(value[:10]).isoformat()
     except ValueError as exc:
         raise QueryError(f"{name}: a date, YYYY-MM-DD") from exc
+
+
+def _score(value: Any) -> float:
+    """A path's score as a number (a tool gives `9.1`, `"9.1"` or nothing)."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _level_rank(level: str) -> int:
@@ -578,11 +588,132 @@ class RunIndex:
                     "due": _due(r),
                     "fixes": list(r.get("fixes") or []),
                     "risk_accepted": (r.get("risk_accepted") or {}).get("id", ""),
+                    # v0.37.0: how it is reached, and the attack paths it is on, to draw them
+                    **self._reach(_asset(r)),
                 }
                 for r in rows[:TOUCHED_MAX]
             ],
             "decision": self.decision(row_id(lead)),
         }
+
+    def _reach(self, asset: str) -> dict[str, Any]:
+        """The exposure path of an asset (its steps, a few) and its place on attack paths, or nothing."""
+        known = self.inventory.get(asset) or {}
+        out: dict[str, Any] = {}
+        if known.get("exposure_path"):
+            out["path"] = [
+                {k: step.get(k, "") for k in ("node", "kind", "label", "via", "source", "seen")}
+                for step in known["exposure_path"][:PATH_STEPS]
+            ]
+        if known.get("attack_paths"):
+            out["attack_paths"] = len({p.get("name") for p in known["attack_paths"]})
+        if known.get("chokepoint"):
+            out["chokepoint"] = known["chokepoint"]
+        return out
+
+    def _node(self, asset: str, role: str) -> dict[str, Any]:
+        """An asset as a step of an attack path: what it is, its decisions, the CVE that speaks for it."""
+        card = self._card(asset)
+        rows = [r for r in self.by_asset.get(asset, []) if not r.get("risk_accepted")]
+        top = min(rows, key=self._urgency) if rows else None
+        node = {
+            "id": asset, "kind": "asset", "label": card["name"], "asset": asset, "role": role,
+            "exposure": card["exposure"], "zone": card["zone"], "counts": card["counts"],
+        }  # fmt: skip
+        if top is not None and top["delivery_decision"] in ("ACT", "ATTEND"):
+            node["top"] = {"cve": top["cve_id"], "level": top["delivery_decision"], "id": row_id(top),
+                           "kev": bool(top.get("in_kev"))}  # fmt: skip
+        if card.get("chokepoint"):
+            node["chokepoint"] = card["chokepoint"]
+        return node
+
+    def attack_paths(self, query: dict[str, str]) -> dict[str, Any]:
+        """The attack paths of the run, rebuilt step by step (v0.37.0): those NGVM computed (an exposed asset,
+        the zones crossed, an essential asset) and those a tool found (Tenable One, BloodHound: their hosts,
+        in order; a step that is not a host — an identity, a right — is said unseen). Each step with its
+        decisions, the entry's exposure path, and the chokepoints. `asset` keeps the paths it is on,
+        `target` those to a target."""
+        found: dict[tuple[str, str], dict[str, Any]] = {}
+        for aid, known in self.inventory.items():
+            for p in known.get("attack_paths") or []:
+                if not p.get("name"):
+                    continue
+                key = (str(p["name"]), str(p.get("source") or ""))
+                e = found.setdefault(key, {
+                    "name": key[0], "source": key[1] or "ngvm", "score": p.get("score") or "",
+                    "entry": p.get("entry", ""), "target": p.get("target", ""), "zones": list(p.get("zones") or []),
+                    "length": 0, "members": {},
+                })  # fmt: skip
+                try:
+                    position = int(p.get("position") or 0)
+                except (TypeError, ValueError):
+                    continue
+                e["length"] = max(e["length"], int(p.get("length") or 0), position)
+                e["members"].setdefault(position, (aid, str(p.get("role") or "")))
+        wanted_asset = self._find_asset(query["asset"]) if query.get("asset") else None
+        if query.get("asset") and wanted_asset is None:
+            raise QueryError("no such asset in this run")
+        wanted_target = (query.get("target") or "").strip().lower()
+        paths = []
+        for e in found.values():
+            members = e.pop("members")
+            computed = e["source"] == "ngvm"
+            nodes: list[dict[str, Any]] = []
+            if computed:  # the entry, the zones crossed after its own, the target
+                first, last = members.get(1), members.get(2)
+                nodes.append(self._node(first[0], "entry") if first else self._unseen(e["entry"], "entry"))
+                for z in e["zones"][1:-1]:
+                    nodes.append({"id": f"zone:{z}", "kind": "zone", "label": z})
+                nodes.append(self._node(last[0], "target") if last else self._unseen(e["target"], "target"))
+                zones = e["zones"]
+                e["crossings"] = [f"{a} → {b}" for a, b in zip(zones, zones[1:], strict=False)]
+            else:
+                n = e["length"] or (max(members) if members else 0)
+                for pos in range(1, n + 1):
+                    role = "entry" if pos == 1 else "target" if pos == n else "pivot"
+                    if pos in members:
+                        nodes.append(self._node(members[pos][0], role))
+                    else:
+                        label = e["entry"] if pos == 1 else e["target"] if pos == n else ""
+                        nodes.append(self._unseen(label, role, pos))
+            for i, nd in enumerate(nodes):  # a step not seen belongs to its own path: never merged on a map
+                if nd["kind"] == "unseen":
+                    nd["id"] = f"unseen:{e['source']}:{e['name']}:{i + 1}"
+            ids = {nd.get("asset") for nd in nodes}
+            target_label = str(nodes[-1].get("label") if nodes else e["target"]).lower()
+            if wanted_asset and wanted_asset not in ids:
+                continue
+            if wanted_target and wanted_target not in (target_label, str(e["target"]).lower()):
+                continue
+            entry = nodes[0] if nodes else {}
+            way_in = (self.inventory.get(entry.get("asset", "")) or {}).get("exposure_path") or []
+            e.update(
+                nodes=nodes,
+                complete=all(nd["kind"] != "unseen" for nd in nodes),
+                act=sum(1 for nd in nodes if (nd.get("top") or {}).get("level") == "ACT"),
+                way_in=[{k: s.get(k, "") for k in ("node", "kind", "label", "via", "source", "seen")}
+                        for s in way_in[:PATH_STEPS]],
+            )  # fmt: skip
+            paths.append(e)
+        paths.sort(key=lambda p: (-p["act"], -_score(p["score"]), p["name"]))
+        limit, offset = page(query, PATHS_MAX)
+        chokepoints = [self._node(a, "chokepoint") for a, k in self.inventory.items() if k.get("chokepoint")]
+        chokepoints.sort(key=lambda n: (-n["chokepoint"].get("paths", 0), -len(n["chokepoint"].get("must_pass") or []),
+                                        n["label"]))  # fmt: skip
+        targets = sorted({str(p["nodes"][-1]["label"]) for p in paths if p["nodes"]})
+        return {
+            "run": self.run,
+            "filters": {k: query[k] for k in ("asset", "target") if query.get(k)},
+            "targets": targets,
+            "chokepoints": chokepoints[:50],
+            **_paged(paths, limit, offset),
+        }
+
+    @staticmethod
+    def _unseen(label: str, role: str, position: int = 0) -> dict[str, Any]:
+        """A step of a tool's path that is not one of the run's assets: an identity, a group, a right, or a
+        host NGVM does not know."""
+        return {"id": f"unseen:{position}:{label}", "kind": "unseen", "label": label, "role": role}
 
     def not_affected(self, cve: str) -> list[dict[str, Any]]:
         return [
@@ -752,6 +883,7 @@ class RunIndex:
             "path_text": " -> ".join(step.get("label") or step.get("node", "") for step in path),
             "assumed": source == "assumed",
             "services": list(known.get("services") or [])[:50],
+            "top": self._node(found, "").get("top") or {},  # v0.37.0: the CVE that speaks for it, if any
         }
 
     def exposure_graph(self, query: dict[str, str]) -> dict[str, Any]:

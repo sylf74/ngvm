@@ -153,6 +153,87 @@ paths:
         "400": {$ref: "#/components/responses/Problem"}
         "401": {$ref: "#/components/responses/Problem"}
         "404": {$ref: "#/components/responses/Problem"}
+  /v1/tenants/{tenant}/attack-paths:
+    get:
+      tags: [read]
+      operationId: getAttackPaths
+      summary: >-
+        The attack paths of the run, rebuilt step by step to be drawn (since v0.37.0): those NGVM
+        computed (an exposed asset, the zones crossed, an essential asset) and those a tool found
+        (Tenable One, BloodHound: their hosts in order; a step that is not a host of the run, an
+        identity or a right, comes back with kind `unseen`). Each step carries its role, its exposure
+        and zone, its counts and the decision that speaks for it; each path its crossings, the entry's
+        exposure path (`way_in`), whether every step is known (`complete`) and how many steps hold an
+        ACT decision. Beside them the targets and the chokepoints. Ordered by ACT steps, then score
+      security:
+        - readToken: []
+      parameters:
+        - $ref: "#/components/parameters/tenant"
+        - name: asset
+          in: query
+          required: false
+          description: Only the paths this asset is on (an asset the run does not know is a 400)
+          schema: {type: string}
+        - name: target
+          in: query
+          required: false
+          description: Only the paths to this target (its name)
+          schema: {type: string}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 200, default: 25}}
+        - $ref: "#/components/parameters/offset"
+        - $ref: "#/components/parameters/run"
+      responses:
+        "200":
+          description: The paths, the targets and the chokepoints
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [run, items, total, targets, chokepoints]
+                properties:
+                  run: {type: object}
+                  filters: {type: object}
+                  targets: {type: array, items: {type: string}}
+                  chokepoints: {type: array, items: {type: object}}
+                  total: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [name, source, nodes, complete, act]
+                      properties:
+                        name: {type: string}
+                        source: {type: string, description: "`ngvm` for a computed path, else the tool"}
+                        score: {}
+                        entry: {type: string}
+                        target: {type: string}
+                        length: {type: integer}
+                        zones: {type: array, items: {type: string}}
+                        crossings: {type: array, items: {type: string}}
+                        complete: {type: boolean}
+                        act: {type: integer}
+                        way_in: {type: array, items: {type: object}}
+                        nodes:
+                          type: array
+                          items:
+                            type: object
+                            required: [id, kind, label]
+                            properties:
+                              id: {type: string}
+                              kind: {enum: [asset, zone, unseen]}
+                              label: {type: string}
+                              asset: {type: string}
+                              role: {type: string}
+                              exposure: {type: string}
+                              zone: {type: string}
+                              counts: {type: object}
+                              top: {type: object}
+                              chokepoint: {type: object}
+        "400": {$ref: "#/components/responses/Problem"}
+        "401": {$ref: "#/components/responses/Problem"}
+        "404": {$ref: "#/components/responses/Problem"}
   /v1/tenants/{tenant}/triage-graph:
     get:
       tags: [read]
@@ -481,7 +562,8 @@ paths:
       summary: >-
         Why one asset has its exposure (since v0.24.0): the value, its source, and the path it rests on from
         the asset graph, step by step from the internet or a zone, each step with its source and date; empty
-        when the exposure is assumed
+        when the exposure is assumed. Since v0.37.0 `top`: the ACT or ATTEND decision that speaks for the
+        asset (cve, level, id, kev), empty when it has none
       security:
         - readToken: []
       parameters:

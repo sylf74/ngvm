@@ -38,7 +38,7 @@ from ngvm.service import JsonHandler, Problem, TokenSet, moment
 from ngvm.service import serve as _serve
 from ngvm.theme import Frame
 
-from . import exports, guided, pages, supervision, triagepages
+from . import exports, guided, pages, pathdraw, pathpages, supervision, triagepages
 from . import exposure as exposure_page
 
 log = logging.getLogger("verdict.tools")
@@ -779,7 +779,10 @@ def _chain_state(steps: list[dict[str, Any]]) -> str:
 
 # The pages of the tool server (v0.26.2, v0.26.3, v0.28.0), each with and without its final slash.
 # v0.35.0: /home is "Today", /review the guided review (guided.py).
-PAGE_PATHS = frozenset(p + s for p in ("/run", "/exposure", "/decision", "/home", "/review") for s in ("", "/"))
+PAGE_PATHS = frozenset(
+    p + s for p in ("/run", "/exposure", "/decision", "/home", "/review", "/paths") for s in ("", "/")
+)
+DOWNLOAD_KEY = re.compile(r"^(reach|map|target|kill-\d{1,2}|path-\d{1,2})$")  # v0.37.0: a drawing of /paths
 FONTS = {f"/fonts/{name}.woff2": name for name in ("inter", "space-grotesk")}  # the pages' typefaces (OFL 1.1)
 QUEUE_PAGE, TICKETS_MAX = 2000, 20000
 SEARCH_FIELDS = ("id", "cve", "asset", "q", "level", "sort")
@@ -1853,6 +1856,38 @@ class Tools:
             data["next"] = after[0] if after else None
         return guided.review_page(data)
 
+    def paths_page(self, actor: str = "", query: dict[str, str] | None = None) -> tuple[str, bytes, str]:
+        """The paths, drawn (v0.37.0): the map, one asset's, or those to a target; with `download`, one
+        drawing as an SVG file. (content type, body, file name — empty for the page)."""
+        query = {k: (v or "").strip()[:200] for k, v in (query or {}).items()
+                 if k in ("asset", "target", "lang", "download") and v and v.strip()}  # fmt: skip
+        who = actor or "analyst (not forwarded)"
+        self.audit.write(self.tenant, who, "user" if actor else "token", "page:paths", "/paths", dict(query))
+        data = self._guided("/paths", actor, {k: v for k, v in query.items() if k == "lang"}, "paths")
+        kept = {k: query[k] for k in ("asset", "target") if k in query}
+        client = data["client_lang"]
+        data["frame"].switch = [(code, guided.href("/paths", code, client, **kept)) for code in guided.LANGS]
+        data.update(kept, problem="")
+        ask = {"limit": "200", **kept}
+        try:
+            data["attack"] = self._raw("attack-paths", ask)
+            if "asset" in kept:
+                data["exposure"] = self._raw(f"assets/{quote(kept['asset'], safe='')}/exposure", {})
+                data["asset_top"] = data["exposure"].get("top") or {}
+        except Problem as problem:
+            if problem.status == HTTPStatus.NOT_FOUND or (problem.status == HTTPStatus.BAD_REQUEST and "asset" in kept):
+                data["problem"] = pathpages.word(data["lang"], "not_found", asset=kept.get("asset", ""))
+            else:
+                data["problem"] = problem.detail
+        wanted = query.get("download", "")
+        if wanted and not data["problem"] and DOWNLOAD_KEY.match(wanted):
+            _, _, drawn = pathpages.drawings(data)
+            if wanted in drawn:
+                name, drawing = drawn[wanted]
+                safe = re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-")[:100] or "path"
+                return "image/svg+xml", pathdraw.standalone(drawing), f"{safe}.svg"
+        return "text/html; charset=utf-8", pathpages.page(data).encode("utf-8"), ""
+
     # -- documents ------------------------------------------------------------------------------
     def _raw(self, target: str, query: dict[str, str]) -> dict[str, Any]:
         try:
@@ -2001,9 +2036,12 @@ def make_handler(tools: Tools) -> type[JsonHandler]:
                 self.wfile.write(body)
                 return
             if url.path in PAGE_PATHS:  # v0.26.2, v0.26.3, v0.28.0: the pages
+                ctype, attachment = "text/html; charset=utf-8", ""
                 try:
                     query = dict(parse_qsl(url.query))
-                    if url.path.startswith("/run"):
+                    if url.path.startswith("/paths"):  # v0.37.0
+                        ctype, body, attachment = tools.paths_page(self._analyst(), query)
+                    elif url.path.startswith("/run"):
                         body = tools.page(self._analyst()).encode("utf-8")
                     elif url.path.startswith("/decision"):
                         body = tools.decision_page(self._analyst(), query).encode("utf-8")
@@ -2022,8 +2060,10 @@ def make_handler(tools: Tools) -> type[JsonHandler]:
                     self.send_problem(Problem(HTTPStatus.INTERNAL_SERVER_ERROR, "internal error"))
                     return
                 self.send_response(HTTPStatus.OK)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(body)))
+                if attachment:
+                    self.send_header("Content-Disposition", f'attachment; filename="{attachment}"')
                 self.send_header("Content-Security-Policy", pages.CSP)
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Content-Type-Options", "nosniff")

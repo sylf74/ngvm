@@ -87,10 +87,40 @@ def rows() -> list[dict]:
     return out
 
 
+WAY_IN = {
+    "gw-01": ("service", "https on 443", "published on the internet", "censys"),
+    "gw-02": ("service", "https on 443", "published on the internet", "censys"),
+    "vpn-01": ("endpoint", "VPN portal", "declared by the client", "flows"),
+}
+PATHS = [  # v0.37.0: two NGVM computed, one a tool found (its second step an identity, not a host)
+    {"name": "gw-01 → db-01", "source": "ngvm", "entry": "gw-01", "target": "db-01", "length": 2, "score": "",
+     "zones": ["dmz", "app", "data"], "members": {1: ("gw-01", "entry"), 2: ("db-01", "target")}},
+    {"name": "gw-02 → db-01", "source": "ngvm", "entry": "gw-02", "target": "db-01", "length": 2, "score": "",
+     "zones": ["dmz", "app", "data"], "members": {1: ("gw-02", "entry"), 2: ("db-01", "target")}},
+    {"name": "vpn-01 → db-02", "source": "ngvm", "entry": "vpn-01", "target": "db-02", "length": 2, "score": "",
+     "zones": ["dmz", "data"], "members": {1: ("vpn-01", "entry"), 2: ("db-02", "target")}},
+    {"name": "APA-0017", "source": "tenable-apa", "entry": "gw-01", "target": "db-02", "length": 4, "score": 8.7,
+     "members": {1: ("gw-01", "entry"), 3: ("ws-17", "pivot"), 4: ("db-02", "target")}},
+]  # fmt: skip
+
+
 def document(language: str = "en") -> dict:
     assets = [{"id": f"host:{h}.example.org", "name": h, "exposure": e, "zone": z} for h, (e, z, _, _) in HOSTS.items()]
     assets[0]["chokepoint"] = {"paths": 7, "targets": ["db-01", "db-02"], "must_pass": ["db-01"], "sources": ["ngvm"]}
     assets[3]["chokepoint"] = {"paths": 2, "targets": ["db-02"], "must_pass": [], "sources": ["ngvm"]}
+    by = {a["name"]: a for a in assets}
+    seen = (DAY - dt.timedelta(days=1)).isoformat()
+    for name, (kind, label, via, source) in WAY_IN.items():  # v0.37.0: how each is reached
+        by[name]["exposure_path"] = [
+            {"node": "internet", "kind": "internet", "label": "Internet", "via": "", "source": "", "seen": ""},
+            {"node": f"{name}:443", "kind": kind, "label": label, "via": via, "source": source, "seen": seen},
+            {"node": by[name]["id"], "kind": "host", "label": name, "via": "runs on", "source": "cyberwatch",
+             "seen": seen},
+        ]  # fmt: skip
+    for path in PATHS:
+        for position, (name, role) in path["members"].items():
+            entry = {k: v for k, v in path.items() if k != "members"}
+            by[name].setdefault("attack_paths", []).append({**entry, "position": position, "role": role})
     return {"client": {"id": "lab", "name": "Lab", "language": language}, "cve_count": 260, "rows": rows(),
             "assets": assets, "not_affected": [], "errors": []}  # fmt: skip
 
@@ -165,12 +195,15 @@ class Demo:
         try:
             if rest.startswith("review-queue/"):
                 out = idx.review_item(rest.split("/", 1)[1])
+            elif rest.startswith("assets/") and rest.endswith("/exposure"):
+                out = idx.exposure_path(rest[len("assets/") : -len("/exposure")])
             elif rest.startswith("decisions/"):
                 out = idx.decision(rest.split("/", 1)[1])
             else:
                 read = {"summary": lambda q: idx.summary(), "review-queue": idx.review_queue,
                         "decisions": idx.decisions, "assets": idx.assets, "triage-graph": idx.triage_graph,
-                        "exposure-graph": idx.exposure_graph, "status": lambda q: {"version": "x"}}  # fmt: skip
+                        "exposure-graph": idx.exposure_graph, "attack-paths": idx.attack_paths,
+                        "status": lambda q: {"version": "x"}}  # fmt: skip
                 out = read[rest](query) if rest in read else None
         except QueryError as exc:
             return httpx.Response(400, json={"detail": str(exc)})
@@ -198,8 +231,13 @@ def main(folder: str) -> None:
                  "exposure": t.exposure_page(who, {})}  # fmt: skip
         pages |= {f"review-{n}": t.review_page(who, {"cve": "CVE-2026-0001", "step": str(n)}) for n in (1, 2, 3, 4)}
         pages["review-raised"] = t.review_page(who, {"cve": "CVE-2026-0002", "step": "3"})
+        for name, query in (("paths", {}), ("paths-asset", {"asset": "gw-01"}), ("paths-target", {"target": "db-02"}),
+                            ("paths-assumed", {"asset": "gw-03"})):  # fmt: skip
+            pages[name] = t.paths_page(who, query)[1].decode("utf-8")
         for name, text in pages.items():
             (out / f"{name}-{lang}.html").write_text(text, encoding="utf-8")
+        _, svg, _ = t.paths_page(who, {"asset": "gw-01", "download": "kill-0"})
+        (out / f"kill-{lang}.svg").write_bytes(svg)
 
 
 if __name__ == "__main__":
