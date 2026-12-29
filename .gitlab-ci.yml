@@ -140,6 +140,8 @@ release:
 # NGVM_PUSH_IMAGE is the path of the images there, NGVM_PUSH_USER and NGVM_PUSH_PASSWORD a robot
 # account allowed to push (masked, protected). NGVM_PYTHON_IMAGE: the base image through a mirror.
 # -- security (v0.38.2) ---------------------------------------------------------------------------------
+# Not in a merge request's pipeline (v0.38.3): the branch's pipeline runs them already; a job with
+# `rules` matching there would make GitLab add a second pipeline, the checks twice.
 .security:
   stage: security
   needs: []
@@ -151,7 +153,7 @@ secrets:
   extends: .security
   image: {name: $NGVM_GITLEAKS_IMAGE, entrypoint: [""]}
   rules:
-    - if: $NGVM_SCAN_SECRETS == "true"
+    - if: $NGVM_SCAN_SECRETS == "true" && $CI_PIPELINE_SOURCE != "merge_request_event"
   variables:
     GIT_DEPTH: 0  # the whole history: a secret committed then removed is still in it
   script:
@@ -164,7 +166,7 @@ secrets:
 sast:
   extends: .security
   rules:
-    - if: $NGVM_SCAN_SAST == "true"
+    - if: $NGVM_SCAN_SAST == "true" && $CI_PIPELINE_SOURCE != "merge_request_event"
   script:
     - pip install --quiet "bandit>=1.7"
     - sh scripts/security/gate.sh "$NGVM_SCAN_SAST_MODE" bandit -q -c pyproject.toml -r ngvm/src via/src detect/src verdict/src dispatch/src -ll -ii -f screen
@@ -178,8 +180,9 @@ sast:
 deps:
   extends: .security
   rules:
-    - if: $NGVM_SCAN_DEPS == "true"
+    - if: $NGVM_SCAN_DEPS == "true" && $CI_PIPELINE_SOURCE != "merge_request_event"
   script:
+    - python -m pip install --quiet --upgrade pip  # the CI image's pip has CVEs of its own (v0.38.3)
     - *install
     - pip install --quiet "pip-audit>=2.7"
     - pip-audit --skip-editable --progress-spinner off -f json -o pip-audit.json || true
@@ -193,7 +196,7 @@ config:
   extends: .security
   image: {name: $NGVM_TRIVY_IMAGE, entrypoint: [""]}
   rules:
-    - if: $NGVM_SCAN_CONFIG == "true"
+    - if: $NGVM_SCAN_CONFIG == "true" && $CI_PIPELINE_SOURCE != "merge_request_event"
   script:
     - sh scripts/security/gate.sh "$NGVM_SCAN_CONFIG_MODE" trivy config --quiet --severity HIGH,CRITICAL --exit-code 1 --ignorefile security/trivyignore deploy/
   after_script:
@@ -207,7 +210,7 @@ checkmarx:
   extends: .security
   image: {name: $NGVM_CHECKMARX_IMAGE, entrypoint: [""]}
   rules:
-    - if: $NGVM_SCAN_CHECKMARX == "true"
+    - if: $NGVM_SCAN_CHECKMARX == "true" && $CI_PIPELINE_SOURCE != "merge_request_event"
   script:
     - |
       if [ -z "${CX_APIKEY:-}" ] && [ -z "${CX_CLIENT_ID:-}" ]; then

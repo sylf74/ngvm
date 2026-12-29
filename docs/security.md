@@ -19,7 +19,8 @@ project (Settings > CI/CD > Variables), with these defaults:
   The checks start in report mode where a first batch is to be sorted (SAST, configuration), and
   move to block once it is.
 
-Each job keeps its report as an artifact (30 days; the SBOMs a year).
+Each job keeps its report as an artifact (30 days; the SBOMs a year). The checks run in the pipeline of
+the branch and of `main`, not in a merge request's (v0.38.3: one pipeline per push).
 
 ## 1. The tools' images
 

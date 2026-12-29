@@ -5,6 +5,15 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.38.3 — 2026-12-29
+
+- **One pipeline per push again.** The jobs of `security` (v0.38.2) had `rules`, which made GitLab create a
+  merge request's pipeline beside the branch's, with the checks only, run twice. They no longer run in a
+  merge request's pipeline: the branch's pipeline, then `main`'s, run them, like the other jobs.
+- **`pip` itself upgraded**, in the job `deps` and in the images: the `pip` of the base image (25.0.1) carries
+  CVEs with a fix, which blocked `deps` on its first run. Each vulnerability is said once (pip-audit lists
+  it once per database).
+
 ## v0.38.2 — 2026-12-29
 
 **NGVM's own security in its pipeline** ([`docs/security.md`](docs/security.md)). A stage `security`, one

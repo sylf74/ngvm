@@ -28,8 +28,10 @@ COPY ngvm /src/ngvm
 COPY ${PILLAR} /src/${PILLAR}
 COPY config /opt/ngvm/config
 
+# pip upgraded first (v0.38.3): the base image's pip carries CVEs of its own, found by image-scan.
 RUN extra=""; [ "$PILLAR" = detect ] && extra="[openvas,snmp]"; \
-    pip install --quiet /src/ngvm "/src/${PILLAR}${extra}" \
+    pip install --quiet --upgrade pip \
+ && pip install --quiet /src/ngvm "/src/${PILLAR}${extra}" \
  && rm -rf /src \
  && useradd --uid 10001 --create-home --home-dir /home/ngvm --shell /usr/sbin/nologin ngvm
 

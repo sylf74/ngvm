@@ -34,8 +34,13 @@ def main(argv: list[str]) -> int:
     report = json.loads(Path(argv[1]).read_text(encoding="utf-8"))
     ok = accepted(date.today())
     blocking, reported = [], []
+    seen: set[tuple[str, str, str]] = set()
     for dep in report.get("dependencies") or []:
         for v in dep.get("vulns") or []:
+            key = (str(dep.get("name")), str(dep.get("version")), str(v.get("id")))
+            if key in seen:  # pip-audit lists a vulnerability once per source (PyPI, OSV): said once
+                continue
+            seen.add(key)
             ids = {v.get("id"), *(v.get("aliases") or [])}
             fixes = ", ".join(v.get("fix_versions") or []) or "none"
             line = f"{dep.get('name')} {dep.get('version')}: {v.get('id')} fix {fixes}"
