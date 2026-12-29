@@ -97,7 +97,9 @@ about 70 bytes, against about 3 KB in `triage.json`.
 | `cve_input` | CVE | `vec`: its SSVC inputs as one small integer (§5); the sources and notes of each; EPSS and its raised state |
 | `asset_context` | asset | `ctx`: exposure, mission & well-being, what is assumed; environment, zone, owner; counters per level |
 | `asset_path` | asset and path from the internet | Service and port, zones crossed, the control in front (reverse proxy, WAF), sources and dates |
-| `control_cover` | control and CVE | The virtual patch: rule, state (`blocking`, `detecting`), source, valid until |
+| `host_control` | asset and CVE | The virtual patch on the machine itself (Trend): rule, mode (`prevent`, `detect`), agent state, source, date |
+| `control_cover` | control and CVE | The virtual patch on a path (WAF, network IPS): rule, mode, source, valid until |
+| `firewall_rule` | firewall and rule | Local or edge: from, to, port, action, source, date. Says what a path lets through, never a CVE |
 | `decision_rule` | policy, `vec`, `ctx` | Level, review, BOD delay: 13,824 rows per policy |
 | `finding_state` | finding | `vec`, `ctx`, level, sources, review, opened and closed runs, policy |
 | `finding_detail` | finding and source | Package, installed and fixed versions, first and last change, as references to shared rows |
@@ -148,8 +150,9 @@ Three layers, each computed again only when what it rests on changes:
    development machine to `support` or `minimal`. No new decision point.
 2. **Path**: how the internet reaches the asset, and through which control. Several paths are kept: one path
    without protection is enough to be open.
-3. **Finding**: an open asset is `controlled` **for this CVE** when every path from the internet has a control
-   that covers it. When the scanner gives the port, only the paths to that service count; without it, all.
+3. **Finding**: an open asset is `controlled` **for this CVE** when a virtual patch on the machine covers it, or
+   when every path from the internet has a control that covers it. When the scanner gives the port, only the
+   paths to that service count, and a firewall that closes the port cuts them; without it, all count.
 
 Layer 3 costs little: it concerns open assets only (5 % here, 220,628 findings mitigated), and 97.8 % of
 the findings are settled by the CVE and the asset.
@@ -166,10 +169,35 @@ reliably interrupt an attack". With the present policy, unchanged, exposure acts
 | Exploited, total or automatable | high | ACT | ACT |
 
 In the prototype 94 % of the ACT it touches are avoided (11,553 of 12,241). The rest stays ACT because the CVE
-is exploited: a WAF rule can be bypassed, and the internal network still reaches the machine. Lowering these
-too would be a new rule of the policy, which since v0.34.1 only raises.
+is exploited: a WAF rule can be bypassed, and the internal network still reaches the machine. For these, exposure is not enough: a rule of its own is needed (below).
 
-Guards: only a control in `blocking` counts; a cover has a source and an end date; when it ends or its rule
+**What breaks a path, and what proves it.** NGVM never deduces a cut from silence: a path nobody has seen is not
+a path that does not exist. It reads what the tools say.
+
+| Source | What it says | What it cuts |
+| --- | --- | --- |
+| Trend Server & Workload Protection | The intrusion prevention rules of each machine, each rule with its CVEs and its mode (detect or prevent) | The attack **on the machine**, whatever the network path, the internal ones included |
+| Trend network IPS, WAF | A rule covers a CVE on what crosses the control | The paths through it only |
+| Local firewall (nftables, firewalld, ufw, Windows) | The ports the machine accepts, and from where | The path to a port, for every CVE of the service behind it |
+| Edge firewall | The flows allowed between zones and from the internet | The same, for a whole zone; replaces the declared `flows` by the real ones |
+
+A firewall is not a virtual patch: it knows ports, not CVEs. It needs the port of the finding.
+
+**An exploited CVE (proposed; the principle is agreed, the proof to confirm).** A policy rule
+`mitigated_act_to_attend`, off by default, the first that lowers a level (since v0.34.1 the policy only raises).
+It lowers ACT to ATTEND, never to TRACK: the fix stays due. It needs one of:
+
+- a virtual patch on the machine: rule covering the CVE, in `prevent`, engine inline, agent seen within a day;
+- a control on the path, tested: the attack replayed and blocked, no other path known, the test recent.
+
+It never applies to a CVE exploited locally (CVSS `AV:L` or `AV:P`): these controls read the network. A rule read
+but not tested on a path, or declared, leaves the ACT with the mention "protection to prove". The context gets one
+more value, `mitigated`: 27,648 rows in the table instead of 13,824.
+
+Limits to show with the decision: an encrypted flow the engine cannot read is not covered; a rule covers a known way
+to exploit, not every one.
+
+Guards: only a control that blocks counts; a cover has a source and an end date; when it ends or its rule
 goes back to detection, the findings are decided again the same day, and the change is a downgrade or a
 raise shown as such (§5.8 of the triage LLD).
 
@@ -248,7 +276,7 @@ Each step is a version that can be deployed, and small tenants see no change unt
 | 1 | The tables, the stage, the table of the decisions, the workers; `NGVM_ENGINE=files\|both\|database`. With `both`, the database engine runs beside the present one and the differences are listed | `ghc-tdp` (184,000 findings): no difference over several runs, except the EPSS range |
 | 2 | The pages, the chat and the contract `verdict.v1` read the tables | `ghc-tdp` on `database`, its memory back under 1 GB |
 | 3 | Outbox, dispatch per fix and owner, closing with its guard, decisions between two runs | A KEV of the day gives its tickets without a run |
-| 4 | Paths and virtual patches per finding | A finding behind a declared WAF rule changes level, and the page says why |
+| 4 | Virtual patches on the machine (Trend), then local and edge firewalls, then paths and WAF | A finding covered by a Trend rule in `prevent` changes level, one in `detect` does not, and the page says why |
 | 5 | Rapid7's bulk export, then the other sources | A first real load of the large tenant |
 
 ## 11. Infrastructure
@@ -263,8 +291,9 @@ local SSD. The working nodes of 16 GB also carry the other tenants.
 
 | Question | Why it matters | Proposal |
 | --- | --- | --- |
-| Where do the virtual patches come from? | It fixes the content of `control_cover` | Declared first (rule, CVEs, end date), then one WAF connector |
-| Does a virtual patch lower an ACT on an exploited CVE? | It would be the first rule that lowers a level | No: it stays ACT |
+| Which proof lowers an ACT on an exploited CVE? | The first rule that lowers a level | A Trend rule in `prevent` on the machine, or a tested control on the path (§6) |
+| Which Trend modules, and does the API give the mitigation state per machine and CVE? | One call per machine, or one export | Server & Workload Protection first: its rules carry the CVEs |
+| Which edge firewalls, and who gives their rules? | One connector per vendor or per manager | The manager's read-only API, or an export of the rules |
 | Where does production or development come from? | It moves the mission, so a large part of the ACT | CMDB first, then cloud and scanner tags, then names |
 | Unit of the tickets | 289,000 ACT here | One per fix and owner |
 | State of the EPSS range on the CVE | The only difference with the present decisions | Yes |
