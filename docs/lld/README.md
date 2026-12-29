@@ -14,3 +14,5 @@ provides, what it consumes, what happens when the other side is missing), all of
 | 3. Triage & Prioritization (`verdict`) | [30](../hld/30-triage-prioritization.md) | [triage-prioritization.md](triage-prioritization.md) | Decision, restitution, asset context, decision service and tool server of the chat as built in v0.16.2 |
 | 4. Dispatch & Capitalization | [40](../hld/40-dispatch-capitalization.md) | — | Not started |
 | 5. Emergency Actions | [50](../hld/50-emergency-actions.md) | — | Not started |
+
+Across the pillars: [scale.md](scale.md), a run of 50 million findings (proposed, v0.39 line).

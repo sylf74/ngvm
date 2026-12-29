@@ -550,3 +550,5 @@ class TriageRun:
     # v0.38.0: the policy the run applied (decision mapping, rules, EPSS range), so that its decisions
     # are explained later with the rules of that day ({} before v0.38.0).
     policy: dict[str, Any] = field(default_factory=dict)
+    # v0.39.0: the CVEs whose EPSS raises a TRACK (above the range, or inside it and raised before)
+    epss_raised: list[str] = field(default_factory=list)

@@ -99,6 +99,7 @@ def write_json(run: TriageRun, path: Path) -> None:
         data["exceptions"] = run.exceptions  # v0.33.0
     if run.downgrades:
         data["downgrades"] = run.downgrades
+    data["epss_raised"] = run.epss_raised  # v0.39.0: the state of the EPSS range, read by the next run
     if run.policy:
         data["policy"] = run.policy  # v0.38.0: the rules the decisions went through
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")

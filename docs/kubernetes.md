@@ -127,6 +127,7 @@ what is missing (`docs/tenants.md`). CI/CD variables of the tenant project (or o
 | `NGVM_VERDICT_MEMORY` | Optional, memory limit of the decision service, e.g. `3Gi` (default `2Gi`, v0.23.18). A push parses the whole run, about 5 times its `triage.json`; when the daily run's step `publish` says the service closed the connection and the service shows a restart `OOMKilled`, raise it | Visible |
 | `NGVM_K8S_DEADLINE` | Optional, seconds a daily run may take before Kubernetes stops it (default `21600`, 6 hours; v0.38.6). A run stopped there shows its job `Failed` with `DeadlineExceeded` and its page the step it was at | Visible |
 | `NGVM_VERDICT_MAX_MB` | Optional, largest run the decision service accepts, uncompressed, in MB (default `1024`, v0.38.6; 400 before). A `triage.json` above 20 MB is sent without its indentation, about a fifth smaller; a run refused as too large ends the step `publish` failed (`ERROR the decision service refused the run`). For about 200,000 findings: `NGVM_VERDICT_MEMORY=4Gi` | Visible |
+| `NGVM_ENGINE` | Optional (v0.39.0), `both`: the tenant's database decides each daily run beside the present engine and the differences are listed in the log of the step `triage`, in `engine.json` and in `verdict.engine_run` (§5.2). `files` (default): as before. Needs `NGVM_DATABASE=true` | Visible |
 | `NGVM_WATCH_MEMORY`, `NGVM_WATCH_DEADLINE` | Optional (v0.26.0): memory limit and seconds of a watch passage (defaults `2Gi` and `1800`). A passage crosses the records of the day and their package advisories with every finding: it was killed at `1Gi` on 26 000 findings. Its log ends with the duration of each phase and the memory it needed | Visible |
 | `NGVM_WATCH_LLM_CACHE` | Optional (v0.27.3), `false`: the passages keep the LLM's answers in the pod rather than on their claim `ngvm-<tenant>-watch-llm-cache` (default `true`, §4) | Visible |
 | `NGVM_INTEL_SIZE` | Optional (v0.26.0), the volume of the shared intelligence service's cache (default `5Gi`, `1Gi` before). The offline archives of OSV alone approach a gigabyte, and a full volume left a cache file truncated, which stopped the watch of every tenant for two days | Visible |
@@ -385,6 +386,29 @@ kubectl -n $NS rollout restart deploy -l ngvm/tenant=lab
 Where the services' connection is at hand (`NGVM_DB_DSN_FILE` or `NGVM_DB_DSN`, as for the
 services), `ngvm db check` lists what breaks the isolation of every NGVM schema (exit 1), `ngvm db
 repair` runs the same file and checks again, and `ngvm db repair --sql` prints it.
+
+### 5.2 The database engine, compared (v0.39.0)
+
+`NGVM_ENGINE=both` prepares the tenants the file engine cannot hold (`docs/lld/scale.md`). Each daily run is decided
+as before; the step `triage` then has the tenant's database decide it again and compares. The run, its pages and its
+tickets stay the file engine's; an error of the database engine is a `WARN` line, never a failed run.
+
+```text
+  database engine: 184025 findings decided in 0.6 s (4 batches, 3.1 s in all), 210 opened, 1843 changed, 95 absent
+  database engine: same decisions as the file engine
+```
+
+`WARN database engine: differs from the file engine on ...` is a defect to report, with the examples of the lines that
+follow. The last reports (30 runs kept):
+
+```sql
+SELECT id, generated_at, state, report->'decided' AS decided, report->'seconds' AS seconds,
+       report->'differences' - 'examples' AS differences
+FROM verdict.engine_run WHERE tenant = '<tenant>' ORDER BY id DESC LIMIT 10;
+```
+
+Only the container `triage` of the daily run gets the database's secret and CA, and only with this setting. To stop:
+`NGVM_ENGINE=files`; the tables stay and disturb nothing.
 
 ## 6. Limits of this step
 

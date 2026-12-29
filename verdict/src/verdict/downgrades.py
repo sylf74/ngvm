@@ -132,8 +132,11 @@ def run_range(row: dict[str, Any]) -> list[float] | None:
 
 
 def epss_held(previous: dict[str, Any] | None) -> set[str]:
-    """The findings EPSS raised in the previous run: inside the range they keep the raise."""
-    return {row_id(r) for r in (previous or {}).get("rows") or [] if epss_raised(r)}
+    """The CVEs EPSS raised in the previous run: inside the range they keep the raise. Since v0.39.0 the
+    run lists them (`epss_raised`); an older run says it on its findings, one raised is enough."""
+    if previous and isinstance(previous.get("epss_raised"), list):
+        return {str(c) for c in previous["epss_raised"]}
+    return {r["cve_id"] for r in (previous or {}).get("rows") or [] if epss_raised(r)}
 
 
 def apply(run: TriageRun, previous: dict[str, Any] | None) -> None:

@@ -24,6 +24,7 @@ from typing import Any
 
 from ngvm.db import Database, Migration, rls
 
+from ..engine import schema as engine_schema
 from .index import row_id
 from .shared import loads_shared
 from .store import PROGRESS_KEEP, RID, RunReceipt, parse_time
@@ -106,6 +107,8 @@ CREATE INDEX progress_updated ON verdict.progress (tenant, updated_at);
 """
         + rls("verdict.progress"),
     ),
+    # v0.39.0: the tables of the database engine (docs/lld/scale.md §4).
+    Migration(5, engine_schema.SQL),
 ]
 
 PRIORITIES_KEPT = 50  # changes of priority kept per finding

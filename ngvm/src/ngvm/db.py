@@ -220,6 +220,17 @@ class Database:
         finally:
             self._put(conn)
 
+    @contextlib.contextmanager
+    def lock(self, name: str) -> Iterator[bool]:
+        """True when this process holds the advisory lock `name`, until the block ends (v0.39.0). On a
+        connection of its own, without a transaction left open; a process that dies releases it."""
+        conn = self._connect()
+        try:
+            conn.autocommit = True
+            yield conn.execute("SELECT pg_try_advisory_lock(hashtextextended(%s, 0))", (name,)).fetchone()[0]
+        finally:
+            conn.close()
+
     def close(self) -> None:
         while True:
             try:

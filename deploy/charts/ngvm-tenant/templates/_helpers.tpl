@@ -111,6 +111,12 @@ if [ ! -s /secrets/via-run-token ]; then echo "No via-run-token: the watch servi
 {{- if and (eq .Values.collect.mode "intake") (not .Values.intake.enabled) -}}
 {{- fail "collect.mode intake needs intake.enabled (the detection service)" -}}
 {{- end -}}
+{{- if not (has .Values.verdict.engine (list "files" "both")) -}}
+{{- fail "verdict.engine must be files or both" -}}
+{{- end -}}
+{{- if and (eq .Values.verdict.engine "both") (not .Values.database.enabled) -}}
+{{- fail "verdict.engine both needs database.enabled (NGVM_DATABASE=true)" -}}
+{{- end -}}
 {{- if .Values.verdict.enabled -}}
 {{- $_ := required "verdict.digestsSecret is required (Secret with the key digests)" .Values.verdict.digestsSecret -}}
 {{- end -}}

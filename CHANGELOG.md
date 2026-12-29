@@ -5,6 +5,24 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.39.0 — 2026-12-29
+
+- **A second engine, in the database, compared with the present one** (`docs/lld/scale.md`, first step towards a tenant
+  of 50 million findings). With `NGVM_ENGINE=both`, the tenant's PostgreSQL decides each daily run too: the decision
+  is a table computed by the same SSVC rules and policy, joined to the findings by batches of whole assets, and only
+  what changed is written. The step `triage` says whether both engines agree, and names the findings where they do
+  not. Nothing reads these decisions yet: the run, the pages and the tickets are those of the present engine, and an
+  error of the new one is a warning. Off by default.
+- **EPSS: two machines alike get the same decision.** Inside the range of the policy (0.10 to 0.20 by default), a raise
+  to ATTEND was kept finding by finding: a machine found while the score was in between stayed TRACK beside identical
+  ones at ATTEND. The state is now the CVE's. Some more ATTEND, only for CVEs raised before and now inside the range;
+  no effect on ACT.
+- The design for large tenants and its measured prototype: `docs/lld/scale.md`, `prototypes/scale/`.
+
+**Upgrade:** `ref` and `NGVM_REF` to `v0.39.0`. The decision service adds its tables by itself. To compare the engines on
+a tenant with `NGVM_DATABASE=true`: `NGVM_ENGINE=both` in its variables, deploy, then read the log of the step `triage`
+of the next runs (`docs/kubernetes.md` §5.2).
+
 ## v0.38.6 — 2026-12-29
 
 - **A large tenant's run reaches its decision service.** The runs of a tenant of 184,000 findings were refused

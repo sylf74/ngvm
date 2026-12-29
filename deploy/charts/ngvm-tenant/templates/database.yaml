@@ -63,6 +63,12 @@ spec:
             matchLabels:
               {{- include "ngvm-tenant.selector" (dict "root" $ "component" .) | nindent 14 }}
         {{- end }}
+        {{- if eq .Values.verdict.engine "both" }}
+        # v0.39.0: the daily run's triage, for the database engine
+        - podSelector:
+            matchLabels:
+              {{- include "ngvm-tenant.selector" (dict "root" $ "component" "daily") | nindent 14 }}
+        {{- end }}
       ports:
         - {port: 5432, protocol: TCP}
     - from:

@@ -106,6 +106,9 @@ verdict:
   digestsSecret: ""
   digestsChecksum: ""   # changes with the digests: the service restarts and reads them
   keep: 7               # runs kept
+  # files: the daily run decides as before. both (v0.39.0, NGVM_ENGINE): the tenant's database decides
+  # the same run too, compared with it and read by nothing (docs/lld/scale.md); needs database.enabled.
+  engine: files
   maxMb: 1024           # largest triage accepted, uncompressed (v0.38.6, was 400; NGVM_VERDICT_MAX_MB)
   storage:
     size: 2Gi
