@@ -76,6 +76,7 @@ collector.yaml, on the collector's machine (secrets in files readable by the age
       workspace_id: 00000000-0000-0000-0000-000000000000
     - name: mdvm
       type: defender                       # Defender Vulnerability Management: devices and open CVEs (v0.30.0)
+      # type: orca                         # Orca Security: cloud machines and open CVEs (v0.38.1)
       tenant_id: 00000000-0000-0000-0000-000000000000
       client_id: 00000000-0000-0000-0000-000000000000
       client_secret_file: /etc/ngvm/collector/azure-client-secret
@@ -125,6 +126,8 @@ from .easm import fetch as fetch_easm
 from .intake.client import IntakeError, push
 from .intake.registry import ID
 from .openvas import load_openvas_file
+from .orca import OrcaConfig, OrcaError
+from .orca import fetch as fetch_orca
 from .paths import PathsConfig, PathsError
 from .paths import fetch as fetch_paths
 from .sbom import SbomConfig
@@ -390,6 +393,27 @@ class DefenderConnector:
 
 
 @dataclass
+class OrcaConnector:
+    """Orca Security's cloud machines and open CVEs (read only): source `orca`, a scan (v0.38.1)."""
+
+    name: str
+    config: OrcaConfig
+
+    def run(self, tenant: str, work: Path, log: Callable[[str], None] = print) -> tuple[list[Detection], list[str]]:
+        started = time.monotonic()
+        try:
+            detection = fetch_orca(self.config, tenant, log=log)
+        except OrcaError as exc:
+            log(f"FAIL orca [{self.config.url}]: {exc} ({time.monotonic() - started:.0f} s)")
+            return [], [f"{self.name}: {exc}"]
+        log(
+            f"ok   orca [{self.config.url}]: {len(detection.observations)} machines, "
+            f"{len(detection.findings)} findings ({time.monotonic() - started:.0f} s)"
+        )
+        return [detection], []
+
+
+@dataclass
 class SbomConnector:
     """SBOM files (CycloneDX, SPDX) of a directory: one detection of source `sbom`, libraries only."""
 
@@ -527,6 +551,11 @@ def load_config(path: str | Path) -> AgentConfig:
                 connectors.append(DefenderConnector(name, DefenderConfig.from_dict(c, where)))
             except ValueError as exc:
                 raise AgentError(str(exc)) from exc
+        elif kind == "orca":
+            try:
+                connectors.append(OrcaConnector(name, OrcaConfig.from_dict(c, where)))
+            except ValueError as exc:
+                raise AgentError(str(exc)) from exc
         elif kind == "file-import":
             if c.get("source") not in SOURCES_BY_SUFFIX or not c.get("folder"):
                 raise AgentError(f"{where}: `source` ({', '.join(SOURCES_BY_SUFFIX)}) and `folder` are required")
@@ -539,7 +568,7 @@ def load_config(path: str | Path) -> AgentConfig:
             raise AgentError(
                 f"{where}: unknown type {kind!r}"
                 " (targets, file-import, itop, servicenow, wazuh, sentinelone, cyberwatch, tenable, sentinel,"
-                " defender, easm, cspm, paths, snmp, sbom)"
+                " defender, orca, easm, cspm, paths, snmp, sbom)"
             )
     if not connectors:
         raise AgentError(f"{path}: at least one connector is required")

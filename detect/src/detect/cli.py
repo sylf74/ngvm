@@ -26,6 +26,7 @@
   paths        attack paths: a file, Tenable One APA, BloodHound CE (fetch, v0.32.0)
   sentinel     Microsoft Sentinel's machines, software and internet traffic (fetch, tables, v0.30.0)
   defender     Defender Vulnerability Management's devices and open CVEs (fetch, v0.30.0)
+  orca         Orca Security's cloud machines and open CVEs (fetch, v0.38.1)
 
 Output: <out>/<client>/<source>.json (default work/detect).
 """
@@ -581,6 +582,21 @@ def cmd_defender(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_orca(args: argparse.Namespace) -> int:
+    import yaml
+
+    from .orca import OrcaConfig, OrcaError, fetch
+
+    try:
+        data = yaml.safe_load(Path(args.config).read_text(encoding="utf-8")) or {}
+        cfg = OrcaConfig.from_dict(data, args.config)
+        _write(args.out, fetch(cfg, args.tenant))
+    except (OSError, ValueError, yaml.YAMLError, OrcaError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    return 0
+
+
 def cmd_snmp(args: argparse.Namespace) -> int:
     import yaml
 
@@ -828,6 +844,14 @@ def main(argv: list[str] | None = None) -> int:
     df.add_argument("--tenant", required=True)
     df.add_argument("--out", default="work/detect")
     df.set_defaults(func=cmd_defender)
+
+    oc = sub.add_parser("orca", help="Orca Security's cloud machines and open CVEs (fetch, v0.38.1)")
+    oc_sub = oc.add_subparsers(dest="orca_command", required=True)
+    of = oc_sub.add_parser("fetch", help="read them into a detection of source orca")
+    of.add_argument("--config", required=True, help="YAML with the settings of an orca connector")
+    of.add_argument("--tenant", required=True)
+    of.add_argument("--out", default="work/detect")
+    of.set_defaults(func=cmd_orca)
 
     from .probe import KINDS
 

@@ -5,6 +5,24 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.38.1 — 2026-12-29
+
+- **Orca Security as a scanner** (`type: orca`, [`docs/orca.md`](docs/orca.md)): the cloud machines Orca
+  scans without an agent and the CVEs open on each, read with a token of a Viewer role from the Serving
+  Layer (`POST /api/serving-layer/query`, one request a second): host name, private addresses, OS, tags;
+  per CVE the package and its version, the patch, the CVSS severity and a known exploit. A scan: a CVE no
+  longer listed is gone. Orca's API documentation is behind its sign-in: the field names come from public
+  pages of integrators, and `detect probe orca` reports what a real instance answers (names only) before
+  the first run; `query_file` takes a query of Orca's Discovery. A connector whose vulnerabilities name no
+  machine it can read fails rather than closing every CVE. In the bootstrap (`ngvm tenant new`).
+- **Only some hosts of a source.** `hosts: ["vm0*", "web-??"]` keeps the machines whose host name or full
+  name matches, case ignored, for SentinelOne (before their applications are read) and Orca; SentinelOne
+  also takes `group_ids`, the console's groups. The journal counts the machines left out; a list that
+  matches none of the machines fails the connector and names a few of the names seen.
+
+**Upgrade**: nothing to change. The collector's image must be v0.38.1 for `orca` and `hosts`
+(`install-collector.sh --image …/detect:v0.38.1`).
+
 ## v0.38.0 — 2026-12-28
 
 **The decision explained.** A decision is the CISA Coordinator tree through the tenant's policy; the pages

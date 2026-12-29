@@ -52,10 +52,18 @@ connectors:
     token_file: /etc/ngvm/collector/sentinelone-token
     site_ids: ["1234567890"]                      # optional: the tenant's sites only
     # account_ids: ["9876543210"]
+    # group_ids: ["1122334455"]                   # v0.38.1: the console's groups only
+    # hosts: ["vm0*", "web-??"]                   # v0.38.1: these host names only, * and ? as wildcards
     # ca_file: /etc/ngvm/collector/ca.pem         # a private CA (console behind a proxy)
     # page_size: 500                              # items per request, 1 to 1000
     # timeout_seconds: 120
 ```
+
+**Only some machines (v0.38.1).** `group_ids` keeps the agents of the console's groups (the API
+filters them). `hosts` keeps the agents whose host name or full name matches one of the patterns,
+case ignored, before their applications are read: the others cost no request. The journal says how
+many were left out (`…, 2 outside \`hosts\``). A list that matches none of the agents the scope
+holds fails the connector and names a few of the names seen, rather than pushing an empty detection.
 
 Its timer runs before the daily run (`sudo systemctl enable --now ngvm-collector@lan-s1.timer`). In
 the tenant project, `collectors.yaml` declares the source with the collector's others:
@@ -102,6 +110,7 @@ decide (D4, D11).
 | `SentinelOne answered 429` | Rate limit after three waits | A larger `page_size`, `api: installed-applications`, or a timer further from other API clients |
 | `answered something else than JSON` | `url` is not the console (a sign-in page) | The console's address, without `/web/api` |
 | `token_file … is empty` | The file is missing or empty | Its path in `collector.yaml`, §2 |
+| `` `hosts` [...] matched none of the n agents seen `` | The patterns match no agent of the scope | The names shown: a pattern for them |
 
 Not verified yet on a real console: the field names of the agents and applications lists, taken
 from the API's documentation. The first reading tells: a count of agents and of agents with

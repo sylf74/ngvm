@@ -74,6 +74,7 @@ CONNECTORS: dict[str, dict[str, Any]] = {
     # v0.30.0: Microsoft's, one Entra application (and its secret) for both
     "sentinel": {"sources": ["sentinel"], "secrets": {"client_secret_file": "azure-client-secret"}},
     "defender": {"sources": ["defender"], "secrets": {"client_secret_file": "azure-client-secret"}},
+    "orca": {"sources": ["orca"], "secrets": {"token_file": "orca-token"}},  # v0.38.1
 }
 GUID = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 
@@ -521,6 +522,11 @@ def questionnaire(p: Prompter) -> dict[str, Any]:
             p.ask(f"{base}.sentinelone.url", "SentinelOne: console URL", None, check=is_https)
             p.ask(f"{base}.sentinelone.site_ids", "SentinelOne: site ids (empty: the token's scope)", [], "list",
                   required=False)  # fmt: skip
+            p.ask(f"{base}.sentinelone.hosts", "SentinelOne: hosts kept, * as wildcard (empty: all)", [], "list",
+                  required=False)  # fmt: skip
+        if "orca" in kinds:  # v0.38.1
+            p.ask(f"{base}.orca.url", "Orca: API URL of the region", "https://api.orcasecurity.io", check=is_https)
+            p.ask(f"{base}.orca.hosts", "Orca: hosts kept, * as wildcard (empty: all)", [], "list", required=False)
         if "wazuh" in kinds:
             p.ask(f"{base}.wazuh.url", "Wazuh: URL (indexer :9200 or manager :55000)", None, check=is_https)
             p.ask(f"{base}.wazuh.api", "Wazuh: API", "indexer", choices=["indexer", "manager"])
@@ -786,8 +792,13 @@ def connectors_yaml(a: dict[str, Any], c: dict[str, Any]) -> str:
                 entry["groups"] = list(conf["groups"])
             if conf.get("private_ca"):
                 entry["ca_file"] = f"{d}/cyberwatch-ca.pem"
-        elif kind == "sentinelone" and conf.get("site_ids"):
-            entry["site_ids"] = list(conf["site_ids"])
+        elif kind == "sentinelone":
+            if conf.get("site_ids"):
+                entry["site_ids"] = list(conf["site_ids"])
+            if conf.get("hosts"):
+                entry["hosts"] = list(conf["hosts"])
+        elif kind == "orca" and conf.get("hosts"):
+            entry["hosts"] = list(conf["hosts"])
         elif kind == "wazuh":
             entry.update(api=conf.get("api", "indexer"), user=conf.get("user"))
         elif kind == "sentinel":
