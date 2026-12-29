@@ -27,7 +27,7 @@ from urllib.parse import parse_qsl, urlsplit
 import httpx
 import yaml
 
-KINDS = ("sentinel", "defender", "tenable", "servicenow", "easm", "paths")
+KINDS = ("sentinel", "defender", "orca", "tenable", "servicenow", "easm", "paths")
 MAX_FIELDS = 400  # field names kept per answer
 DEPTH = 4
 
@@ -36,6 +36,8 @@ EXPECTED: dict[str, tuple[str, ...]] = {
     "sentinel": ("Computer", "DeviceName", "OSPlatform", "SoftwareName", "CurrentVersion", "TimeGenerated"),
     "defender": ("id", "computerDnsName", "osPlatform", "lastIpAddress", "lastSeen", "cveId", "softwareName",
                  "softwareVersion", "softwareVendor", "exploitabilityLevel", "vulnerabilitySeverityLevel"),
+    "orca": ("asset_unique_id", "data", "total_items", "Hostname", "PrivateIps", "DistributionName", "CVE",
+             "CvssSeverity", "PatchAvailable"),
     "tenable": ("id", "fqdns", "hostnames", "ipv4s", "last_seen", "operating_systems", "plugin", "cve", "output",
                 "severity", "uuid"),
     "servicenow": ("sys_id", "name", "ip_address", "sys_class_name", "install_status"),
@@ -156,6 +158,13 @@ def _run(kind: str, data: dict[str, Any], where: str, tenant: str, rec: Recorder
 
         cfg = DefenderConfig.from_dict(data, where)
         client = DefenderClient(cfg, transport)
+        client.http.event_hooks = rec.hooks
+        return fetch(cfg, tenant, client, log=quiet)
+    if kind == "orca":
+        from .orca import OrcaClient, OrcaConfig, fetch
+
+        cfg = OrcaConfig.from_dict(data, where)
+        client = OrcaClient(cfg, transport)
         client.http.event_hooks = rec.hooks
         return fetch(cfg, tenant, client, log=quiet)
     if kind == "tenable":

@@ -36,6 +36,7 @@ from ngvm import tls
 from ngvm.io import Detection, now
 from ngvm.models import AssetObservation
 
+from . import hostfilter
 from .collect import MAX_COMPONENTS, component
 
 SOURCE = "sentinelone"
@@ -64,6 +65,9 @@ class SentinelOneConfig:
     page_size: int = 500
     site_ids: list[str] = field(default_factory=list)
     account_ids: list[str] = field(default_factory=list)
+    # v0.38.1: only some agents of the scope: the console's groups, and host names with wildcards.
+    group_ids: list[str] = field(default_factory=list)
+    hosts: list[str] = field(default_factory=list)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any], where: str = "sentinelone") -> SentinelOneConfig:
@@ -82,7 +86,7 @@ class SentinelOneConfig:
         if not 1 <= size <= 1000:
             raise ValueError(f"{where}: `page_size` from 1 to 1000")
         ids: dict[str, list[str]] = {}
-        for key in ("site_ids", "account_ids"):
+        for key in ("site_ids", "account_ids", "group_ids"):
             values = [str(v) for v in (data.get(key) or [])]
             bad = [v for v in values if not ID.match(v)]
             if bad:
@@ -95,6 +99,7 @@ class SentinelOneConfig:
             ca_file=data.get("ca_file"),
             timeout_seconds=float(data.get("timeout_seconds", 120)),
             page_size=size,
+            hosts=hostfilter.parse(data, where),
             **ids,
         )
 
@@ -114,6 +119,8 @@ class SentinelOneConfig:
             out["siteIds"] = ",".join(self.site_ids)
         if self.account_ids:
             out["accountIds"] = ",".join(self.account_ids)
+        if self.group_ids:
+            out["groupIds"] = ",".join(self.group_ids)
         return out
 
 
@@ -236,10 +243,21 @@ def observation(agent: dict[str, Any], apps: list[dict[str, Any]], observed_at: 
     )
 
 
-def read_agents(client: SentinelOneClient) -> list[dict[str, Any]]:
-    """The agents of the scope, decommissioned ones left out."""
+def read_agents(client: SentinelOneClient, skipped: dict[str, int] | None = None) -> list[dict[str, Any]]:
+    """The agents of the scope, decommissioned ones left out, and only those of `hosts` when given (v0.38.1:
+    before the applications are read, so that the others cost no request)."""
     params = {**client.cfg.scope(), "isDecommissioned": "false"}
-    return [a for a in client.pages("/agents", params) if a.get("id")]
+    agents = [a for a in client.pages("/agents", params) if a.get("id")]
+    patterns = client.cfg.hosts
+    if not patterns:
+        return agents
+    names = {str(a["id"]): str(a.get("computerName") or "").strip().lower() for a in agents}
+    kept = [a for a in agents if hostfilter.matches([names[str(a["id"])], names[str(a["id"])].split(".")[0]], patterns)]
+    if agents and not kept:
+        raise SentinelOneError(hostfilter.nothing_matched(patterns, [n for n in names.values() if n], "agents"))
+    if skipped is not None and len(kept) < len(agents):
+        skipped["agent outside `hosts`"] = len(agents) - len(kept)
+    return kept
 
 
 def read_per_agent(client: SentinelOneClient, agents: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
@@ -267,14 +285,14 @@ def fetch(
     own = client is None
     client = client or SentinelOneClient(cfg)
     observed_at = now()
+    skipped: dict[str, int] = {}
     try:
-        agents = read_agents(client)
+        agents = read_agents(client, skipped)
         apps = read_installed(client) if cfg.api == "installed-applications" else read_per_agent(client, agents)
     finally:
         if own:
             client.close()
     observations: dict[str, AssetObservation] = {}
-    skipped: dict[str, int] = {}
     for agent in agents:
         obs = observation(agent, apps.get(str(agent["id"]), []), observed_at)
         if obs is None:
@@ -284,5 +302,6 @@ def fetch(
             skipped["agent without applications"] = skipped.get("agent without applications", 0) + 1
         observations[obs.ref] = obs
     listed = sum(1 for o in observations.values() if o.components)
-    log(f"sentinelone: {len(observations)} agents, applications listed on {listed} ({cfg.api})")
+    outside = f", {skipped['agent outside `hosts`']} outside `hosts`" if skipped.get("agent outside `hosts`") else ""
+    log(f"sentinelone: {len(observations)} agents, applications listed on {listed} ({cfg.api}){outside}")
     return Detection(tenant, SOURCE, sorted(observations.values(), key=lambda o: o.ref), [], skipped=skipped)
