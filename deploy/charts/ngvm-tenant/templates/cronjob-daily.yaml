@@ -110,6 +110,7 @@ trap 'rc=$?; ngvm_progress end "$rc"; ngvm_release' EXIT
 {{- end -}}
 
 {{- define "ngvm-tenant.step.publish" -}}
+VREFUSED=0
 {{- if not .Values.dispatch.enabled }}
 {{ include "ngvm-tenant.release" . }}
 {{- end }}
@@ -124,13 +125,18 @@ else
   vrc=0
   verdict push "$TRIAGE" --url {{ include "ngvm-tenant.verdictUrl" . | quote }} --tenant {{ .Values.tenant | quote }} \
     --token-file /secrets/verdict-publish-token || vrc=$?
-  if [ "$vrc" -ne 0 ]; then echo "WARN decision service not updated (exit $vrc): the next run pushes again"; fi
+  if [ "$vrc" -eq 1 ]; then
+    # v0.38.6: a refusal (too large, invalid) is the same at the next run: the step ends failed, so that
+    # the pages, which show the previous run or nothing, are not taken for this one.
+    echo "ERROR the decision service refused the run (the line above says why): its pages do not show this run; a run larger than NGVM_VERDICT_MAX_MB (or NGVM_VERDICT_MEMORY) is refused (docs/kubernetes.md)"
+    VREFUSED=1
+  elif [ "$vrc" -ne 0 ]; then echo "WARN decision service not updated (exit $vrc): the next run pushes again"; fi
 fi
 {{- end }}
 # Every reporting database (v0.20.3): reporting-dsn, and reporting-dsn-<name> for each other portal.
 export NGVM_REPORTING_TARGETS_DIR=/secrets
 if [ -z "${NGVM_REPORTING_DSN:-}" ] && ! ls /secrets/reporting-dsn-* > /dev/null 2>&1; then
-  echo "No reporting-dsn: nothing to publish"; exit 0
+  echo "No reporting-dsn: nothing to publish"; exit "$VREFUSED"
 fi
 if [ -s /secrets/reporting-ca ]; then export NGVM_REPORTING_CA=/secrets/reporting-ca; fi
 rc=0
@@ -155,9 +161,10 @@ if [ "$rc" -eq 3 ]; then
   else
     echo "WARN reporting database unreachable or refused ($n run(s) in a row): the next run publishes again"
   fi
-  exit 0
+  exit "$VREFUSED"
 fi
 rm -f /data/.publish-failures
+if [ "$VREFUSED" -eq 1 ]; then exit 1; fi
 exit "$rc"
 {{- end -}}
 

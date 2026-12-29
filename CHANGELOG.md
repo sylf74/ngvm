@@ -5,6 +5,23 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.38.6 — 2026-12-29
+
+- **A large tenant's run reaches its decision service.** The runs of a tenant of 184,000 findings were refused
+  by its decision service (larger than 400 MB), and its pages stayed empty while the step `publish` said done.
+  - The decision service reads a run with its repeated values held once: the rows of a CVE repeat its
+    description, CVSS, inputs and rationale on every asset, now shared (about 600 MB of memory for 180,000
+    decisions, 1.3 GB before, the document unchanged).
+  - `verdict push` sends a `triage.json` above 20 MB without its indentation, about a fifth smaller; the
+    idempotency key stays the digest of the file as written.
+  - The largest run accepted is 1024 MB (400 before), set by `NGVM_VERDICT_MAX_MB`.
+  - A push the service refuses (too large, invalid) ends the step `publish` failed, with
+    `ERROR the decision service refused the run`; unreachable or busy stays a warning, as before.
+- **`NGVM_K8S_DEADLINE`**: the seconds a daily run may take before Kubernetes stops it (default 21600).
+
+**Upgrade:** `ref` and `NGVM_REF` to `v0.38.6`. A tenant of about 200,000 findings: `NGVM_VERDICT_MEMORY=4Gi`
+in its project, then a run (the next daily one, or by hand) to fill its pages.
+
 ## v0.38.5 — 2026-12-29
 
 - **The tag's `image-scan` green again.** Trivy still found setuptools 70.3.0 in the images after v0.38.4

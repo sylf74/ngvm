@@ -25,6 +25,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .shared import loads_shared
+
 RID = re.compile(r"^[0-9]{8}T[0-9]{12}Z-[0-9a-f]{12}$")
 PROGRESS_KEEP = 5  # daily runs whose chain of steps is kept (v0.26.2)
 
@@ -171,7 +173,7 @@ class RunStore:
         path = self.root / tenant / "runs" / f"{rid}.json.gz"
         if not path.exists():
             return None
-        return json.loads(gzip.decompress(path.read_bytes()))
+        return loads_shared(gzip.decompress(path.read_bytes()))
 
     # -- where the daily run is (v0.26.2) ---------------------------------------------------------
     def put_progress(self, tenant: str, entry: dict[str, Any], now: dt.datetime | None = None) -> dict[str, Any]:

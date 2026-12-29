@@ -14,10 +14,10 @@
 #
 #     include:
 #       - project: vulnops/ngvm
-#         ref: v0.37.1
+#         ref: v0.38.6
 #         file: templates/client-pipeline.yml
 #     variables:
-#       NGVM_REF: v0.19.0        # same version as the include
+#       NGVM_REF: v0.38.6        # same version as the include
 #
 # Jobs:
 #   push to the default branch     validate (profile and targets)
@@ -35,6 +35,8 @@
 #                            (nginx, traefik), NGVM_INTAKE_CLUSTER_ISSUER: its push endpoint (docs/collectors.md)
 #   NGVM_VERDICT_SERVICE  false: no decision service in the cluster (default true; docs/kubernetes.md)
 #   NGVM_VERDICT_MEMORY   memory limit of the decision service (default 2Gi, v0.23.18; docs/kubernetes.md)
+#   NGVM_K8S_DEADLINE     seconds a daily run may take before Kubernetes stops it (default 21600, v0.38.6)
+#   NGVM_VERDICT_MAX_MB   largest run the decision service accepts, uncompressed, in MB (default 1024, v0.38.6)
 #   NGVM_WATCH_MEMORY     memory limit of a watch passage (default 2Gi, v0.26.0), NGVM_WATCH_DEADLINE its
 #                            seconds (default 1800); NGVM_INTEL_SIZE the volume of the shared service's cache
 #   NGVM_WATCH_MAX_MB     largest inventory the watch service accepts, in MB (default 50, v0.23.18)
@@ -285,6 +287,10 @@ deploy-k8s:
         if [ -n "${NGVM_VERDICT_MEMORY:-}" ]; then
           if ! echo "$NGVM_VERDICT_MEMORY" | grep -qE '^[1-9][0-9]*(Mi|Gi)$'; then echo "NGVM_VERDICT_MEMORY: a size such as 3Gi or 2560Mi"; exit 1; fi
           VERDICT="$VERDICT --set-string verdict.resources.limits.memory=$NGVM_VERDICT_MEMORY"
+        fi
+        if [ -n "${NGVM_VERDICT_MAX_MB:-}" ]; then
+          if ! echo "$NGVM_VERDICT_MAX_MB" | grep -qE '^[1-9][0-9]*$'; then echo "NGVM_VERDICT_MAX_MB: a number of MB, such as 2048"; exit 1; fi
+          VERDICT="$VERDICT --set verdict.maxMb=$NGVM_VERDICT_MAX_MB"
         fi
       else
         echo "NGVM_VERDICT_SERVICE=false: no decision service"
@@ -575,6 +581,9 @@ deploy-k8s:
         *) echo "WARN NGVM_GRAFANA_URL: $NGVM_GRAFANA_URL is not an https:// address, left out" ;;
       esac
     - |
+      if [ -n "${NGVM_K8S_DEADLINE:-}" ] && ! echo "$NGVM_K8S_DEADLINE" | grep -qE '^[1-9][0-9]{2,5}$'; then
+        echo "NGVM_K8S_DEADLINE: a number of seconds, such as 28800"; exit 1
+      fi
       FILES="--set-file files.profile=$NGVM_PROFILE"
       if [ -f "$NGVM_TARGETS" ]; then FILES="$FILES --set-file files.targets=$NGVM_TARGETS"; fi
       if [ -f settings.yaml ]; then FILES="$FILES --set-file files.settings=settings.yaml"; fi
@@ -585,6 +594,7 @@ deploy-k8s:
         --set image.tag="$NGVM_REF" \
         --set secret.name=ngvm-tenant \
         --set daily.schedule="${NGVM_K8S_SCHEDULE:-45 5 * * *}" \
+        --set daily.activeDeadlineSeconds="${NGVM_K8S_DEADLINE:-21600}" \
         --set daily.suspend="${NGVM_K8S_SUSPEND:-false}" \
         --set watch.schedule="${NGVM_WATCH_SCHEDULE:-*/10 * * * *}" \
         $LINKS $PULL $FILES $INTAKE $VERDICT $DATABASE $CHAT $WATCH $DEVIDP $SIGNIN $DISPATCH $INTEL $OUT -f "$ENVF"

@@ -23,6 +23,9 @@ class PushError(RuntimeError):
         self.retry = retry
 
 
+COMPACT_ABOVE = 20 * 1000 * 1000  # bytes of triage.json above which it is sent without indentation
+
+
 def push(
     base_url: str,
     tenant: str,
@@ -35,6 +38,10 @@ def push(
     """Push one triage.json as written; its digest is the idempotency key, so a retry is harmless."""
     body = Path(triage_file).read_bytes()
     key = hashlib.sha256(body).hexdigest()
+    if len(body) > COMPACT_ABOVE:  # v0.38.6: the indentation off the wire, the key of the file as written
+        from .shared import compact
+
+        body = compact(body)
     content = gzip.compress(body, 6)
     size = f"{len(body) / 1e6:.0f} MB, {len(content) / 1e6:.1f} MB compressed"
     del body
