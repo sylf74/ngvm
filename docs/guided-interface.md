@@ -23,7 +23,8 @@ the run stopped before publishing its decisions, the page says that those shown 
 
 One CVE at a time, in four steps: **what happened** (the CVE record, when it was listed as exploited, the
 fix), **where it touches you** (each asset, how it is reached, its owner, its own decision), **why this
-decision** (the four questions of the SSVC tree with the source of each answer, then what the policy did),
+decision** (the four questions of the SSVC tree with the source of each answer, then each rule of the policy
+with what it did or why it did not, and what would change the decision; v0.38.0),
 **what to do** (the fixes the scanners reported, on which assets, by when). No workaround is proposed when
 no source gave one.
 

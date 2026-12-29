@@ -172,7 +172,10 @@ OPERATIONS: list[tuple[str, str, str, list[dict[str, Any]], str]] = [
         "the fixes, the due date (BOD 26-04) and, when the client has an SLA, its priority, the rule applied, "
         "the day it entered that priority and its SLA due date; `escalations` (v0.34.1): the rule of the "
         "policy that raised it above its SSVC outcome (BOD 26-04 delay, EPSS with its range), say it when "
-        "present. The id comes from search_decisions.",
+        "present. `explained` (v0.38.0): the decision step by step — the tree's inputs, the BOD 26-04 delay and "
+        "its inputs, each rule of the policy with its state (raised, not met, nothing to raise, off) — and "
+        "`changes`, the single input changes that would give another decision: use them to answer why, and "
+        "what would make it move. The id comes from search_decisions.",
         [_p("id", "Decision id from search_decisions"), _RUN],
         "decisions/{id}",
     ),

@@ -13,6 +13,8 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import quote, urlencode
 
+from ..explain import say_rule
+from ..explain import word as xword
 from ..policy import describe_escalation
 from .pages import Safe, badge, card, esc, kpi, shell, span, warn
 from .ssvcgraph import COLUMNS, path_of
@@ -260,6 +262,108 @@ def _assessed(label: str, a: Any) -> str:
     )
 
 
+STATE_CLASS = {"raised": "open", "applied": "", "not-met": "small", "nothing-to-raise": "small", "off": "small"}
+
+
+def _inputs_rows(inputs: list[dict[str, Any]]) -> str:
+    rows = ""
+    for i in inputs:
+        note = f" — {i['note']}" if i.get("note") else ""
+        guess = " " + badge("estimated", "controlled") if i.get("estimated") else ""
+        rows += (
+            f"<tr><td>{esc(xword('en', 'point.' + i['point']))}</td><td class='v'>{esc(i.get('value') or '—')}</td>"
+            f"<td>{esc(i.get('source') or '—')}{esc(note)}{guess}</td></tr>"
+        )
+    return rows
+
+
+def explained(x: dict[str, Any]) -> str:
+    """The decision step by step (v0.38.0): the tree and its inputs, the BOD 26-04 delay and its inputs,
+    each rule of the policy with its state (raised, not met, nothing to raise, off), then the decision."""
+    if not x or not x.get("rules"):
+        return ""
+    tree, bod = x["tree"], x["bod"]
+    head = "<tr><th>Input</th><th>Value</th><th>From</th></tr>"
+    steps = (
+        "<ol class='steps'>"
+        f"<li><b>The SSVC tree (CISA Coordinator)</b> gives <b>{esc(tree['outcome'])}</b> from its four inputs."
+        f"<table class='list'>{head}{_inputs_rows(tree['inputs'])}</table></li>"
+        f"<li><b>The BOD 26-04 delay</b> is <b>“{esc(bod['timeline'])}”</b>, from four inputs of its own."
+        f"<table class='list'>{head}{_inputs_rows(bod['inputs'])}</table></li>"
+        "<li><b>The policy of the tenant</b>, rule by rule, in this order:<table class='list'>"
+        "<tr><th>Rule</th><th>State</th><th>Why</th></tr>"
+    )
+    for r in x["rules"]:
+        steps += (
+            f"<tr><td>{esc(xword('en', 'rule.' + r['rule']))}</td>"
+            f"<td>{badge(xword('en', 'state.' + r['state']), STATE_CLASS.get(r['state'], ''))}</td>"
+            f"<td>{esc(say_rule(r))}</td></tr>"
+        )
+    level = x.get("decision", "")
+    steps += f"</table></li><li><b>The decision</b>: {badge(level, LEVEL_CLASS.get(level, ''))}</li></ol>"
+    notes = []
+    if not x.get("policy_known"):
+        notes.append(xword("en", "no_policy"))
+    if x.get("differs"):
+        notes.append(xword("en", "differs", other=x["differs"]))
+    said = "".join(f"<p class='note'>{esc(n)}</p>" for n in notes)
+    return "<h3>Why this decision, step by step</h3>" + said + steps
+
+
+def what_would_change(x: dict[str, Any]) -> str:
+    """The single changes of one input that would give another decision (v0.38.0)."""
+    if not x or not x.get("rules"):
+        return ""
+    found = x.get("changes") or []
+    if not found:
+        return (
+            "<h3>What would change it</h3><p class='note'>No change of a single input gives another decision: "
+            "it would take several at once.</p>"
+        )
+    rows = "".join(
+        f"<tr><td>{esc(xword('en', 'point.' + c['input']))}</td><td>{esc(str(c['from']))} → <b>{esc(c['to'])}</b></td>"
+        f"<td>{badge(c['decision'], LEVEL_CLASS.get(c['decision'], ''))}</td>"
+        f"<td>{esc(c['ssvc'])} · “{esc(c['bod'])}”</td><td>{esc(xword('en', 'nature.' + c['nature']))}</td></tr>"
+        for c in found
+    )
+    return (
+        "<h3>What would change it</h3><p class='note'>Each line changes one input and keeps the others; the decision "
+        "is computed again with the same tables and the same policy. An input of the CVE changes with the world, "
+        "one of the asset with what is known or done about it (a filtering device on the way in, declared, makes "
+        "an exposure controlled).</p><table class='list'><tr><th>Input</th><th>Change</th><th>Decision</th>"
+        f"<th>SSVC · BOD delay</th><th>About</th></tr>{rows}</table>"
+    )
+
+
+def reached(d: dict[str, Any]) -> str:
+    """How the asset is reached (v0.38.0, from the exposure path of v0.24.0), with the way to its paths."""
+    reach = d.get("reach") or {}
+    steps = reach.get("path") or []
+    asset = d.get("asset_id_full") or d.get("asset_id") or ""
+    if not steps:
+        if d.get("exposure_source") == "assumed":
+            return (
+                "<h3>How the asset is reached</h3><p class='note'>Its exposure is assumed: no path proves it. "
+                "Declare it, or let a scan or a firewall rule show it.</p>"
+            )
+        return ""
+    chain = " → ".join(
+        f"{esc(st.get('label') or st.get('node') or '')}"
+        + (f" <small>({esc(st['via'])})</small>" if st.get("via") else "")
+        for st in steps
+    )
+    more = []
+    if reach.get("attack_paths"):
+        more.append(f"on {reach['attack_paths']} attack path(s)")
+    if (reach.get("chokepoint") or {}).get("paths"):
+        more.append(f"a chokepoint: cutting here cuts {reach['chokepoint']['paths']} path(s)")
+    link = f"<a href='/paths?{esc(urlencode({'asset': asset}))}'>its paths, drawn →</a>" if asset else ""
+    return (
+        f"<h3>How the asset is reached</h3><p>{chain}</p>"
+        f"<p class='note'>{esc(' · '.join(more))}{' · ' if more and link else ''}{link}</p>"
+    )
+
+
 def _decision(d: dict[str, Any], graph: dict[str, Any]) -> str:
     level = d.get("delivery_decision", "")
     timing = d.get("timing") or {}
@@ -311,13 +415,24 @@ def _decision(d: dict[str, Any], graph: dict[str, Any]) -> str:
         + "<h3>Its path through the SSVC tree, over the run's</h3>"
         + svg(graph, path_of(d), link_level=False)
         + "<div class='cards'>"
-        + card("The inputs", "each value and where it comes from", inputs, grow="2 1 520px")
+        + (
+            ""
+            if (d.get("explained") or {}).get("rules")
+            else card("The inputs", "each value and where it comes from", inputs, grow="2 1 520px")
+        )
         + card("The decision", "", facts)
         + "</div><div class='cards'>"
-        + card("Why", "the delivery decision from the SSVC outcome", f"<ul>{reasons}</ul>" if reasons else "")
+        + (
+            ""
+            if d.get("explained", {}).get("rules")
+            else card("Why", "the delivery decision from the SSVC outcome", f"<ul>{reasons}</ul>" if reasons else "")
+        )
         + card("For review because", "", f"<ul>{review}</ul>" if review else "<p class='note'>not for review</p>")
         + card("What it cost", "", spent)
         + "</div>"
+        + explained(d.get("explained") or {})  # v0.38.0: the policy rule by rule, and what would change it
+        + reached(d)
+        + what_would_change(d.get("explained") or {})
         + _asset_attributes(d)
         + f"<h3>Rationale</h3><p>{esc(d.get('rationale'))}</p>"
         f"<p class='note'>{esc(d.get('rationale_source'))}</p>"
@@ -435,7 +550,10 @@ def decision_page(data: dict[str, Any]) -> str:
         )
     elif data.get("not_found"):
         body += f"<p class='note'>{esc(data['not_found'])}</p>"
-    footer = Safe("The decisions of the last run, from the decision service; nothing on this page is computed again")
+    footer = Safe(
+        "The decisions of the last run, from the decision service; only “What would change it” is computed, "
+        "with the run's tables and policy"
+    )
     return shell(f"NGVM decisions — {tenant}", head, body, footer, frame=data.get("frame"))
 
 

@@ -609,6 +609,10 @@
       "description": "Since v0.33.0: what went down since the previous run without a fix: kind decision (a finding out of ACT), exposure or mission (an asset carrying an exploited vulnerability); from, to, why",
       "items": {"type": "object", "required": ["kind", "asset", "name", "from", "to", "why"]}
     },
+    "policy": {
+      "type": "object",
+      "description": "v0.38.0: the policy the run applied (decision_mapping, bod_3_days_to_act, bod_14_days_min_attend, epss_attend_range, unknown_inputs, fuzzy_match_without_llm, review), to explain its decisions later"
+    },
     "undecided": {
       "type": "array",
       "items": {

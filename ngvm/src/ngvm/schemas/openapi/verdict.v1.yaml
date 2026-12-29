@@ -1022,6 +1022,38 @@ components:
               origin: {type: string}
               kind: {type: string}
               from: {type: string}
+        explained:
+          type: object
+          description: >-
+            Since v0.38.0: the decision step by step. `tree` (the SSVC outcome and its four inputs, each with
+            value, source, note, estimated), `bod` (the BOD 26-04 delay and its four inputs: in_kev, exposure,
+            automatable, technical_impact), `rules` (each rule of the run's policy in order: mapping, bod-3d,
+            bod-14d, epss, with state raised | applied | not-met | nothing-to-raise | off and what it read),
+            `decision`, `policy_known` (false for a run before v0.38.0, explained with the default policy),
+            `changes` (each change of one input that gives another decision: input, from, to, decision, ssvc,
+            bod, nature cve | asset | assessment, way up | down), `differs` when the policy does not give the
+            run's decision
+          required: [tree, bod, rules, decision, policy_known, changes]
+          properties:
+            tree: {type: object}
+            bod: {type: object}
+            rules:
+              type: array
+              items:
+                type: object
+                required: [rule, state]
+                properties:
+                  rule: {type: string, enum: [mapping, bod-3d, bod-14d, epss]}
+                  state: {type: string, enum: [raised, applied, not-met, nothing-to-raise, off]}
+            decision: {type: string}
+            policy_known: {type: boolean}
+            changes: {type: array, items: {type: object}}
+            differs: {type: string}
+        reach:
+          type: object
+          description: >-
+            Since v0.38.0: how the asset is reached, `path` (the steps of its exposure path: node, kind, label,
+            via, source, seen), `attack_paths` (how many paths it is on), `chokepoint`; absent when nothing is known
       additionalProperties: true
     Lifecycle:
       type: object

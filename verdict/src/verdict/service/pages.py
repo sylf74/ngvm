@@ -51,6 +51,7 @@ table.list{border-collapse:collapse;width:100%;background:#fff}
 .list th,.list td{border-bottom:1px solid #E4DCEB;padding:6px 8px;text-align:left;font-size:13px}
 .list th{background:#F1EAF6}
 .note{color:#555;font-size:13px}.warn{color:#8a1c14}
+ol.steps{padding-left:22px}ol.steps>li{margin:0 0 14px}ol.steps table.list{margin-top:6px}
 code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;background:#F1EAF6;padding:1px 4px}
 footer{color:#555;font-size:13px;margin-top:28px;border-top:1px solid #E4DCEB;padding-top:10px}
 @media(max-width:700px){main,.sub>div{padding-left:16px;padding-right:16px}}

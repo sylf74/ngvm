@@ -53,6 +53,7 @@ from ngvm.models import (
     exposure_value,
 )
 
+from .explain import policy_snapshot
 from .llm_tasks import assess_ssvc_inputs
 from .policy import Policy, delivery_decision, escalate
 from .rationale import llm_rationale, template_rationale
@@ -338,6 +339,7 @@ class Triage:
             not_affected=list(not_affected or []),
             errors=list(errors or []),
             llm_model=self.llm.model if self.llm else None,
+            policy=policy_snapshot(self.policy),  # v0.38.0: to explain its decisions later
         )
         scanner_cvss = scanner_metrics(findings)
         exploits = scanner_exploits(findings)  # v0.30.0: per client, never in the shared inputs

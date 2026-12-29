@@ -547,3 +547,6 @@ class TriageRun:
     # each accepts; the downgrades since the previous run (a security event each, never a correction)
     exceptions: list[dict[str, Any]] = field(default_factory=list)
     downgrades: list[dict[str, Any]] = field(default_factory=list)
+    # v0.38.0: the policy the run applied (decision mapping, rules, EPSS range), so that its decisions
+    # are explained later with the rules of that day ({} before v0.38.0).
+    policy: dict[str, Any] = field(default_factory=dict)

@@ -5,6 +5,30 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.38.0 — 2026-12-28
+
+**The decision explained.** A decision is the CISA Coordinator tree through the tenant's policy; the pages
+said which rule had raised a decision and nothing of the others, and the policy read as a black box.
+
+- **Each rule with its state.** The decision mapping, BOD 26-04 3 days → ACT, BOD 26-04 14 days → at least
+  ATTEND, EPSS → ATTEND, in their order, each *raised*, *applied*, *not met* (the delay is “60 days”, not 3;
+  EPSS below the range...), *nothing to raise* (met, but the decision was already as high) or *off* in the
+  tenant's policy. The BOD delay shows its own four inputs (in KEV, exposure, automatable, technical impact),
+  each with where it comes from and whether it is an estimate.
+- **What would change it.** Every change of one input that gives another decision, computed again with the
+  same tables and policy: an input of the CVE (exploitation, KEV, EPSS) changes with the world, one of the
+  asset (exposure, mission) with what is known or done about it — a filtering device on the way in, declared,
+  makes an exposure `controlled` —, an estimate (automatable, technical impact) with an analyst's correction.
+- **How the asset is reached**, its exposure path, beside the decision, with the way to its paths.
+- **The run keeps its policy** (`policy` in `triage.json`): its decisions are explained with the rules of
+  that day. A run before v0.38.0 is explained with the default policy, and says so.
+- On `/decision` ("Why this decision, step by step", "How the asset is reached", "What would change it"),
+  in the guided review's third step (the rules and the first changes up and down, English and French), in
+  `GET decisions/{id}` (`explained`, `reach`) and in the chat's `get_decision`.
+
+**Upgrade**: nothing to change. The explanation of the runs made before the upgrade uses the default policy
+(said on the page); the next run keeps its own.
+
 ## v0.37.2 — 2026-12-28
 
 Corrections found while setting up a second tenant (`ghc-tdp`) next to `lab` on the same cluster and the

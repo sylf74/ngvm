@@ -25,6 +25,7 @@ from typing import Any
 from urllib.parse import urlencode, urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from ngvm.ssvc import BOD_FR as ssvc_bod_fr
 from ngvm.theme import INTELLIGENCE
 
 from .pages import Safe, esc, shell
@@ -123,6 +124,8 @@ WORDS: dict[str, dict[str, str]] = {
         "pol_raised": "The policy raised it:", "pol_tree": "the tree alone said {ssvc}.",
         "pol_kept": "The policy changed nothing:", "pol_same": "the tree alone already said {ssvc}.",
         "delay": "Delay of BOD 26-04: {bod}.", "full": "The full decision",
+        "pol_rules": "The policy, rule by rule", "changes": "What would change it",
+        "changes_none": "No change of a single input gives another decision.",
         "do_fix": "Install {fix} on {assets}.", "do_nofix": "No fix is reported by your scanners. Follow the vendor's "
                   "advisory, and limit who can reach: {assets}.",
         "do_due": "Have it done by {day}.", "do_verify": "The next scan checks it: the decision closes by itself when "
@@ -215,6 +218,8 @@ WORDS: dict[str, dict[str, str]] = {
         "pol_raised": "La politique l'a relevée :", "pol_tree": "l'arbre seul disait {ssvc}.",
         "pol_kept": "La politique n'a rien changé :", "pol_same": "l'arbre seul disait déjà {ssvc}.",
         "delay": "Délai de la BOD 26-04 : {bod}.", "full": "La décision complète",
+        "pol_rules": "La politique, règle par règle", "changes": "Ce qui la ferait changer",
+        "changes_none": "Aucun changement d'une seule entrée ne donne une autre décision.",
         "do_fix": "Installer {fix} sur {assets}.", "do_nofix": "Vos scanners ne signalent aucun correctif. Suivez l'avis "
                   "de l'éditeur, et limitez qui peut atteindre : {assets}.",
         "do_due": "Le faire avant le {day}.", "do_verify": "Le prochain scan le vérifie : la décision se clôt "
@@ -297,6 +302,7 @@ li:first-child>.tab{padding-left:22px}.tab .num{width:28px;height:28px;font-size
 .why .q{font-size:12px;font-weight:700;letter-spacing:.8px;text-transform:uppercase}.why .a{font:700 23px var(--head);margin-top:8px}.why .f{font-size:13px;margin-top:8px;line-height:1.4}
 .why>li.end{flex:0 1 165px}.end div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:0 16px 16px 0;padding:18px}.end .q{text-transform:uppercase}.end .a{font-size:30px}
 .policy{margin-top:20px;padding:14px 18px;border-radius:12px;background:#FFF3E6;color:#6B3600;font-size:14px;line-height:1.5}
+ul.rules{margin:6px 0 0;padding-left:18px;font-size:14px;line-height:1.55}ul.rules li.raised{color:#6B3600}ul.rules li.off,ul.rules li.not-met,ul.rules li.nothing-to-raise{color:#555}
 .todo{margin:16px 0 0;padding-left:22px;font-size:16px;line-height:1.6;display:flex;flex-direction:column;gap:8px;overflow-wrap:anywhere}
 .foot-nav{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:14px}.foot-nav>div{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;flex:1 1 420px}
 details summary{list-style:none}details summary::-webkit-details-marker{display:none}details[open]{flex:1 1 100%}
@@ -802,13 +808,43 @@ def _why(g: dict[str, Any], lang: str) -> str:
     else:
         policy = f"<strong>{esc(word(lang, 'pol_kept'))}</strong> {esc(word(lang, 'pol_same', ssvc=ssvc))}"
     if d.get("bod_timeline"):
-        policy += f" {esc(word(lang, 'delay', bod=d['bod_timeline']))}"
+        bod = ssvc_bod_fr.get(d["bod_timeline"], d["bod_timeline"]) if lang == "fr" else d["bod_timeline"]
+        policy += f" {esc(word(lang, 'delay', bod=bod))}"
     full = f"/decision?{urlencode({'id': g['lead']})}"
     return (
         f"<h2>{esc(word(lang, 'why', level=g['level']))}</h2><p class='said' style='margin-top:6px'>"
         f"{esc(word(lang, 'why_lead'))} {esc(word(lang, 'why_for', asset=d.get('asset_id') or ''))}</p>"
         f"<ol class='arrows why'>{cells}</ol><p class='policy'>{policy}</p>"
-        f"<a class='more' href='{esc(full)}'>{esc(word(lang, 'full'))} →</a>"
+        + _rules(d.get("explained") or {}, lang)
+        + f"<a class='more' href='{esc(full)}'>{esc(word(lang, 'full'))} →</a>"
+    )
+
+
+def _rules(x: dict[str, Any], lang: str) -> str:
+    """v0.38.0: each rule of the policy with its state, and the few changes that would move the decision."""
+    from ..explain import say_change, say_rule
+    from ..explain import word as xword
+
+    if not x.get("rules"):
+        return ""
+    items = "".join(
+        f"<li class='{esc(r['state'])}'><b>{esc(xword(lang, 'rule.' + r['rule']))}</b> · "
+        f"{esc(xword(lang, 'state.' + r['state']))} — {esc(say_rule(r, lang))}</li>"
+        for r in x["rules"]
+    )
+    found = x.get("changes") or []
+    up = [c for c in found if c["way"] == "up"][:3]
+    down = [c for c in found if c["way"] == "down"][:3]
+    moves = "".join(f"<li>↑ {esc(say_change(c, lang))}</li>" for c in up)
+    moves += "".join(f"<li>↓ {esc(say_change(c, lang))}</li>" for c in down)
+    if not moves:
+        moves = f"<li>{esc(word(lang, 'changes_none'))}</li>"
+    notes = ""
+    if not x.get("policy_known"):
+        notes = f"<p class='said'>{esc(xword(lang, 'no_policy'))}</p>"
+    return (
+        f"<div class='cols'><div><h3>{esc(word(lang, 'pol_rules'))}</h3>{notes}<ul class='rules'>{items}</ul></div>"
+        f"<div><h3>{esc(word(lang, 'changes'))}</h3><ul class='rules'>{moves}</ul></div></div>"
     )
 
 
