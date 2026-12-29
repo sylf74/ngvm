@@ -1,0 +1,102 @@
+{
+ "machine": "2 vCPU, 7 GB, PostgreSQL 16.x on the same machine, local disk (3 GB/s written)",
+ "date": "2026-12-29",
+ "memory used at the peak, MB": 3285,
+ "disk used at the peak, MB": 22371,
+ "assets": 114155,
+ "collected rows, day 1": 57927786,
+ "load stage1: COPY": 8.31,
+ "load stage1: index and statistics": 13.72,
+ "run 1: batches planned": 4.37,
+ "run 1: decided, 2 workers": 284.47,
+ "run 1: closing": 0.0,
+ "run 1: closed": 0,
+ "run 1: counts": {
+  "batches": 1159,
+  "read": 51805509,
+  "opened": 51805509,
+  "changed": 0,
+  "gone": 0,
+  "new_act": 282458,
+  "batch_avg_s": 0.48,
+  "batch_max_s": 1.3,
+  "first_batch_s": 1.02
+ },
+ "run 1: findings per second": 182112,
+ "run 1: share of the new ACT out after 10/25/50 % of the time": [
+  0.458,
+  0.722,
+  0.816
+ ],
+ "run 1: WAL GB": 13.63,
+ "run 1: check of the whole": 131.05,
+ "run 1: missing, too many, wrong": [
+  0,
+  0,
+  0
+ ],
+ "load stage2: COPY": 8.71,
+ "load stage2: index and statistics": 15.1,
+ "run 2: batches planned": 4.47,
+ "run 2: decided, 2 workers": 161.08,
+ "run 2: closing": 24.25,
+ "run 2: closed": 459777,
+ "run 2: counts": {
+  "batches": 1159,
+  "read": 51906346,
+  "opened": 560614,
+  "changed": 830755,
+  "gone": 459777,
+  "new_act": 6364,
+  "batch_avg_s": 0.28,
+  "batch_max_s": 1.31,
+  "first_batch_s": 1.19
+ },
+ "run 2: findings per second": 322239,
+ "run 2: share of the new ACT out after 10/25/50 % of the time": [
+  0.131,
+  0.708,
+  0.899
+ ],
+ "run 2: WAL GB": 2.19,
+ "run 2: check of the whole": 136.38,
+ "run 2: missing, too many, wrong": [
+  0,
+  0,
+  0
+ ],
+ "settled by the CVE alone": 0.4251,
+ "settled by the CVE, TRACK whatever the context": 0.3741,
+ "settled by the CVE and the asset": 0.978,
+ "levels, contexts known": {
+  "ACT": 286335,
+  "ATTEND": 8046494,
+  "TRACK": 43573517
+ },
+ "levels, nothing known: worst case (open, high)": {
+  "ACT": 2862776,
+  "ATTEND": 29626900,
+  "TRACK": 19416670
+ },
+ "levels, exposure known, mission unknown": {
+  "ACT": 795403,
+  "ATTEND": 31694273,
+  "TRACK": 19416670
+ },
+ "reads, median ms": {
+  "levels, whole tenant (counters of the assets)": 12.1,
+  "levels, whole tenant (counted)": 3928.4,
+  "ACT by CVE, the 50 on most assets": 15.1,
+  "one asset, its findings": 0.6,
+  "one CVE on most assets, first 100": 71.1,
+  "one decision and what explains it": 0.2
+ },
+ "sizes": {
+  "finding": "3480 MB + 2335 MB",
+  "stage2": "2447 MB + 1742 MB",
+  "event": "12 MB + 0 bytes",
+  "asset": "16 MB + 7392 kB"
+ },
+ "a CVE enters the KEV: its findings decided again": 1.0,
+ "findings of that CVE": 18124
+}
