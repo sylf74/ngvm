@@ -56,7 +56,7 @@ def purge(path: str | Path, days: int, now: float | None = None) -> int:
                 for table, statement in DEPENDENTS:
                     if table in tables:
                         db.execute(statement.format(ids=marks), ids)
-                db.execute(f"DELETE FROM chat WHERE id IN ({marks})", ids)  # noqa: S608 - placeholders only
+                db.execute(f"DELETE FROM chat WHERE id IN ({marks})", ids)  # noqa: S608 - placeholders only  # nosec B608
             deleted += len(ids)
     finally:
         db.close()

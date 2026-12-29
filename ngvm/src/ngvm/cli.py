@@ -31,7 +31,8 @@ _CiLoader.add_multi_constructor("!", lambda loader, suffix, node: None)
 def check_ci(path: str | Path, environ=None) -> list[str]:
     """Problems of the pipeline file: the include `ref:` of the NGVM project must equal NGVM_REF."""
     environ = os.environ if environ is None else environ
-    data = yaml.load(Path(path).read_text(encoding="utf-8"), Loader=_CiLoader) or {}
+    # _CiLoader is a SafeLoader (GitLab's tags read as nothing).
+    data = yaml.load(Path(path).read_text(encoding="utf-8"), Loader=_CiLoader) or {}  # nosec B506
     project = env("PROJECT", "vulnops/ngvm", environ=environ)
     includes = data.get("include") or []
     includes = [includes] if isinstance(includes, dict) else includes

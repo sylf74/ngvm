@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import email.utils
 import re
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from typing import Any
+
+from defusedxml import ElementTree as SafeET
 
 REF_RE = re.compile(r"CERTFR-\d{4}-(?:ALE|AVI)-\d+")
 CVE_RE = re.compile(r"CVE-\d{4}-\d{4,}")
@@ -48,7 +49,7 @@ class Publication:
 def parse_feed(xml_text: str, kind: str) -> list[FeedItem]:
     if not xml_text.strip():
         return []
-    root = ET.fromstring(xml_text)
+    root = SafeET.fromstring(xml_text)  # v0.38.2: no entity expansion from a remote feed
     items = []
     for it in root.iter("item"):
         title = (it.findtext("title") or "").strip()

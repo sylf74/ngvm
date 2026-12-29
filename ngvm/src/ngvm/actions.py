@@ -129,7 +129,7 @@ class ActionStore:
         with self.db.tx(tenant) as conn:
             self._expire(conn, tenant, _now())
             r = conn.execute(
-                f"SELECT {', '.join(COLUMNS)} FROM actions.requests WHERE tenant = %s AND id = %s",  # noqa: S608
+                f"SELECT {', '.join(COLUMNS)} FROM actions.requests WHERE tenant = %s AND id = %s",  # noqa: S608  # nosec B608
                 (tenant, rid),
             ).fetchone()
         if r is None:
@@ -139,7 +139,7 @@ class ActionStore:
     def list(self, tenant: str, states: tuple[str, ...] = (), limit: int = 50) -> list[dict[str, Any]]:
         with self.db.tx(tenant) as conn:
             self._expire(conn, tenant, _now())
-            sql = f"SELECT {', '.join(COLUMNS)} FROM actions.requests WHERE tenant = %s"  # noqa: S608
+            sql = f"SELECT {', '.join(COLUMNS)} FROM actions.requests WHERE tenant = %s"  # noqa: S608  # nosec B608
             args: list[Any] = [tenant]
             if states:
                 sql += " AND state = ANY(%s)"
@@ -167,7 +167,7 @@ class ActionStore:
         with self.db.tx(tenant) as conn:
             self._expire(conn, tenant, now)
             rows = conn.execute(
-                f"UPDATE actions.requests SET state = 'taken', taken_at = %s WHERE tenant = %s "  # noqa: S608
+                f"UPDATE actions.requests SET state = 'taken', taken_at = %s WHERE tenant = %s "  # noqa: S608  # nosec B608
                 f"AND collector = %s AND state = 'confirmed' RETURNING {', '.join(COLUMNS)}",
                 (now, tenant, collector),
             ).fetchall()

@@ -5,6 +5,40 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.38.3 — 2026-12-29
+
+- **One pipeline per push again.** The jobs of `security` (v0.38.2) had `rules`, which made GitLab create a
+  merge request's pipeline beside the branch's, with the checks only, run twice. They no longer run in a
+  merge request's pipeline: the branch's pipeline, then `main`'s, run them, like the other jobs.
+- **`pip` itself upgraded**, in the job `deps` and in the images: the `pip` of the base image (25.0.1) carries
+  CVEs with a fix, which blocked `deps` on its first run. Each vulnerability is said once (pip-audit lists
+  it once per database).
+
+## v0.38.2 — 2026-12-29
+
+**NGVM's own security in its pipeline** ([`docs/security.md`](docs/security.md)). A stage `security`, one
+job per check, each switched on or off (`NGVM_SCAN_<CHECK>: "true" | "false"`) and blocking or reporting
+(`NGVM_SCAN_<CHECK>_MODE: block | report`; report is an allowed failure, orange):
+
+- `secrets`, Gitleaks over the whole history (block); `sast`, Bandit (report); `deps`, pip-audit, blocking
+  only on a CVE with a fixed version (block); `config`, Trivy on the charts and OpenTofu (report);
+  `checkmarx`, the Checkmarx One CLI with the company's credentials (off by default, report);
+- on a tag, `image-scan` after `images`: Trivy on the four images (a HIGH or CRITICAL CVE with a fix
+  blocks) and each one's **SBOM** (CycloneDX), kept a year.
+
+The tools' images are pinned and overridable (Harbor at work); Trivy's databases can be mirrored
+(`TRIVY_DB_REPOSITORY`…). The accepted findings are written down with why: `.gitleaksignore`,
+`# nosec` with its reason, `security/accepted.yaml` (with an `until`), `security/trivyignore`.
+
+- **The watch's feeds parsed with `defusedxml`** (RSS, Atom, CERT-FR): an entity expansion from a remote
+  feed no longer reaches the parser. The first finding of the SAST.
+- **The `sbom` connector fetches NGVM's own SBOMs** from GitLab (`gitlab: {url, project, token_file}`): those
+  of the last release, in place of the previous ones; NGVM then decides on its own images like on any
+  other asset.
+
+**Upgrade**: nothing to change in a tenant. In the code project, the checks run from the next push;
+Checkmarx once `NGVM_SCAN_CHECKMARX` and its `CX_*` variables are set.
+
 ## v0.38.1 — 2026-12-29
 
 - **Orca Security as a scanner** (`type: orca`, [`docs/orca.md`](docs/orca.md)): the cloud machines Orca

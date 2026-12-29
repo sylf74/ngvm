@@ -11,8 +11,12 @@
 #   images           on a tag (or by hand): one image per pillar into this project's registry
 #                    (Buildah, on the dedicated build runner)
 #   sync-product-docs on a tag (or by hand): copies docs/ into a product project, when configured
+#   security         v0.38.2, every push and merge request: one job per check, each switched on or
+#                    off by a variable (NGVM_SCAN_<CHECK>: "true" | "false"), each blocking or
+#                    reporting (NGVM_SCAN_<CHECK>_MODE: block | report; report = an allowed failure,
+#                    orange); image-scan on a tag, after images. docs/security.md.
 
-stages: [lint, test, examples, release]
+stages: [lint, test, examples, security, release, release-security]
 
 default:
   image: python:3.12-slim
@@ -21,6 +25,24 @@ default:
 
 variables:
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.pip-cache"
+  # v0.38.2: the security checks (docs/security.md). On or off, and blocking or reporting, each.
+  NGVM_SCAN_SECRETS: "true"
+  NGVM_SCAN_SECRETS_MODE: block
+  NGVM_SCAN_SAST: "true"
+  NGVM_SCAN_SAST_MODE: report
+  NGVM_SCAN_DEPS: "true"
+  NGVM_SCAN_DEPS_MODE: block
+  NGVM_SCAN_CONFIG: "true"
+  NGVM_SCAN_CONFIG_MODE: report
+  NGVM_SCAN_IMAGES: "true"
+  NGVM_SCAN_IMAGES_MODE: block
+  NGVM_SCAN_CHECKMARX: "false"  # needs the Checkmarx One credentials (CX_*), docs/security.md §4
+  NGVM_SCAN_CHECKMARX_MODE: report
+  # The tools' images, pinned (a tag like `latest` can be replaced under the same name: Trivy's
+  # was, in March 2026); at work through the registry's proxy (Harbor), by overriding these.
+  NGVM_GITLEAKS_IMAGE: docker.io/zricethezav/gitleaks:v8.24.3
+  NGVM_TRIVY_IMAGE: docker.io/aquasec/trivy:0.72.0
+  NGVM_CHECKMARX_IMAGE: docker.io/checkmarx/ast-cli:2.3.57
 
 .install: &install
   - pip install --quiet -r requirements-dev.txt
@@ -117,6 +139,95 @@ release:
 # container registry (CI_REGISTRY), or (v0.23.4) when NGVM_PUSH_REGISTRY names another one (Harbor):
 # NGVM_PUSH_IMAGE is the path of the images there, NGVM_PUSH_USER and NGVM_PUSH_PASSWORD a robot
 # account allowed to push (masked, protected). NGVM_PYTHON_IMAGE: the base image through a mirror.
+# -- security (v0.38.2) ---------------------------------------------------------------------------------
+# Not in a merge request's pipeline (v0.38.3): the branch's pipeline runs them already; a job with
+# `rules` matching there would make GitLab add a second pipeline, the checks twice.
+.security:
+  stage: security
+  needs: []
+  cache: []
+  allow_failure:
+    exit_codes: [3]  # mode report: findings as a warning (orange), the merge goes on
+
+secrets:
+  extends: .security
+  image: {name: $NGVM_GITLEAKS_IMAGE, entrypoint: [""]}
+  rules:
+    - if: $NGVM_SCAN_SECRETS == "true" && $CI_PIPELINE_SOURCE != "merge_request_event"
+  variables:
+    GIT_DEPTH: 0  # the whole history: a secret committed then removed is still in it
+  script:
+    - sh scripts/security/gate.sh "$NGVM_SCAN_SECRETS_MODE" gitleaks git . --redact --no-banner --exit-code 1 --report-format json --report-path gitleaks.json
+  artifacts:
+    when: always
+    paths: [gitleaks.json]
+    expire_in: 30 days
+
+sast:
+  extends: .security
+  rules:
+    - if: $NGVM_SCAN_SAST == "true" && $CI_PIPELINE_SOURCE != "merge_request_event"
+  script:
+    - pip install --quiet "bandit>=1.7"
+    - sh scripts/security/gate.sh "$NGVM_SCAN_SAST_MODE" bandit -q -c pyproject.toml -r ngvm/src via/src detect/src verdict/src dispatch/src -ll -ii -f screen
+  after_script:
+    - bandit -q -c pyproject.toml -r ngvm/src via/src detect/src verdict/src dispatch/src -ll -ii -f json -o bandit.json || true
+  artifacts:
+    when: always
+    paths: [bandit.json]
+    expire_in: 30 days
+
+deps:
+  extends: .security
+  rules:
+    - if: $NGVM_SCAN_DEPS == "true" && $CI_PIPELINE_SOURCE != "merge_request_event"
+  script:
+    - python -m pip install --quiet --upgrade pip  # the CI image's pip has CVEs of its own (v0.38.3)
+    - *install
+    - pip install --quiet "pip-audit>=2.7"
+    - pip-audit --skip-editable --progress-spinner off -f json -o pip-audit.json || true
+    - sh scripts/security/gate.sh "$NGVM_SCAN_DEPS_MODE" python scripts/security/pip_audit_gate.py pip-audit.json
+  artifacts:
+    when: always
+    paths: [pip-audit.json]
+    expire_in: 30 days
+
+config:
+  extends: .security
+  image: {name: $NGVM_TRIVY_IMAGE, entrypoint: [""]}
+  rules:
+    - if: $NGVM_SCAN_CONFIG == "true" && $CI_PIPELINE_SOURCE != "merge_request_event"
+  script:
+    - sh scripts/security/gate.sh "$NGVM_SCAN_CONFIG_MODE" trivy config --quiet --severity HIGH,CRITICAL --exit-code 1 --ignorefile security/trivyignore deploy/
+  after_script:
+    - trivy config --quiet --format json --output trivy-config.json --ignorefile security/trivyignore deploy/ || true
+  artifacts:
+    when: always
+    paths: [trivy-config.json]
+    expire_in: 30 days
+
+checkmarx:
+  extends: .security
+  image: {name: $NGVM_CHECKMARX_IMAGE, entrypoint: [""]}
+  rules:
+    - if: $NGVM_SCAN_CHECKMARX == "true" && $CI_PIPELINE_SOURCE != "merge_request_event"
+  script:
+    - |
+      if [ -z "${CX_APIKEY:-}" ] && [ -z "${CX_CLIENT_ID:-}" ]; then
+        echo "checkmarx: CX_APIKEY, or CX_CLIENT_ID and CX_CLIENT_SECRET (with CX_BASE_URI, CX_BASE_AUTH_URI, CX_TENANT), are needed"; exit 1
+      fi
+    - >-
+      sh scripts/security/gate.sh "$NGVM_SCAN_CHECKMARX_MODE"
+      /app/bin/cx scan create -s . --agent GitLab
+      --project-name "${CX_PROJECT_NAME:-$CI_PROJECT_PATH}" --branch "$CI_COMMIT_REF_NAME"
+      --scan-types "${CX_SCAN_TYPES:-sast,sca,iac-security}"
+      --report-format summaryConsole,json,sarif --output-path cx
+      --threshold "${CX_THRESHOLD:-sast-high=1;sca-high=1}"
+  artifacts:
+    when: always
+    paths: [cx/]
+    expire_in: 30 days
+
 images:
   stage: release
   tags: [build]
@@ -148,6 +259,39 @@ images:
   after_script:
     - buildah logout --all || true
     - buildah rmi --prune > /dev/null 2>&1 || true
+
+# v0.38.2: the published images scanned (OS and language packages; CVEs with a fix only, the
+# others in the report), and each one's SBOM (CycloneDX), kept as artifacts for a year: a tenant
+# can read them with the connector `sbom` (docs/security.md §5).
+image-scan:
+  stage: release-security
+  image: {name: $NGVM_TRIVY_IMAGE, entrypoint: [""]}
+  needs: [images]
+  rules:
+    - if: $NGVM_SCAN_IMAGES == "true" && ($CI_REGISTRY || $NGVM_PUSH_REGISTRY) && $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+  allow_failure:
+    exit_codes: [3]
+  cache: []
+  script:
+    - |
+      if [ -n "${NGVM_PUSH_REGISTRY:-}" ]; then
+        DEST="$NGVM_PUSH_IMAGE"; export TRIVY_USERNAME="$NGVM_PUSH_USER" TRIVY_PASSWORD="$NGVM_PUSH_PASSWORD"
+      else
+        DEST="$CI_REGISTRY_IMAGE"; export TRIVY_USERNAME="$CI_REGISTRY_USER" TRIVY_PASSWORD="$CI_REGISTRY_PASSWORD"
+      fi
+      mkdir -p sbom; rc=0
+      for p in via detect verdict dispatch; do
+        trivy image --quiet --format cyclonedx --output "sbom/ngvm-$p-$CI_COMMIT_TAG.cdx.json" "$DEST/$p:$CI_COMMIT_TAG"
+        trivy image --quiet --format json --output "sbom/ngvm-$p-$CI_COMMIT_TAG.trivy.json" "$DEST/$p:$CI_COMMIT_TAG"
+        trivy image --quiet --severity HIGH,CRITICAL --ignore-unfixed --ignorefile security/trivyignore --exit-code 1 "$DEST/$p:$CI_COMMIT_TAG" || rc=1
+      done
+      [ "$rc" -eq 0 ] && exit 0
+      [ "$NGVM_SCAN_IMAGES_MODE" = "report" ] && exit 3
+      exit 1
+  artifacts:
+    when: always
+    paths: [sbom/]
+    expire_in: 1 year
 
 # The documentation published where the other teams read it (docs/deployment.md, section 7):
 # docs/ copied into PRODUCT_DOCS_PATH of the project PRODUCT_DOCS_REPO, one way, replacing what is
