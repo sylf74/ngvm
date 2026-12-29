@@ -1,0 +1,8 @@
+# Gitleaks findings checked and accepted (v0.38.2): test values and documentation commands that
+# read a password from a file. One fingerprint per line: commit:file:rule:line.
+18397db7c33a278a307caf430cb3236b876f93f4:tests/test_v0273.py:generic-api-key:306
+1a25c4fe411c6c51d4426b5a5dde9e5b01b88ebb:docs/wazuh.md:curl-auth-user:35
+1a25c4fe411c6c51d4426b5a5dde9e5b01b88ebb:docs/wazuh.md:curl-auth-user:42
+6497431d127425f7c6642beb648b479ac3f49030:docs/wazuh.md:curl-auth-user:35
+6497431d127425f7c6642beb648b479ac3f49030:docs/wazuh.md:curl-auth-user:42
+b8e6640230d8f78587cadba720223b9c004d429a:tests/test_v0130.py:generic-api-key:21

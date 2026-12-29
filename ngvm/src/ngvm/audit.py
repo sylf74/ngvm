@@ -156,10 +156,10 @@ class AuditLog:
                 args.append(f"%{action}%")
             sql = " AND ".join(where)
             with self.db.tx(tenant) as conn:
-                total = conn.execute(f"SELECT count(*) FROM audit.entries WHERE {sql}", args).fetchone()[0]  # noqa: S608
+                total = conn.execute(f"SELECT count(*) FROM audit.entries WHERE {sql}", args).fetchone()[0]  # noqa: S608  # nosec B608
                 rows = conn.execute(
                     "SELECT at, actor, actor_kind, service, action, target, params, outcome, detail "  # noqa: S608
-                    f"FROM audit.entries WHERE {sql} ORDER BY at DESC, id DESC LIMIT %s OFFSET %s",
+                    f"FROM audit.entries WHERE {sql} ORDER BY at DESC, id DESC LIMIT %s OFFSET %s",  # nosec B608
                     [*args, limit, offset],
                 ).fetchall()
             keys = ("at", "actor", "actor_kind", "service", "action", "target", "params", "outcome", "detail")

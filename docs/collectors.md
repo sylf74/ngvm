@@ -230,6 +230,8 @@ connectors:
   #   assets:                              # optional: else the SBOM's subject, as an image
   #     - {file: billing.cdx.json, kind: host, name: app01.lab.example}
   #     - {file: shop.cdx.json, kind: image, name: registry.lab.example/shop:2.1, host: web01.lab.example}
+  #   gitlab:                              # v0.38.2: NGVM's own SBOMs, of its last release (docs/security.md §5)
+  #     {url: https://gitlab.lab.example, project: vulnops/ngvm, token_file: /etc/ngvm/collector/gitlab-sbom-token}
 ```
 
 A connector `itop` pushes the source `cmdb`, a connector `wazuh` the source `wazuh`, a connector

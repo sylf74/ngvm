@@ -111,10 +111,13 @@ class SbomConfig:
 
     directory: str
     assets: list[dict[str, str]] = field(default_factory=list)
+    # v0.38.2: the SBOMs of a release fetched from GitLab first (artifacts of a pipeline's job), into
+    # `directory`: {url, project, token_file, job: image-scan, ref: latest, ca_file}.
+    gitlab: dict[str, str] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any], where: str = "sbom") -> SbomConfig:
-        unknown = set(data) - {"directory", "assets", "name", "type"}
+        unknown = set(data) - {"directory", "assets", "name", "type", "gitlab"}
         if unknown:
             raise ValueError(f"{where}: unknown keys {sorted(unknown)}")
         if not data.get("directory"):
@@ -124,7 +127,79 @@ class SbomConfig:
             if not isinstance(a, dict) or not a.get("file") or a.get("kind", "image") not in ("host", "image"):
                 raise ValueError(f"{where}: each asset is {{file, kind: host|image, name}}")
             assets.append({k: str(v) for k, v in a.items()})
-        return cls(str(data["directory"]), assets)
+        gitlab = data.get("gitlab") or {}
+        if gitlab:
+            if not isinstance(gitlab, dict) or not all(gitlab.get(k) for k in ("url", "project", "token_file")):
+                raise ValueError(f"{where}: `gitlab` needs url, project and token_file")
+            if not str(gitlab["url"]).startswith("https://"):
+                raise ValueError(f"{where}: `gitlab.url` must be https")
+            unknown = set(gitlab) - {"url", "project", "token_file", "job", "ref", "ca_file"}
+            if unknown:
+                raise ValueError(f"{where}: `gitlab`: unknown keys {sorted(unknown)}")
+            gitlab = {k: str(v) for k, v in gitlab.items()}
+        return cls(str(data["directory"]), assets, gitlab)
+
+
+TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+FETCHED = ".fetched-from-gitlab"  # the files the last fetch wrote, removed by the next one
+MAX_ARCHIVE = 200 * 1024 * 1024
+
+
+def fetch_gitlab(cfg: SbomConfig, transport: Any = None, log=print) -> list[str]:  # noqa: ANN001
+    """The CycloneDX SBOMs of a release (the job `image-scan` of NGVM's tag pipeline, v0.38.2) into the
+    directory, in place of those of the previous fetch. `ref: latest` is the highest tag vX.Y.Z."""
+    import io
+    import zipfile
+    from urllib.parse import quote
+
+    import httpx
+
+    from ngvm import tls
+
+    g = cfg.gitlab
+    try:
+        token = Path(g["token_file"]).read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        raise ValueError(f"sbom: gitlab.token_file {g['token_file']}: {exc}") from exc
+    api = g["url"].rstrip("/") + "/api/v4/projects/" + quote(g["project"], safe="")
+    headers = {"PRIVATE-TOKEN": token}
+    with httpx.Client(timeout=120, verify=tls.verify(g.get("ca_file")), transport=transport) as http:
+        ref = g.get("ref") or "latest"
+        if ref == "latest":
+            r = http.get(api + "/repository/tags", params={"per_page": 100, "search": "^v"}, headers=headers)
+            if r.status_code >= 400:
+                raise ValueError(f"sbom: GitLab answered {r.status_code} to the list of tags (token, project?)")
+            tags = [t.get("name", "") for t in r.json() if TAG.match(str(t.get("name", "")))]
+            if not tags:
+                raise ValueError("sbom: no tag vX.Y.Z in the project")
+            ref = max(tags, key=lambda t: tuple(int(x) for x in TAG.match(t).groups()))
+        job = g.get("job") or "image-scan"
+        r = http.get(f"{api}/jobs/artifacts/{quote(ref, safe='')}/download", params={"job": job}, headers=headers)
+        if r.status_code == 404:
+            raise ValueError(f"sbom: no artifacts of the job {job} for {ref} (the job ran? its artifacts expired?)")
+        if r.status_code >= 400:
+            raise ValueError(f"sbom: GitLab answered {r.status_code} to the artifacts of {ref}")
+        if len(r.content) > MAX_ARCHIVE:
+            raise ValueError(f"sbom: the artifacts of {ref} are larger than {MAX_ARCHIVE // 1024 // 1024} MiB")
+    directory = Path(cfg.directory)
+    directory.mkdir(parents=True, exist_ok=True)
+    written = []
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        for info in z.infolist():
+            base = Path(info.filename).name  # never a path out of the directory
+            if not base.endswith(".cdx.json") or info.file_size > MAX_ARCHIVE or not NAME.match(base):
+                continue
+            (directory / base).write_bytes(z.read(info))
+            written.append(base)
+    if not written:
+        raise ValueError(f"sbom: the artifacts of {ref} hold no .cdx.json")
+    marker = directory / FETCHED
+    before = marker.read_text(encoding="utf-8").split() if marker.exists() else []
+    for old in set(before) - set(written):  # the images of the previous release: no longer the ones run
+        (directory / old).unlink(missing_ok=True)
+    marker.write_text("\n".join(sorted(written)) + "\n", encoding="utf-8")
+    log(f"sbom: {len(written)} SBOMs of {ref} fetched from {g['project']} (job {job})")
+    return written
 
 
 def read(cfg: SbomConfig, tenant: str, log=print) -> Detection:  # noqa: ANN001

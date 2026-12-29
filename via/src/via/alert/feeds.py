@@ -12,12 +12,15 @@ from __future__ import annotations
 import email.utils
 import html
 import re
-import xml.etree.ElementTree as ET
+
+# The types only: parsing goes through defusedxml (v0.38.2).
+import xml.etree.ElementTree as ET  # nosec B405
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import yaml
+from defusedxml import ElementTree as SafeET
 
 from via.intel.sources import SourceError, Sources
 
@@ -93,7 +96,7 @@ def parse_generic_feed(xml_text: str, source: Source) -> list[Publication]:
     """Items of an RSS 2.0, Atom or RSS 1.0 (RDF) feed, as publications of `source`."""
     if not xml_text.strip():
         return []
-    root = ET.fromstring(xml_text)
+    root = SafeET.fromstring(xml_text)  # v0.38.2: no entity expansion from a remote feed
     out = []
     for el in root.iter():
         if _local(el.tag) not in ("item", "entry"):

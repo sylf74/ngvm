@@ -434,7 +434,7 @@ class PgRunStore:
     def lifecycle(self, tenant: str, finding: str) -> dict[str, Any] | None:
         with self.db.tx(tenant) as conn:
             row = conn.execute(
-                f"SELECT {self._COLUMNS} FROM verdict.findings WHERE tenant = %s AND finding = %s",  # noqa: S608
+                f"SELECT {self._COLUMNS} FROM verdict.findings WHERE tenant = %s AND finding = %s",  # noqa: S608  # nosec B608
                 (tenant, finding),
             ).fetchone()
         return self._finding(row) if row else None
@@ -456,11 +456,11 @@ class PgRunStore:
         column = {"closed": "closed_at", "unverified": "unverified_since"}[state]
         with self.db.tx(tenant) as conn:
             total = conn.execute(
-                f"SELECT count(*) FROM verdict.findings WHERE {where}",  # noqa: S608 - fixed names
+                f"SELECT count(*) FROM verdict.findings WHERE {where}",  # noqa: S608 - fixed names  # nosec B608
                 params,
             ).fetchone()[0]
             rows = conn.execute(
-                f"SELECT {self._COLUMNS} FROM verdict.findings WHERE {where} "  # noqa: S608
+                f"SELECT {self._COLUMNS} FROM verdict.findings WHERE {where} "  # noqa: S608  # nosec B608
                 f"ORDER BY {column} DESC, finding LIMIT %s OFFSET %s",
                 (*params, limit, offset),
             ).fetchall()
@@ -494,7 +494,7 @@ class PgRunStore:
         where, params = self._where(tenant, state, since, until, assets)
         with self.db.tx(tenant) as conn:
             rows = conn.execute(
-                f"SELECT asset, level, count(*) FROM verdict.findings WHERE {where} "  # noqa: S608
+                f"SELECT asset, level, count(*) FROM verdict.findings WHERE {where} "  # noqa: S608  # nosec B608
                 "GROUP BY asset, level ORDER BY asset, level",
                 params,
             ).fetchall()

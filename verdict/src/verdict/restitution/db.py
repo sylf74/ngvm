@@ -299,7 +299,8 @@ def publish(
                 cols = ", ".join(RUN_COLUMNS)
                 marks = ", ".join(f"%({c})s" for c in RUN_COLUMNS)
                 run_id = conn.execute(
-                    f"INSERT INTO ngvm.runs ({cols}) VALUES ({marks}) RETURNING run_id", row
+                    f"INSERT INTO ngvm.runs ({cols}) VALUES ({marks}) RETURNING run_id",  # nosec B608
+                    row,
                 ).fetchone()[0]
                 with conn.cursor() as cur:
                     from psycopg.types.json import Jsonb
@@ -310,7 +311,7 @@ def publish(
                         for d in data.get("decisions", [])
                     ]  # fmt: skip
                     cur.executemany(
-                        f"INSERT INTO ngvm.decisions (run_id, tenant, {', '.join(DECISION_COLUMNS)}) "
+                        f"INSERT INTO ngvm.decisions (run_id, tenant, {', '.join(DECISION_COLUMNS)}) "  # nosec B608
                         f"VALUES (%s, %s, {', '.join(['%s'] * len(DECISION_COLUMNS))})",
                         decisions,
                     )
@@ -326,7 +327,7 @@ def publish(
                     cur.executemany(
                         "INSERT INTO ngvm.assets (run_id, tenant, asset, name, zone, exposure, owner, act, attend,"
                         " track, kind, scans, last_seen, cmdb_class, cmdb_status, criticality, coverage)"
-                        f" VALUES ({', '.join(['%s'] * 17)})",
+                        f" VALUES ({', '.join(['%s'] * 17)})",  # nosec B608
                         assets,
                     )
                     counts["assets"] = len(assets)
@@ -354,7 +355,7 @@ def publish(
                         for c in (data.get("coverage") or {}).get("assets", [])
                     ]  # fmt: skip
                     cur.executemany(
-                        f"INSERT INTO ngvm.coverage (run_id, tenant, {', '.join(COVERAGE_COLUMNS)})"
+                        f"INSERT INTO ngvm.coverage (run_id, tenant, {', '.join(COVERAGE_COLUMNS)})"  # nosec B608
                         f" VALUES ({', '.join(['%s'] * (len(COVERAGE_COLUMNS) + 2))})",
                         coverage,
                     )

@@ -1,0 +1,7 @@
+# Findings of the security checks accepted, each with why and until when (v0.38.2, docs/security.md).
+# Reviewed with every release; an entry past its `until` blocks again.
+deps:
+  []
+  # - id: CVE-2026-00000
+  #   why: the vulnerable function is not used by NGVM (checked in …)
+  #   until: 2027-03-31

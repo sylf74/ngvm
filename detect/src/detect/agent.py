@@ -131,6 +131,7 @@ from .orca import fetch as fetch_orca
 from .paths import PathsConfig, PathsError
 from .paths import fetch as fetch_paths
 from .sbom import SbomConfig
+from .sbom import fetch_gitlab as fetch_sbom_gitlab
 from .sbom import read as read_sbom
 from .scanners import load_dnf_file, load_trivy_file, merge
 from .sentinel import SentinelConfig, SentinelError
@@ -423,6 +424,8 @@ class SbomConnector:
     def run(self, tenant: str, work: Path, log: Callable[[str], None] = print) -> tuple[list[Detection], list[str]]:
         started = time.monotonic()
         try:
+            if self.config.gitlab:  # v0.38.2: the SBOMs of NGVM's last release, fetched first
+                fetch_sbom_gitlab(self.config, log=log)
             detection = read_sbom(self.config, tenant, log=log)
         except (OSError, ValueError) as exc:
             log(f"FAIL sbom [{self.name}]: {exc} ({time.monotonic() - started:.0f} s)")

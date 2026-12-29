@@ -13,3 +13,12 @@ known-first-party = ["ngvm", "via", "detect", "verdict", "dispatch"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# v0.38.2: the SAST of the pipeline (job `sast`, docs/security.md). Skipped, with why:
+#   B104 bind on all interfaces   the services listen in their containers, behind the ingress
+#   B101 assert                   invariants of the code, not checks of an input
+#   B105-B107 password strings    names of settings and files ("password_file"), never a value
+#   B404 B603 subprocess          fixed argument lists, never a shell (B602 stays on)
+[tool.bandit]
+exclude_dirs = ["tests", "scripts", ".venv", "output"]
+skips = ["B104", "B101", "B105", "B106", "B107", "B404", "B603"]
