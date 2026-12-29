@@ -174,11 +174,13 @@ def fetch_gitlab(cfg: SbomConfig, transport: Any = None, log=print) -> list[str]
                 raise ValueError("sbom: no tag vX.Y.Z in the project")
             ref = max(tags, key=lambda t: tuple(int(x) for x in TAG.match(t).groups()))
         job = g.get("job") or "image-scan"
-        r = http.get(f"{api}/jobs/artifacts/{quote(ref, safe='')}/download", params={"job": job}, headers=headers)
-        if r.status_code == 404:
+        found = _last_job(http, api, headers, ref, job)
+        if found is None:
             raise ValueError(f"sbom: no artifacts of the job {job} for {ref} (the job ran? its artifacts expired?)")
+        job_id, status = found
+        r = http.get(f"{api}/jobs/{job_id}/artifacts", headers=headers)
         if r.status_code >= 400:
-            raise ValueError(f"sbom: GitLab answered {r.status_code} to the artifacts of {ref}")
+            raise ValueError(f"sbom: GitLab answered {r.status_code} to the artifacts of {ref} (job {job_id})")
         if len(r.content) > MAX_ARCHIVE:
             raise ValueError(f"sbom: the artifacts of {ref} are larger than {MAX_ARCHIVE // 1024 // 1024} MiB")
     directory = Path(cfg.directory)
@@ -198,8 +200,37 @@ def fetch_gitlab(cfg: SbomConfig, transport: Any = None, log=print) -> list[str]
     for old in set(before) - set(written):  # the images of the previous release: no longer the ones run
         (directory / old).unlink(missing_ok=True)
     marker.write_text("\n".join(sorted(written)) + "\n", encoding="utf-8")
-    log(f"sbom: {len(written)} SBOMs of {ref} fetched from {g['project']} (job {job})")
+    said = "" if status == "success" else f", the job {status}: its check found something, docs/security.md §3"
+    log(f"sbom: {len(written)} SBOMs of {ref} fetched from {g['project']} (job {job} {job_id}{said})")
     return written
+
+
+def _last_job(http: Any, api: str, headers: dict[str, str], ref: str, job: str) -> tuple[int, str] | None:
+    """The last finished job `job` of the pipelines of `ref` that kept artifacts, whatever its status
+    (v0.38.4): the SBOMs describe the images pushed, a check that failed leaves them as true. GitLab's
+    `jobs/artifacts/<ref>/download` answers only for a pipeline that succeeded."""
+    from urllib.parse import quote
+
+    r = http.get(api + "/pipelines", params={"ref": ref, "order_by": "id", "sort": "desc", "per_page": 20},
+                 headers=headers)  # fmt: skip
+    if r.status_code >= 400:
+        raise ValueError(f"sbom: GitLab answered {r.status_code} to the pipelines of {ref} (token, project?)")
+    for pipeline in r.json():
+        jobs = http.get(f"{api}/pipelines/{quote(str(pipeline.get('id')), safe='')}/jobs", params={"per_page": 100},
+                        headers=headers)  # fmt: skip
+        if jobs.status_code >= 400:
+            continue
+        done = [
+            j
+            for j in jobs.json()
+            if j.get("name") == job
+            and j.get("status") in ("success", "failed")
+            and (j.get("artifacts_file") or any(a.get("file_type") == "archive" for a in j.get("artifacts") or []))
+        ]
+        if done:
+            last = max(done, key=lambda j: int(j.get("id", 0)))
+            return int(last["id"]), str(last["status"])
+    return None
 
 
 def read(cfg: SbomConfig, tenant: str, log=print) -> Detection:  # noqa: ANN001

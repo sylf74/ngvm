@@ -120,9 +120,16 @@ def test_the_sbom_connector_fetches_the_last_release(tmp_path) -> None:
     def answer(request: httpx.Request) -> httpx.Response:
         asked.append(request)
         assert request.headers["PRIVATE-TOKEN"] == "glpat-test"
-        if request.url.path.endswith("/repository/tags"):
+        path = request.url.path
+        if path.endswith("/repository/tags"):
             return httpx.Response(200, json=[{"name": "v0.38.10"}, {"name": "v0.38.9"}, {"name": "vnext"}])
-        tag = request.url.path.split("/artifacts/")[1].split("/")[0]
+        if path.endswith("/pipelines"):  # v0.38.4: the job of the tag's pipeline, then its artifacts
+            return httpx.Response(200, json=[{"id": int(request.url.params["ref"].split(".")[-1])}])
+        if path.endswith("/jobs"):
+            pid = int(path.split("/pipelines/")[1].split("/")[0])
+            return httpx.Response(200, json=[{"id": 7000 + pid, "name": "image-scan", "status": "success",
+                                              "artifacts_file": {"filename": "artifacts.zip"}}])  # fmt: skip
+        tag = f"v0.38.{int(path.split('/jobs/')[1].split('/')[0]) - 7000}"
         return httpx.Response(200, content=_zip({
             f"sbom/ngvm-detect-{tag}.cdx.json": _cdx(f"registry.example.org/ngvm/detect:{tag}"),
             f"sbom/ngvm-detect-{tag}.trivy.json": "{}",
@@ -133,8 +140,8 @@ def test_the_sbom_connector_fetches_the_last_release(tmp_path) -> None:
         "url": "https://gitlab.example.org", "project": "voc/ngvm/ngvm", "token_file": str(token)}})  # fmt: skip
     written = fetch_gitlab(cfg, httpx.MockTransport(answer), log=lambda _m: None)
     assert written == ["ngvm-detect-v0.38.10.cdx.json", "escape.cdx.json"]
-    assert "/projects/voc%2Fngvm%2Fngvm/jobs/artifacts/v0.38.10/download" in str(asked[1].url)
-    assert asked[1].url.params["job"] == "image-scan"
+    assert asked[1].url.params["ref"] == "v0.38.10"
+    assert "/projects/voc%2Fngvm%2Fngvm/jobs/7010/artifacts" in str(asked[3].url)
     assert not (tmp_path / "escape.cdx.json").exists()  # never out of the directory
     found = read(cfg, "lab", log=lambda _m: None)
     assert "registry.example.org/ngvm/detect:v0.38.10" in {o.name for o in found.observations}

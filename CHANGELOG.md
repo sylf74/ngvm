@@ -5,6 +5,19 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.38.4 — 2026-12-29
+
+- **setuptools upgraded in the images**, beside `pip`: the copy of the base image (70.3.0) carries
+  CVE-2025-47273 (fixed in 78.1.1), which blocked `image-scan` on the tag v0.38.3. The images of v0.38.3
+  run all the same (NGVM does not use `PackageIndex`, where the flaw lies); v0.38.4 makes the tag green.
+- **The `sbom` connector fetches the SBOMs of a tag whose `image-scan` failed.** GitLab serves "the
+  artifacts of a tag" only for a pipeline that succeeded; the connector now takes the last finished
+  `image-scan` job of the tag's pipelines, failed or not, and says so in its log. The SBOMs describe the
+  images pushed: a check that found something is when they matter most.
+
+**Upgrade:** `ref` and `NGVM_REF` to `v0.38.4`. A collector with an `sbom` connector reading GitLab takes
+the image `detect:v0.38.4`; its token (`read_api`) lists pipelines and jobs already.
+
 ## v0.38.3 — 2026-12-29
 
 - **One pipeline per push again.** The jobs of `security` (v0.38.2) had `rules`, which made GitLab create a

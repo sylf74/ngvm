@@ -81,7 +81,8 @@ summary and the SARIF as artifacts. The job uses the Checkmarx One CLI (`cx`): a
 
 The SBOMs of a release are artifacts of `image-scan`. The connector `sbom` of a collector fetches
 those of the last release (the highest tag vX.Y.Z) before reading its directory, in place of those
-of the previous release; the daily run matches their libraries against OSV, and NGVM decides on its
+of the previous release. It takes the tag's last finished `image-scan` job, failed or not (v0.38.4): the
+SBOMs describe the images pushed even when the check blocked the release; the daily run matches their libraries against OSV, and NGVM decides on its
 own images like on any other asset (kind `image`, named `<registry>/<pillar>:<tag>`):
 
 ```yaml
