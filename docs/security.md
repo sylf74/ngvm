@@ -46,13 +46,19 @@ repository, and reviewed at each release.
 | `secrets` | `.gitleaksignore` | the finding's fingerprint (`commit:file:rule:line`, in `gitleaks.json`) |
 | `sast` | the line itself | `# nosec B608` at the end of the line, the reason in a comment just above (or in a `noqa` beside it); a whole rule in `[tool.bandit]` of `pyproject.toml`, with its reason |
 | `deps` | `security/accepted.yaml` | `{id, why, until}`: blocks again once `until` has passed |
-| `config`, `image-scan` | `security/trivyignore` | the id (`AVD-…`, `CVE-…`), why in a comment above it |
+| `config` | `security/trivyignore` | the id (`AVD-…`, `CVE-…`), why in a comment above it |
+| `image-scan` | `security/trivyignore-images.yaml` | `{id, purls, statement, expired_at}`: only the package named, blocks again after `expired_at` (v0.38.5) |
 
 The first batch, v0.38.2: 6 Gitleaks findings, all test values and documentation commands that read a
 password from a file (accepted); Bandit: the parsers of the watch's feeds (RSS, Atom, CERT-FR) moved
 to `defusedxml` (an entity expansion from a remote feed), the SQL built from fixed column names with
 bound values marked, the rest of its rules skipped with their reasons; pip-audit: one CVE without a
 fix (reported).
+
+v0.38.5: on the images, CVE-2025-47273 on `pkg:pypi/setuptools@70.3.0` — not an installed setuptools but
+the `pkg_resources` pip vendors from it, declared in pip's own SBOM (`pip/_vendor/bom.cdx.json`), which Trivy
+reads; the flaw is in `package_index`, not vendored. Accepted until 30 June 2027. The `sbom` connector
+brings the same entry into NGVM, which decides on it like on any other: accept it there too.
 
 ## 3. On a tag
 

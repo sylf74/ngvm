@@ -283,7 +283,7 @@ image-scan:
       for p in via detect verdict dispatch; do
         trivy image --quiet --format cyclonedx --output "sbom/ngvm-$p-$CI_COMMIT_TAG.cdx.json" "$DEST/$p:$CI_COMMIT_TAG"
         trivy image --quiet --format json --output "sbom/ngvm-$p-$CI_COMMIT_TAG.trivy.json" "$DEST/$p:$CI_COMMIT_TAG"
-        trivy image --quiet --severity HIGH,CRITICAL --ignore-unfixed --ignorefile security/trivyignore --exit-code 1 "$DEST/$p:$CI_COMMIT_TAG" || rc=1
+        trivy image --quiet --severity HIGH,CRITICAL --ignore-unfixed --ignorefile security/trivyignore-images.yaml --exit-code 1 "$DEST/$p:$CI_COMMIT_TAG" || rc=1
       done
       [ "$rc" -eq 0 ] && exit 0
       [ "$NGVM_SCAN_IMAGES_MODE" = "report" ] && exit 3

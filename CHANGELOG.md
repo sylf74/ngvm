@@ -5,6 +5,18 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.38.5 — 2026-12-29
+
+- **The tag's `image-scan` green again.** Trivy still found setuptools 70.3.0 in the images after v0.38.4
+  upgraded it: not an installed copy but the `pkg_resources` that pip 26 vendors from it, declared in pip's
+  own SBOM (`pip/_vendor/bom.cdx.json`). CVE-2025-47273 lies in `package_index`, which pip does not vendor:
+  accepted, for that package only (`pkg:pypi/setuptools@70.3.0`) and until 30 June 2027.
+- **The images' accepted findings in `security/trivyignore-images.yaml`**, each with the packages it covers,
+  why, and a date after which it blocks again; `config` keeps `security/trivyignore`.
+
+**Upgrade:** `ref` and `NGVM_REF` to `v0.38.5`. The `sbom` connector brings the same entry into NGVM, which
+decides on it like on any other finding: accept it there too.
+
 ## v0.38.4 — 2026-12-29
 
 - **setuptools upgraded in the images**, beside `pip`: the copy of the base image (70.3.0) carries
