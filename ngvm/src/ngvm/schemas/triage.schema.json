@@ -613,6 +613,11 @@
       "type": "object",
       "description": "v0.38.0: the policy the run applied (decision_mapping, bod_3_days_to_act, bod_14_days_min_attend, epss_attend_range, unknown_inputs, fuzzy_match_without_llm, review), to explain its decisions later"
     },
+    "epss_raised": {
+      "type": "array",
+      "items": {"type": "string"},
+      "description": "v0.39.0: the CVEs whose EPSS raises a TRACK to ATTEND in this run (above the policy's range, or inside it and raised before): the next run reads it for the range"
+    },
     "undecided": {
       "type": "array",
       "items": {

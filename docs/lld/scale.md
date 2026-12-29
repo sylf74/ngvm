@@ -2,7 +2,7 @@
 
 | Item | Value |
 | --- | --- |
-| Status | Proposed (v0.39 line). Nothing of it is in the product yet; a prototype is measured (§2) |
+| Status | Step 1 built in v0.39.0 (§10): the engine beside the present one, compared. The rest is proposed; a prototype is measured (§2) |
 | Changes | Pillar 3 first (`verdict`), then the push of pillar 2 (`detect`) and the reading of pillar 4 (`dispatch`) |
 | Read with | [`triage-prioritization.md`](triage-prioritization.md) §4 (decision), §5 (exposure), §15.8 (history) |
 | Prototype | [`prototypes/scale/`](../../prototypes/scale/README.md) |
@@ -133,9 +133,9 @@ Not in the table, and added to `review` per finding: a version not confirmed, a 
 a TRACK, an attack path (§4.5 and §5.6 of the triage LLD). An accepted risk leaves the level as it is and
 takes the finding out of the lists.
 
-**One behaviour changes: the EPSS range (v0.34.1).** Inside the range, a finding keeps the raise of the
-previous run. Its state would move from the finding to the CVE. Today, a CVE inside the range can be ATTEND
-on a machine seen before and TRACK on an identical machine seen since; with the state on the CVE, both are ATTEND.
+**One behaviour changed, in both engines: the EPSS range (agreed on 29 December, v0.39.0).** Inside the range, the
+raise of the previous run is kept. This state was the finding's: a CVE inside the range could be ATTEND on a machine
+seen before and TRACK on an identical machine seen since. It is the CVE's now: both are ATTEND.
 
 **Explanation.** v0.38.0's page is computed from `vec`, `ctx`, the policy and the sources of the CVE and of
 the asset. It is no longer stored: 0.2 ms to read the values. The template rationale is written on demand;
@@ -273,11 +273,20 @@ Each step is a version that can be deployed, and small tenants see no change unt
 
 | Step | Content | Accepted when |
 | --- | --- | --- |
-| 1 | The tables, the stage, the table of the decisions, the workers; `NGVM_ENGINE=files\|both\|database`. With `both`, the database engine runs beside the present one and the differences are listed | `ghc-tdp` (184,000 findings): no difference over several runs, except the EPSS range |
+| 1 | The tables, the stage, the table of the decisions, the workers; `NGVM_ENGINE=files\|both\|database`. With `both`, the database engine runs beside the present one and the differences are listed | No difference over several runs of the largest tenant (184,000 findings) |
 | 2 | The pages, the chat and the contract `verdict.v1` read the tables | `ghc-tdp` on `database`, its memory back under 1 GB |
 | 3 | Outbox, dispatch per fix and owner, closing with its guard, decisions between two runs | A KEV of the day gives its tickets without a run |
 | 4 | Virtual patches on the machine (Trend), then local and edge firewalls, then paths and WAF | A finding covered by a Trend rule in `prevent` changes level, one in `detect` does not, and the page says why |
 | 5 | Rapid7's bulk export, then the other sources | A first real load of the large tenant |
+
+**Step 1 as built (v0.39.0)**, `verdict/src/verdict/engine/`: `codes.py` (the table), `schema.py` (migration 5 of the
+schema `verdict`), `run.py`; called by `verdict run --engine both` (`NGVM_ENGINE`) once the file engine has written
+its files. Tables: `engine_run`, `engine_policy`, `decision_rule`, `cve_input`, `asset_context`, `finding_state`,
+`finding_event`, `batch`. The inputs are the run's, in memory; each finding is staged with the file engine's level,
+review and BOD delay, read by the comparison only. What it leaves for later: `NGVM_ENGINE=database` (refused: no
+page reads the tables), closing (a finding no longer read is marked `absent_run`, in one statement at the end rather
+than batch by batch), sources and details of a finding, paths, controls, outbox. A run killed is done again whole; what
+it had committed is found unchanged. One run per tenant at a time, by an advisory lock.
 
 ## 11. Infrastructure
 
@@ -289,13 +298,16 @@ local SSD. The working nodes of 16 GB also carry the other tenants.
 
 ## 12. To settle
 
+Agreed on 29 December: production or development comes from the CMDB and from the tools (tags of the scanners, the
+cloud and the EDR, zones of the firewalls); the state of the EPSS range is the CVE's. Put off, because the answer
+changes from one client to the next: which Trend modules, which edge firewalls. The connectors of §6 are therefore
+options per tenant, and a client with none of them keeps the decisions of today.
+
 | Question | Why it matters | Proposal |
 | --- | --- | --- |
 | Which proof lowers an ACT on an exploited CVE? | The first rule that lowers a level | A Trend rule in `prevent` on the machine, or a tested control on the path (§6) |
 | Which Trend modules, and does the API give the mitigation state per machine and CVE? | One call per machine, or one export | Server & Workload Protection first: its rules carry the CVEs |
 | Which edge firewalls, and who gives their rules? | One connector per vendor or per manager | The manager's read-only API, or an export of the rules |
-| Where does production or development come from? | It moves the mission, so a large part of the ACT | CMDB first, then cloud and scanner tags, then names |
 | Unit of the tickets | 289,000 ACT here | One per fix and owner |
-| State of the EPSS range on the CVE | The only difference with the present decisions | Yes |
 | Real mix of the large tenant: assets, distinct CVEs, share exposed, changes a day | The volumes of §3 are invented | An export of counts, without names |
 | Does `lastRemoved` also cover an asset deleted from Rapid7? | Its findings would stay `unverified` for ever | To check on a first export |

@@ -55,7 +55,7 @@ from ngvm.models import (
 
 from .explain import policy_snapshot
 from .llm_tasks import assess_ssvc_inputs
-from .policy import Policy, delivery_decision, escalate
+from .policy import Policy, delivery_decision, epss_raises, escalate
 from .rationale import llm_rationale, template_rationale
 
 
@@ -217,8 +217,9 @@ class Triage:
         self.llm_errors_in_row = 0
         self.llm_timeouts = 0  # questions not answered in time in this run (v0.28.0)
         self.llm_stopped: str | None = None  # why the LLM is no longer used in this run
-        # v0.34.1: the findings EPSS had raised in the previous run (finding ids): inside the range
-        # they keep the raise (hysteresis); set by `verdict run` from the previous triage.json.
+        # v0.34.1: inside its range EPSS keeps the raise of the previous run (hysteresis). v0.39.0: the
+        # state is the CVE's, no longer each finding's: two machines alike get the same decision. The CVE
+        # ids raised at the previous run, set by `verdict run` from the previous triage.json.
         self.epss_held: set[str] = set()
         self._inputs: dict[str, CveInputs] = {}
         self._decisions: dict[tuple, str] = {}
@@ -373,6 +374,11 @@ class Triage:
             if cve not in known:
                 run.errors.append({"cve": cve, "error": f"no vulnerability record for {n} finding(s)"})
 
+        # v0.39.0: the CVEs EPSS raises, kept for the next run; one without a record this time stays as it was
+        run.epss_raised = sorted(
+            {c for c, r in records.items() if epss_raises(r.epss, self.policy, c in self.epss_held)}
+            | (self.epss_held & missing.keys())
+        )
         run.assets = [run_asset(a) for a in sorted(assets.values(), key=lambda a: a.id)]
         phase = time.perf_counter()
         self._llm_rationales(run.rows)
@@ -418,7 +424,7 @@ class Triage:
             inputs.exploitation.value, inputs.automatable.value, inputs.technical_impact.value, mwi
         )
         bod = ssvc.bod_timeline(record.in_kev, exposed, inputs.automatable.value, inputs.technical_impact.value)
-        held = (finding.id or f"{record.cve_id}@{asset.id}") in self.epss_held
+        held = record.cve_id in self.epss_held
         delivery, reasons, escalations = escalate(decision, bod, record.epss, self.policy, held)
         origin = {"worst case": "worst case", "client default": "client's default assumption"}
         assumptions = [
@@ -494,12 +500,12 @@ class Triage:
         return row
 
     def _delivery(self, exploitation: str, automatable: str, impact: str, mwi: str, kev: bool, exposed: bool,
-                  epss: float | None) -> str:  # fmt: skip
-        key = (exploitation, automatable, impact, mwi, kev, exposed, epss)
+                  epss: float | None, held: bool) -> str:  # fmt: skip
+        key = (exploitation, automatable, impact, mwi, kev, exposed, epss, held)
         if key not in self._decisions:
             decision = ssvc.coordinator_decision(exploitation, automatable, impact, mwi)
             bod = ssvc.bod_timeline(kev, exposed, automatable, impact)
-            self._decisions[key] = delivery_decision(decision, bod, epss, self.policy)[0]  # no hysteresis here
+            self._decisions[key] = delivery_decision(decision, bod, epss, self.policy, held)[0]
         return self._decisions[key]
 
     def _decisive(self, inputs: CveInputs, record: VulnRecord, exposure, mission, wellbeing, mwi: str,
@@ -517,8 +523,9 @@ class Triage:
         )
         exposures = {True, False} if exposure.assumed else {exposed}
         mwis = {"low", "medium", "high"} if (mission.assumed or wellbeing.assumed) else {mwi}
+        held = record.cve_id in self.epss_held
         seen = {
-            self._delivery(e, a, t, m, record.in_kev, x, record.epss)
+            self._delivery(e, a, t, m, record.in_kev, x, record.epss, held)
             for e in exploitation for a in automatable for t in impact for m in mwis for x in exposures
         }  # fmt: skip
         return len(seen) > 1

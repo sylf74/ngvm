@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LicenseRef-ngvm-proprietary
-"""The table of `codes.py` against the product: every combination a record and an asset can really have
+"""The table of `verdict.engine.codes` against the product: every combination a record and an asset can really have
 goes through `Triage.run`, and its level, its BOD delay and its request for a review are compared. Also the
 rate of `Triage.run` on this machine, the base of comparison of `bench.py`."""
 
@@ -8,8 +8,6 @@ from __future__ import annotations
 import sys
 import time
 from itertools import product
-
-import codes
 
 from ngvm.config import Settings
 from ngvm.models import (
@@ -22,6 +20,7 @@ from ngvm.models import (
     Match,
     VulnRecord,
 )
+from verdict.engine import codes
 from verdict.policy import LEVELS
 from verdict.triage import CveInputs, Triage
 

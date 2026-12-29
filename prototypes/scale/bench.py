@@ -20,10 +20,10 @@ import signal
 import time
 from pathlib import Path
 
-import codes
 import psycopg
 
 from ngvm.db import rls
+from verdict.engine import codes
 
 HERE = Path(__file__).parent
 TENANT = "big"

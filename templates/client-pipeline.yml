@@ -14,10 +14,10 @@
 #
 #     include:
 #       - project: vulnops/ngvm
-#         ref: v0.38.6
+#         ref: v0.39.0
 #         file: templates/client-pipeline.yml
 #     variables:
-#       NGVM_REF: v0.38.6        # same version as the include
+#       NGVM_REF: v0.39.0        # same version as the include
 #
 # Jobs:
 #   push to the default branch     validate (profile and targets)
@@ -37,6 +37,8 @@
 #   NGVM_VERDICT_MEMORY   memory limit of the decision service (default 2Gi, v0.23.18; docs/kubernetes.md)
 #   NGVM_K8S_DEADLINE     seconds a daily run may take before Kubernetes stops it (default 21600, v0.38.6)
 #   NGVM_VERDICT_MAX_MB   largest run the decision service accepts, uncompressed, in MB (default 1024, v0.38.6)
+#   NGVM_ENGINE           files (default); both: the daily run is decided by the tenant's database too and compared
+#                            (v0.39.0, needs NGVM_DATABASE=true; docs/kubernetes.md)
 #   NGVM_WATCH_MEMORY     memory limit of a watch passage (default 2Gi, v0.26.0), NGVM_WATCH_DEADLINE its
 #                            seconds (default 1800); NGVM_INTEL_SIZE the volume of the shared service's cache
 #   NGVM_WATCH_MAX_MB     largest inventory the watch service accepts, in MB (default 50, v0.23.18)
@@ -292,6 +294,13 @@ deploy-k8s:
           if ! echo "$NGVM_VERDICT_MAX_MB" | grep -qE '^[1-9][0-9]*$'; then echo "NGVM_VERDICT_MAX_MB: a number of MB, such as 2048"; exit 1; fi
           VERDICT="$VERDICT --set verdict.maxMb=$NGVM_VERDICT_MAX_MB"
         fi
+        case "${NGVM_ENGINE:-files}" in
+          files) ;;
+          both)
+            if [ "${NGVM_DATABASE:-false}" != "true" ]; then echo "NGVM_ENGINE=both needs the tenant's database (NGVM_DATABASE=true)"; exit 1; fi
+            VERDICT="$VERDICT --set verdict.engine=both" ;;
+          *) echo "NGVM_ENGINE: files or both"; exit 1 ;;
+        esac
       else
         echo "NGVM_VERDICT_SERVICE=false: no decision service"
       fi

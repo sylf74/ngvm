@@ -15,9 +15,8 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-import codes
-
 from ngvm.config import Settings
+from verdict.engine import codes
 from verdict.triage import Triage
 from via.intel.record import parse_record
 

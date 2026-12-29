@@ -385,10 +385,12 @@ held or not) and checks that the decision is never below the outcome's CISA mapp
 **EPSS range (v0.34.1).** EPSS is computed again every day by FIRST and goes down as well as up; a
 single threshold made a finding near it move between TRACK and ATTEND from one run to the next. The
 range `[low, high]` is a hysteresis: EPSS ≥ high raises a TRACK to ATTEND; low ≤ EPSS < high keeps
-the state of the previous run (raised if the previous run had raised it: `verdict run` reads the
-previous `triage.json`, its `escalations`, or for a run before v0.34.1 its reasons); EPSS < low does
-not raise, and a raise withdrawn is a downgrade of kind `epss` (§5.8). A new finding inside the
-range is not raised. One number is a range of width 0 (the threshold of earlier versions, still
+the state of the previous run (raised if the previous run had raised it); EPSS < low does
+not raise, and a raise withdrawn is a downgrade of kind `epss` (§5.8). Since v0.39.0 this state is the
+**CVE's**, for every finding of the tenant: a machine found while the CVE is inside the range is decided
+as the machines seen before (until then it stayed TRACK beside identical ones at ATTEND). The run lists the
+CVEs raised (`triage.json`, `epss_raised`), and `verdict run` reads the list of the previous run; from a
+run before v0.39.0, the CVEs with one finding at least that EPSS had raised. One number is a range of width 0 (the threshold of earlier versions, still
 read from `epss_attend_threshold`); `null` and EPSS never changes a decision. Validated at start:
 0 ≤ low ≤ high ≤ 1.
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LicenseRef-ngvm-proprietary
-"""The decision as a table (prototype of docs/lld/scale.md §5): every combination of a CVE's inputs
-(`vec`) and of a finding's context (`ctx`), decided once by the product's own SSVC tables and policy."""
+"""The decision as a table (v0.39.0, docs/lld/scale.md §5): every combination of a CVE's inputs (`vec`)
+and of a finding's context (`ctx`), decided once by the SSVC tables and the policy of the tenant."""
 
 from __future__ import annotations
 
@@ -8,7 +8,8 @@ from itertools import product
 from typing import NamedTuple
 
 from ngvm import ssvc
-from verdict.policy import LEVELS, Policy, escalate
+
+from ..policy import LEVELS, Policy, escalate
 
 EXPLOITATION = ("none", "poc", "active")
 AUTOMATABLE = ("no", "yes")

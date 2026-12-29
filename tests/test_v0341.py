@@ -375,7 +375,7 @@ def test_the_previous_run_s_raises_are_read_from_its_escalations_or_its_reasons(
             {"cve_id": "CVE-2026-0003", "asset_id": "a", "finding_id": "f3", "reasons": ["raised to ACT: BOD"]},
         ]
     }  # fmt: skip
-    assert epss_held(doc) == {"f1", "f2"}
+    assert epss_held(doc) == {"CVE-2026-0001", "CVE-2026-0002"}  # v0.39.0: the state is the CVE's
     assert epss_held(None) == set()
 
 

@@ -5,8 +5,7 @@ package imports it, no image holds it.
 
 | File | What |
 | --- | --- |
-| `codes.py` | The decision as a table, computed by the product's SSVC tables and policy |
-| `check_table.py` | That table against `Triage.run`, and the rate of `Triage.run` on this machine |
+| `check_table.py` | The table of the decisions (`verdict.engine.codes`, in the product since v0.39.0) against `Triage.run`, and the rate of `Triage.run` on this machine |
 | `schema.sql`, `bench.py` | The run: load, batches, workers, next day with a worker killed, closing, reads |
 | `vectors.py`, `vectors.json` | The SSVC inputs of CISA's public Vulnrichment, counted per vendor |
 | `results-50m.json` | The run of 29 December 2026: 2 vCPU, 7 GB, PostgreSQL 16, local disk |

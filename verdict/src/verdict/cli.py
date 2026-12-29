@@ -18,6 +18,8 @@ from __future__ import annotations
 import argparse
 import copy
 import datetime as dt
+import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -36,6 +38,7 @@ from .triage import Triage
 UNDECIDED_WARN = 0.10  # v0.28.2: a share of findings without a record worth a WARN line
 
 RESTITUTION = {"publish", "db", "grafana"}
+ENGINES = ("files", "both")  # docs/lld/scale.md §10; `database` alone comes with the pages that read it
 SERVICE = {"serve", "push", "sla-state", "tools", "chat-retention", "copilot"}
 
 
@@ -110,7 +113,17 @@ def main(argv: list[str] | None = None) -> int:
         default="",
         help="the previous run's triage.json, for the downgrades (v0.33.0); default: the newest under --out",
     )
+    r.add_argument(
+        "--engine",
+        default=os.environ.get("NGVM_ENGINE") or "files",
+        choices=ENGINES,
+        help="files: as before. both (v0.39.0): the same run is decided by the tenant's database too and compared; "
+        "its decisions are read by nothing, and its failure is a warning",
+    )
     args = parser.parse_args(args_in)
+    if args.engine not in ENGINES:  # argparse does not check a default, here NGVM_ENGINE
+        print(f"NGVM_ENGINE={args.engine}: one of {', '.join(ENGINES)}", file=sys.stderr)
+        return 2
 
     started, clock = dt.datetime.now(dt.UTC).isoformat(timespec="seconds"), time.monotonic()  # v0.23.19
     settings = load_settings(args.settings)
@@ -167,6 +180,8 @@ def main(argv: list[str] | None = None) -> int:
             exceptions.apply(run, [copy.deepcopy(a) for a in accepted])  # v0.33.0
             downgrades.apply(run, previous_doc)
             target = write_all(run, Path(args.out), settings.policy)
+            both = args.engine == "both"
+            compared = _database_engine(triage, run, records, assets, findings, target) if both else []
             counts = {d: sum(r.delivery_decision == d for r in run.rows) for d in ("ACT", "ATTEND", "TRACK")}
             llm_failures = [r for r in run.rows if r.rationale_source.startswith("template (LLM")]
             print(
@@ -174,6 +189,8 @@ def main(argv: list[str] | None = None) -> int:
                 f"review={sum(r.needs_review for r in run.rows)} errors={len(run.errors)} ignored={len(run.ignored)} "
                 f"llm_calls={triage.llm_calls} llm_fallbacks={len(llm_failures)} -> {target}"
             )
+            for line in compared:
+                print(line)
             if run.sla:
                 by = priority.counts(run.rows, run.sla["today"])
                 print(
@@ -242,6 +259,29 @@ def main(argv: list[str] | None = None) -> int:
         if llm:
             llm.close()
     return 0
+
+
+def _database_engine(triage, run, records, assets, findings, target) -> list[str]:  # noqa: ANN001
+    """The same run decided by the tenant's database (v0.39.0), its report beside triage.json; the lines of
+    the log. Whatever happens here, the run is the file engine's: every error is a warning."""
+    try:
+        from ngvm.db import open_database
+
+        from .engine import run as engine
+        from .service.pgstore import MIGRATIONS
+
+        db = open_database("verdict", MIGRATIONS)
+        if db is None:
+            return ["WARN database engine: no database (NGVM_DB_DSN_FILE), the run is not compared"]
+        try:
+            report = engine.decide(db, triage, run, records, assets, findings)
+        finally:
+            db.close()
+        (Path(target) / "engine.json").write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
+        return engine.lines(report)
+    except Exception as exc:  # noqa: BLE001 - never the run's failure
+        said = (str(exc).splitlines() or [""])[0]
+        return [f"WARN database engine: {type(exc).__name__}: {said}: the run is not compared"]
 
 
 def _newest_triage(folder: Path) -> str:
