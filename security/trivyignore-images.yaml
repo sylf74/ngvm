@@ -1,0 +1,11 @@
+# Trivy findings accepted on the images (v0.38.5, docs/security.md §2): each scoped to the package
+# (purls) it was found in, with why, and a date after which it blocks again (expired_at).
+vulnerabilities:
+  # pip (26.x) vendors pkg_resources taken from setuptools 70.3.0 and declares it in its own SBOM,
+  # pip/_vendor/bom.cdx.json, which Trivy reads: no setuptools 70.3.0 is installed (site-packages
+  # holds 84.x). The flaw is in setuptools.package_index, which pip does not vendor.
+  - id: CVE-2025-47273
+    purls:
+      - pkg:pypi/setuptools@70.3.0
+    statement: pip's vendored pkg_resources only; package_index is not shipped
+    expired_at: 2027-06-30
