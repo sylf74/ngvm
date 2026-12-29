@@ -106,11 +106,12 @@ verdict:
   digestsSecret: ""
   digestsChecksum: ""   # changes with the digests: the service restarts and reads them
   keep: 7               # runs kept
-  maxMb: 400            # largest triage accepted, uncompressed
+  maxMb: 1024           # largest triage accepted, uncompressed (v0.38.6, was 400; NGVM_VERDICT_MAX_MB)
   storage:
     size: 2Gi
     storageClass: ""
-  # A run is held in memory once read (about 250 MiB for 30,000 decisions), two runs at most; a push
+  # A run is held in memory once read (about 250 MiB for 30,000 decisions; since v0.38.6 its repeated
+  # values are held once: about 600 MiB for 180,000), two runs at most; a push
   # parses the whole run (about 5 times its JSON). 1Gi up to v0.23.17: a run of 28,000 decisions
   # stopped the service in the homelab. deploy-k8s sets the limit from NGVM_VERDICT_MEMORY (v0.23.18).
   resources:

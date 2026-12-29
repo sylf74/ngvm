@@ -29,6 +29,7 @@ from ngvm.service import JsonHandler, Problem, TokenSet, release_memory
 from ngvm.service import serve as _serve
 
 from .index import QueryError, RunIndex, changes, page
+from .shared import loads_shared
 from .store import RunStore, parse_time
 
 log = logging.getLogger("verdict.serve")
@@ -49,7 +50,7 @@ PROGRESS_FIELDS: dict[str, type | tuple[type, ...]] = {
 class Service:
     """The service's logic, free of HTTP (tested directly)."""
 
-    def __init__(self, tenant: str, tokens: TokenSet, store: RunStore, max_bytes: int = 400 * 1024 * 1024):
+    def __init__(self, tenant: str, tokens: TokenSet, store: RunStore, max_bytes: int = 1024 * 1024 * 1024):
         self.tenant = tenant
         self.tokens = tokens
         self.store = store
@@ -106,7 +107,7 @@ class Service:
         if len(body) > self.max_bytes:
             raise Problem(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, f"body larger than {self.max_bytes} bytes")
         try:
-            document = json.loads(body)
+            document = loads_shared(body)  # v0.38.6: its repeated values held once
         except ValueError as exc:
             raise Problem(HTTPStatus.BAD_REQUEST, "body is not JSON") from exc
         try:

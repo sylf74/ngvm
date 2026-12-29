@@ -822,6 +822,18 @@ current endpoint is shared by the concurrent calls of a run (`parallel`), not ke
 each run starts with the first endpoint. The analysts' chat reaches several endpoints through the
 LLM gateway of section 16.5.
 
+### 7.2 Large runs in the decision service (v0.38.6)
+
+A run is read with its repeated values held once (`verdict/service/shared.py`): each distinct string, each
+flat object (plain values only) and each distinct list of a row's heavy fields (`reasons`, `cwes`,
+`affected_versions`...) once, referred to from every row. About 600 MB for 180,000 decisions (1.3 GB read
+as such). The shared objects are read, never changed in place: what the service adds (an explanation, a
+card) goes into dictionaries of its own (`tests/test_v0386.py` checks it after the pages are drawn).
+`verdict push` sends a `triage.json` above 20 MB without its indentation; the service accepts 1024 MB
+uncompressed (`--max-mb`, chart `verdict.maxMb`, `NGVM_VERDICT_MAX_MB`). A refused push ends the step
+`publish` failed; unreachable or busy, a warning. Beyond about 300,000 decisions the run held whole is the
+limit: reading the decisions from the database row by row is the planned change.
+
 ## 8. Failure modes
 
 | Situation | Behaviour |

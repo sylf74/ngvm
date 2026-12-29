@@ -294,7 +294,7 @@ def main(argv: list[str]) -> int:
     s.add_argument("--digests", required=True, help="`<publish|read> <sha256>` per line")
     s.add_argument("--store", default="/data/runs")
     s.add_argument("--keep", type=int, default=7, help="runs kept")
-    s.add_argument("--max-mb", type=int, default=400, help="largest triage accepted, uncompressed")
+    s.add_argument("--max-mb", type=int, default=1024, help="largest triage accepted, uncompressed (v0.38.6: 1024)")
     s.add_argument("--host", default="0.0.0.0")  # noqa: S104 - in a pod
     s.add_argument("--port", type=int, default=8080)
     s.set_defaults(func=cmd_serve)

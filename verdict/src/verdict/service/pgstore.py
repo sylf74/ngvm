@@ -25,6 +25,7 @@ from typing import Any
 from ngvm.db import Database, Migration, rls
 
 from .index import row_id
+from .shared import loads_shared
 from .store import PROGRESS_KEEP, RID, RunReceipt, parse_time
 
 LEVELS_KEPT = 50  # changes of level kept per finding
@@ -342,7 +343,7 @@ class PgRunStore:
             row = conn.execute(
                 "SELECT document FROM verdict.runs WHERE tenant = %s AND id = %s", (tenant, rid)
             ).fetchone()
-        return json.loads(gzip.decompress(bytes(row[0]))) if row else None
+        return loads_shared(gzip.decompress(bytes(row[0]))) if row else None
 
     # -- where the daily run is (v0.26.2) ----------------------------------------------------------
     def put_progress(self, tenant: str, entry: dict[str, Any], now: dt.datetime | None = None) -> dict[str, Any]:
