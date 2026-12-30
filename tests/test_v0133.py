@@ -58,7 +58,7 @@ def test_the_gzip_body_is_stored_as_received(tmp_path, service):
     assert service.store.get("lab", receipt["id"])[1] == doc
 
 
-@pytest.mark.parametrize("extra", [b"trailing", gzip.compress(b"{}")])
+@pytest.mark.parametrize("extra", [b"trailing", gzip.compress(b"{}")], ids=["bytes", "stream"])
 def test_anything_after_the_gzip_stream_is_refused(tmp_path, service, extra):
     doc = _document(tmp_path, generated_at=dt.datetime.now(dt.UTC))
     with pytest.raises(Problem) as p:

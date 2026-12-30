@@ -228,7 +228,7 @@ def main(folder: str) -> None:
     for lang in ("en", "fr"):
         t = tools(Demo(lang))
         pages = {"today": t.home_page(who), "run": t.page(who), "decision": t.decision_page(who, {"level": "ACT"}),
-                 "exposure": t.exposure_page(who, {})}  # fmt: skip
+                 "exposure": t.exposure_page(who, {}), "reports": t.reports_page(who, {})}  # fmt: skip
         pages |= {f"review-{n}": t.review_page(who, {"cve": "CVE-2026-0001", "step": str(n)}) for n in (1, 2, 3, 4)}
         pages["review-raised"] = t.review_page(who, {"cve": "CVE-2026-0002", "step": "3"})
         for name, query in (("paths", {}), ("paths-asset", {"asset": "gw-01"}), ("paths-target", {"target": "db-02"}),

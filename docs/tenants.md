@@ -136,6 +136,16 @@ The questions, by block, each with a default (Enter keeps it, `-` empties it):
 **No secret is asked.** The questionnaire asks only whether there is one; the scripts it writes
 read it when they run (`read -rs`, piped to glab or to the collector's VM, never shown nor written).
 
+**Beside the other clones (v0.39.1).** `--clients <folder>` (or `NGVM_CLIENTS_DIR`, once for all in the shell's
+profile) puts the project to push in `<folder>/<tenant>/`, with the clones of the other tenants;
+`~/tenants/<tenant>/project` is then a link to it. A project written before without it is moved there by the
+same command; a folder of that name that is not empty is never touched. What serves the setup only
+(`SETUP.md`, `variables.sh`, the answers) stays in `~/tenants`.
+
+```bash
+~/.venvs/ngvm/bin/ngvm tenant new --out ~/tenants --clients ~/dev/clients
+```
+
 It writes `~/tenants/<tenant>/`:
 
 | File | What |

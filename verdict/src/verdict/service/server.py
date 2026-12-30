@@ -25,7 +25,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 from ngvm import __version__, progress
 from ngvm.io import ExchangeError, validate_triage
-from ngvm.service import JsonHandler, Problem, TokenSet, release_memory
+from ngvm.service import JsonHandler, Problem, TokenSet, release_memory, unexpected
 from ngvm.service import serve as _serve
 
 from .index import QueryError, RunIndex, changes, page
@@ -393,9 +393,9 @@ def make_handler(service: Service) -> type[JsonHandler]:
                 self.send_json(HTTPStatus.OK, service.read(tenant, self.bearer(), rest, query))
             except Problem as p:
                 self.send_problem(p)
-            except Exception:  # noqa: BLE001 - answer rather than drop the connection
+            except Exception as exc:  # noqa: BLE001 - answer rather than drop the connection
                 log.exception("GET %s failed", path)
-                self.send_problem(Problem(HTTPStatus.INTERNAL_SERVER_ERROR, "internal error"))
+                self.send_problem(unexpected(exc))
 
         def do_POST(self) -> None:  # noqa: N802 - http.server API
             try:
@@ -413,9 +413,9 @@ def make_handler(service: Service) -> type[JsonHandler]:
             except Problem as p:
                 log.warning("push refused status=%d: %s", int(p.status), p.detail)
                 self.send_problem(p)
-            except Exception:  # noqa: BLE001 - a 5xx: the daily run warns and publishes again next time
+            except Exception as exc:  # noqa: BLE001 - a 5xx: the daily run warns and publishes again next time
                 log.exception("POST %s failed", urlsplit(self.path).path)
-                self.send_problem(Problem(HTTPStatus.INTERNAL_SERVER_ERROR, "internal error"))
+                self.send_problem(unexpected(exc))
 
     return Handler
 

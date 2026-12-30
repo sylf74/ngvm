@@ -34,11 +34,11 @@ from ngvm.actions import STATES as ACTION_STATES
 from ngvm.actions import ActionError, ActionStore
 from ngvm.audit import AuditLog
 from ngvm.schedule import ScheduleError, next_run
-from ngvm.service import JsonHandler, Problem, TokenSet, moment
+from ngvm.service import DATABASE_AWAY, JsonHandler, Problem, TokenSet, moment, unexpected
 from ngvm.service import serve as _serve
 from ngvm.theme import LOGO_PATH, Frame, logo_address, use_zone
 
-from . import exports, guided, pages, pathdraw, pathpages, supervision, triagepages
+from . import exports, guided, pages, pathdraw, pathpages, reportpages, supervision, triagepages
 from . import exposure as exposure_page
 
 log = logging.getLogger("verdict.tools")
@@ -783,7 +783,7 @@ def _chain_state(steps: list[dict[str, Any]]) -> str:
 # The pages of the tool server (v0.26.2, v0.26.3, v0.28.0), each with and without its final slash.
 # v0.35.0: /home is "Today", /review the guided review (guided.py).
 PAGE_PATHS = frozenset(
-    p + s for p in ("/run", "/exposure", "/decision", "/home", "/review", "/paths") for s in ("", "/")
+    p + s for p in ("/run", "/exposure", "/decision", "/home", "/review", "/paths", "/reports") for s in ("", "/")
 )
 DOWNLOAD_KEY = re.compile(r"^(reach|map|target|kill-\d{1,2}|path-\d{1,2})$")  # v0.37.0: a drawing of /paths
 FONTS = {f"/fonts/{name}.woff2": name for name in ("inter", "space-grotesk")}  # the pages' typefaces (OFL 1.1)
@@ -1838,6 +1838,48 @@ class Tools:
         data["stopped"] = ((data["pillars"].get("triage") or {}).get("as_of") or {}).get("stopped_at", "")
         return guided.today_page(data)
 
+    def reports_page(self, actor: str = "", query: dict[str, str] | None = None) -> str:
+        """The Reports page (v0.39.1): this tenant's figures over time, and the way to the portal's Grafana."""
+        who = actor or "analyst (not forwarded)"
+        self.audit.write(self.tenant, who, "user" if actor else "token", "page:reports", "/reports", {})
+        today = dt.datetime.now(guided.zone(self.timezone)).date()
+
+        def due(**query: str) -> int:
+            return int(self._raw("decisions", {"limit": "1", "today": today.isoformat(), **query}).get("total") or 0)
+
+        def figures() -> dict[str, Any]:
+            """The summary; without an SLA of the client, the findings by delay of BOD 26-04 too."""
+            try:
+                summary, bod = self._raw("summary", {}), (0, 0, 0)
+                if not summary.get("sla"):
+                    soon = (today + dt.timedelta(days=7)).isoformat()
+                    late, week, dated = due(overdue="true"), due(due_before=soon), due(due_before="9998-12-31")
+                    bod = (late, week - late, dated - week)
+                return {"summary": summary, "bod": bod, "problem": ""}
+            except Problem as problem:
+                return {"summary": {}, "bod": (0, 0, 0), "problem": problem.detail}
+
+        def closed() -> dict[str, Any] | None:
+            since = (today - dt.timedelta(days=30)).isoformat()
+            try:
+                return self._raw("findings/closed", {"since": since, "limit": "1"})
+            except Problem as problem:  # 404: without the tenant's database there is no history
+                return None if problem.status == HTTPStatus.NOT_FOUND else {"state": problem.detail}
+
+        def runs() -> list[dict[str, Any]]:
+            try:
+                return self._raw("runs", {}).get("items") or []
+            except Problem:
+                return []
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            asked = [pool.submit(f) for f in (figures, closed, runs, self._open_tickets)]
+            data = self._guided("/reports", actor, query or {}, "reports")
+            read, data["closed"], data["runs"], data["tickets"] = (f.result() for f in asked)
+        links = {x["name"]: x["url"] for x in self.links}
+        data.update(read, grafana=reportpages.grafana(links.get("Grafana", ""), self.tenant))
+        return reportpages.page(data)
+
     def review_page(self, actor: str = "", query: dict[str, str] | None = None) -> str:
         """The guided review (v0.35.0): one CVE of those that wait, at one of its four steps."""
         query = {k: (v or "").strip()[:60] for k, v in (query or {}).items() if k in ("cve", "step", "lang")}
@@ -2055,7 +2097,7 @@ def make_handler(tools: Tools) -> type[JsonHandler]:
                 self.wfile.write(tools.logo)
                 return
             if url.path in PAGE_PATHS:  # v0.26.2, v0.26.3, v0.28.0: the pages
-                ctype, attachment = "text/html; charset=utf-8", ""
+                ctype, attachment, status = "text/html; charset=utf-8", "", HTTPStatus.OK
                 try:
                     query = dict(parse_qsl(url.query))
                     if url.path.startswith("/paths"):  # v0.37.0
@@ -2066,19 +2108,32 @@ def make_handler(tools: Tools) -> type[JsonHandler]:
                         body = tools.decision_page(self._analyst(), query).encode("utf-8")
                     elif url.path.startswith("/home"):
                         body = tools.home_page(self._analyst(), query).encode("utf-8")
+                    elif url.path.startswith("/reports"):  # v0.39.1
+                        body = tools.reports_page(self._analyst(), query).encode("utf-8")
                     elif url.path.startswith("/review"):
                         body = tools.review_page(self._analyst(), query).encode("utf-8")
                     else:
                         body = tools.exposure_page(self._analyst(), query).encode("utf-8")
                 except Problem as problem:  # a service of the tenant did not answer: say so as a page
-                    body = pages.message(
-                        "NGVM", "<b>NGVM</b>", problem.detail, tools._frame("", self._analyst())
-                    ).encode("utf-8")
-                except Exception:  # noqa: BLE001 - answer rather than drop the connection
+                    frame = tools._frame("", self._analyst())
+                    if problem.detail == DATABASE_AWAY:  # v0.39.1: it comes back, the page waits for it
+                        status, body = (
+                            HTTPStatus.SERVICE_UNAVAILABLE,
+                            pages.failure(problem.detail, True, frame).encode(),
+                        )
+                    else:
+                        body = pages.message("NGVM", "<b>NGVM</b>", problem.detail, frame).encode("utf-8")
+                except Exception as exc:  # noqa: BLE001 - answer rather than drop the connection
                     log.exception("GET %s failed", url.path)
-                    self.send_problem(Problem(HTTPStatus.INTERNAL_SERVER_ERROR, "internal error"))
-                    return
-                self.send_response(HTTPStatus.OK)
+                    problem = unexpected(exc)  # v0.39.1: a page too, never JSON in a browser
+                    status, attachment = problem.status, ""
+                    ctype, body = (
+                        "text/html; charset=utf-8",
+                        pages.failure(
+                            problem.detail, status == HTTPStatus.SERVICE_UNAVAILABLE, tools._frame("", self._analyst())
+                        ).encode("utf-8"),
+                    )
+                self.send_response(status)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(body)))
                 if attachment:
@@ -2099,9 +2154,9 @@ def make_handler(tools: Tools) -> type[JsonHandler]:
                                                            self._actor()))  # fmt: skip
             except Problem as p:
                 self.send_problem(p)
-            except Exception:  # noqa: BLE001 - answer rather than drop the connection
+            except Exception as exc:  # noqa: BLE001 - answer rather than drop the connection
                 log.exception("GET %s failed", url.path)
-                self.send_problem(Problem(HTTPStatus.INTERNAL_SERVER_ERROR, "internal error"))
+                self.send_problem(unexpected(exc))
 
         def _analyst(self) -> str:
             """Who oauth2-proxy signed in for the supervision page (v0.26.2)."""
@@ -2137,9 +2192,9 @@ def make_handler(tools: Tools) -> type[JsonHandler]:
                 self.send_json(HTTPStatus.OK, tools.handle(self.bearer(), url.path, query, self._actor(), "POST"))
             except Problem as p:
                 self.send_problem(p)
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
                 log.exception("POST %s failed", url.path)
-                self.send_problem(Problem(HTTPStatus.INTERNAL_SERVER_ERROR, "internal error"))
+                self.send_problem(unexpected(exc))
 
     return Handler
 

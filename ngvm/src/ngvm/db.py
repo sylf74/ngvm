@@ -28,6 +28,7 @@ import os
 import queue
 import re
 import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from importlib import resources
@@ -128,6 +129,13 @@ def dsn_from_env(environ: dict[str, str] | None = None) -> str | None:
     return env.get(DSN_ENV) or None
 
 
+PATIENCE = 3.0  # seconds a transaction waits for a database that does not answer, before it starts
+
+
+def _first_line(exc: Exception) -> str:
+    return str(exc).splitlines()[0] if str(exc) else "lost"
+
+
 class Database:
     """A small pool of connections to one database, and the schema of one component."""
 
@@ -203,20 +211,50 @@ class Database:
             return
         self._pool.put(conn)
 
+    def _begin(self, tenant: str, patience: float) -> tuple[Any, Any]:
+        """(connection, its open transaction), the tenant set. A connection found dead before anything was
+        asked of it is replaced, for `patience` seconds (v0.39.1): the pool outlives a change of primary, and
+        its connections do not."""
+        import psycopg
+
+        until = time.monotonic() + patience
+        while True:
+            conn = None
+            try:
+                conn = self._get()
+                block = conn.transaction()
+                block.__enter__()
+                conn.execute("SELECT set_config('ngvm.tenant', %s, true)", (tenant,))
+                return conn, block
+            except (DatabaseError, psycopg.OperationalError) as exc:
+                if conn is not None:
+                    with contextlib.suppress(Exception):
+                        conn.close()
+                    self._put(conn)
+                if time.monotonic() >= until:
+                    if isinstance(exc, DatabaseError):
+                        raise
+                    raise DatabaseError(f"{self.describe()}: {_first_line(exc)}") from None
+            time.sleep(0.2)
+
     @contextlib.contextmanager
-    def tx(self, tenant: str) -> Iterator[Any]:
+    def tx(self, tenant: str, patience: float = PATIENCE) -> Iterator[Any]:
         """One transaction that sees the rows of `tenant` only; committed when the block ends."""
         import psycopg
 
-        conn = self._get()
+        conn, block = self._begin(tenant, patience)
         try:
-            with conn.transaction():
-                conn.execute("SELECT set_config('ngvm.tenant', %s, true)", (tenant,))
+            try:
                 yield conn
+            except BaseException as exc:
+                if not block.__exit__(type(exc), exc, exc.__traceback__):
+                    raise
+            else:
+                block.__exit__(None, None, None)
         except psycopg.OperationalError as exc:
             with contextlib.suppress(Exception):
                 conn.close()
-            raise DatabaseError(f"{self.describe()}: {str(exc).splitlines()[0] if str(exc) else 'lost'}") from None
+            raise DatabaseError(f"{self.describe()}: {_first_line(exc)}") from None
         finally:
             self._put(conn)
 
@@ -242,7 +280,7 @@ class Database:
 
     def ready(self) -> bool:
         try:
-            with self.tx("") as conn:
+            with self.tx("", patience=0) as conn:  # a probe does not wait
                 conn.execute("SELECT 1")
             return True
         except Exception:  # noqa: BLE001 - /readyz answers no, the log has the reason

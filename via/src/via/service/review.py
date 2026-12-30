@@ -37,6 +37,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 from ngvm import applications as apps
 from ngvm.actions import ActionError, ActionStore
 from ngvm.audit import AuditLog
+from ngvm.service import unexpected
 from ngvm.theme import BAR, FONTS, INTELLIGENCE, Frame, bar, local, use_zone, zone_label
 from via.alert import journal, mailhtml
 from via.alert.autosend import BY
@@ -765,9 +766,10 @@ def make_handler(review: Review) -> type[BaseHTTPRequestHandler]:
                     raise Denied(HTTPStatus.NOT_FOUND, "Unknown page.")
             except Denied as d:
                 self._denied(d, user)
-            except Exception:  # noqa: BLE001 - answer rather than drop the connection
+            except Exception as exc:  # noqa: BLE001 - answer rather than drop the connection
                 log.exception("GET %s failed", urlsplit(self.path).path)
-                self._denied(Denied(HTTPStatus.INTERNAL_SERVER_ERROR, "Internal error."), user)
+                problem = unexpected(exc)
+                self._denied(Denied(problem.status, problem.detail.capitalize() + "."), user)
 
         def do_POST(self) -> None:  # noqa: N802 - http.server API
             user = ""
@@ -819,9 +821,10 @@ def make_handler(review: Review) -> type[BaseHTTPRequestHandler]:
                 self._send(HTTPStatus.SEE_OTHER, location=f"/alerts/{q}")
             except Denied as d:
                 self._denied(d, user)
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
                 log.exception("POST %s failed", urlsplit(self.path).path)
-                self._denied(Denied(HTTPStatus.INTERNAL_SERVER_ERROR, "Internal error."), user)
+                problem = unexpected(exc)
+                self._denied(Denied(problem.status, problem.detail.capitalize() + "."), user)
 
     return Handler
 

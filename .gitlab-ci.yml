@@ -80,6 +80,7 @@ tofu:
 
 test:
   stage: test
+  needs: []  # v0.39.1: beside the lint and the security checks; `release` still waits for all of them
   # A disposable PostgreSQL for the reporting-database tests (restitution, pillar 3).
   services:
     - name: docker.io/library/postgres:17
@@ -93,7 +94,8 @@ test:
     NGVM_TEST_DSN: "host=postgres dbname=postgres user=postgres password=test-only sslmode=disable"
   script:
     - *install
-    - pytest -q --junitxml=junit.xml
+    # four workers, not `auto`: it counts the node's cores, not the job's
+    - pytest -q -n 4 --junitxml=junit.xml
   artifacts:
     when: always
     reports:
@@ -101,6 +103,7 @@ test:
 
 examples:
   stage: examples
+  needs: []
   variables:
     NGVM_LLM_ENABLED: "false"
   script:

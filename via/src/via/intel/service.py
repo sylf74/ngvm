@@ -35,7 +35,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 from ngvm import osvdb
 from ngvm.config import Settings, gti_lookups
-from ngvm.service import JsonHandler, Problem, TokenSet, moment
+from ngvm.service import JsonHandler, Problem, TokenSet, moment, unexpected
 from ngvm.service import serve as _serve
 
 from .collect import collect_direct
@@ -592,9 +592,9 @@ def make_handler(service: IntelService) -> type[JsonHandler]:
                 self.send_json(HTTPStatus.OK, service.feed(self.bearer(), query.pop("since", ""), query))
             except Problem as p:
                 self.send_problem(p)
-            except Exception:  # noqa: BLE001 - answer rather than drop the connection
+            except Exception as exc:  # noqa: BLE001 - answer rather than drop the connection
                 log.exception("GET %s failed", url.path)
-                self.send_problem(Problem(HTTPStatus.INTERNAL_SERVER_ERROR, "internal error"))
+                self.send_problem(unexpected(exc))
 
         def do_POST(self) -> None:  # noqa: N802 - http.server API
             path = urlsplit(self.path).path
@@ -613,9 +613,9 @@ def make_handler(service: IntelService) -> type[JsonHandler]:
             except Problem as p:
                 log.warning("POST %s refused status=%d: %s", path, int(p.status), p.detail)
                 self.send_problem(p)
-            except Exception:  # noqa: BLE001
+            except Exception as exc:  # noqa: BLE001
                 log.exception("POST %s failed", path)
-                self.send_problem(Problem(HTTPStatus.INTERNAL_SERVER_ERROR, "internal error"))
+                self.send_problem(unexpected(exc))
 
     return Handler
 

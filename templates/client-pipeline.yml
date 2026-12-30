@@ -48,7 +48,8 @@
 #   NGVM_CHAT_HOST        the analysts' chat on the decision service (Open WebUI); NGVM_CHAT_ALLOW,
 #                            NGVM_CHAT_ADMIN_EMAIL, NGVM_CHAT_RETENTION_DAYS, NGVM_CHAT_LLM_EGRESS... (docs/chat.md)
 #   NGVM_DEV_IDP_PORTAL   true in one tenant: its development Keycloak signs in to the portal's Grafana
-#                            at NGVM_GRAFANA_URL (v0.35.1, docs/dev-idp.md)
+#                            at NGVM_GRAFANA_URL (v0.35.1, docs/dev-idp.md); the portal is set up by the job
+#                            (v0.39.1), found by NGVM_PORTAL_NAMESPACE and NGVM_PORTAL_RELEASE
 #   NGVM_COPILOT_HOST     v0.34.0: NGVM in Teams through Copilot Studio, on the chat's tool server;
 #                            NGVM_ENTRA_TENANT_ID, NGVM_COPILOT_AUDIENCE, NGVM_COPILOT_GROUPS or _ROLES,
 #                            NGVM_COPILOT_PROXY, NGVM_COPILOT_ALLOW... (docs/copilot.md)
@@ -620,6 +621,13 @@ deploy-k8s:
         --set daily.suspend="${NGVM_K8S_SUSPEND:-false}" \
         --set watch.schedule="${NGVM_WATCH_SCHEDULE:-*/10 * * * *}" \
         $LINKS $PULL $FILES $INTAKE $VERDICT $DATABASE $CHAT $WATCH $DEVIDP $SIGNIN $DISPATCH $INTEL $OUT -f "$ENVF"
+      # v0.39.1: the portal's Grafana signs in with this tenant's development Keycloak (docs/dev-idp.md §5)
+      if [ -f "$K/dev-idp-portal-secret" ]; then
+        PORTAL_CA="${NGVM_OIDC_CA:-}"
+        if [ -n "$PORTAL_CA" ] && [ ! -f "$PORTAL_CA" ]; then printf '%s' "$PORTAL_CA" > "$K/oidc-ca"; PORTAL_CA="$K/oidc-ca"; fi
+        ISSUER="$NGVM_OIDC_ISSUER" SECRET_FILE="$K/dev-idp-portal-secret" CA_FILE="$PORTAL_CA" CHART=.ngvm/deploy/charts/ngvm-portal \
+          READERS="$NGVM_OIDC_READERS" VALIDATORS="$NGVM_OIDC_VALIDATORS" ADMINS="$NGVM_OIDC_ADMINS" sh .ngvm/deploy/k8s/portal-signin.sh
+      fi
       rm -rf "$I" "$V" "$C" "$W" "$O" "$D" "$N" "$K"
       # v0.39.1: the release is deployed; what follows only shows it, and a cluster that does not answer in
       # time (the GitLab agent's tunnel) does not make the deployment failed.

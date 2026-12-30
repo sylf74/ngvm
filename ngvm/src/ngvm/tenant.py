@@ -32,6 +32,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -1220,9 +1221,31 @@ def setup_md(a: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def generate(a: dict[str, Any], out: Path) -> list[Path]:
+def place_project(out: Path, tid: str, clients: str) -> None:
+    """The tenant's project among the clones of the others (v0.39.1): the folder `<clients>/<tenant>`, and
+    `<out>/project`, which the setup names, a link to it. A project written there before is moved; a
+    folder of that name that is not this tenant's is never touched."""
+    home, link = Path(clients).expanduser().resolve() / tid, out / "project"
+    if link.is_symlink():
+        if link.resolve() != home:
+            raise TenantError(f"{link} is a link to {link.resolve()}, not to {home}")
+        home.mkdir(parents=True, exist_ok=True)
+        return
+    if home.exists() and (not home.is_dir() or any(home.iterdir())):
+        raise TenantError(f"{home} exists already and is not empty: nothing written")
+    home.parent.mkdir(parents=True, exist_ok=True)
+    if link.is_dir():
+        if home.exists():
+            home.rmdir()
+        shutil.move(link, home)
+    home.mkdir(exist_ok=True)
+    link.symlink_to(home, target_is_directory=True)
+
+
+def generate(a: dict[str, Any], out: Path, clients: str = "") -> list[Path]:
     """Write the tenant's files under `out`; the project's files are checked before. v0.36.0: with
-    `rebuild`, the exported project's files (`source_files`) are written back as they are."""
+    `rebuild`, the exported project's files (`source_files`) are written back as they are. `clients`: the
+    folder of the tenants' clones, where the project goes (v0.39.1)."""
     a = dict(a)
     rebuild = bool(a.pop("rebuild", False))
     source = Path(a["source_files"]) if rebuild and a.get("source_files") else None
@@ -1230,8 +1253,10 @@ def generate(a: dict[str, Any], out: Path) -> list[Path]:
         a.pop("source_files", None)
     out.mkdir(parents=True, exist_ok=True)
     project = out / "project"
+    if clients:
+        place_project(out, a["tenant"]["id"], clients)
     project.mkdir(exist_ok=True)
-    files: dict[Path, str] = {
+    files: dict[Path, str | bytes] = {
         project / ".gitlab-ci.yml": gitlab_ci(a),
         project / "client.yaml": client_yaml(a),
         project / "contacts.yaml": contacts_yaml(a),
@@ -1260,9 +1285,9 @@ def generate(a: dict[str, Any], out: Path) -> list[Path]:
                 files[project / name] = (source / name).read_text(encoding="utf-8")
         for f in sorted(source.iterdir()) if source.is_dir() else []:
             if f.is_file() and project / f.name not in files:
-                files[project / f.name] = f.read_text(encoding="utf-8")
-    for path, text in files.items():
-        path.write_text(text, encoding="utf-8")
+                files[project / f.name] = f.read_bytes()  # a logo.png is not text
+    for path, content in files.items():
+        path.write_bytes(content if isinstance(content, bytes) else content.encode("utf-8"))
     (out / "variables.sh").chmod(0o755)
     problems = check_files(project, a["tenant"]["id"])
     errors = [p for p in problems if p.level == "ERROR"]
@@ -1740,12 +1765,21 @@ def review(given: dict[str, Any], read: Callable[[str], str], write: Callable[[s
         given, ask_blocks = a, chosen
 
 
+def where_is(target: Path) -> str:
+    """Where the project to push is, and how to have it beside the other clones."""
+    project = target / "project"
+    if project.is_symlink():
+        return f"The project to push is {project.resolve()} ({project} is a link to it)."
+    return (f"The project to push is {project}. To have it beside the other tenants' clones: "
+            "--clients <their folder>, or NGVM_CLIENTS_DIR.")  # fmt: skip
+
+
 def cmd_new(answers: str | None, out: str, no_input: bool, read: Callable[[str], str] = input,
             write: Callable[[str], None] = print, like: str = "", host: str = "",
             discover: bool = True, run: Callable[..., Any] = subprocess.run,
-            from_file: str = "", rebuild: bool = False) -> int:  # fmt: skip
+            from_file: str = "", rebuild: bool = False, clients: str = "") -> int:  # fmt: skip
     if from_file:
-        return cmd_from(from_file, out, rebuild, no_input, read, write, discover, run)
+        return cmd_from(from_file, out, rebuild, no_input, read, write, discover, run, clients)
     given: dict[str, Any] = {}
     if answers:
         given = yaml.safe_load(Path(answers).read_text(encoding="utf-8")) or {}
@@ -1774,7 +1808,7 @@ def cmd_new(answers: str | None, out: str, no_input: bool, read: Callable[[str],
     try:
         a = questionnaire(p)
         target = Path(out) / a["tenant"]["id"]
-        files = generate(a, target)
+        files = generate(a, target, clients)
     except TenantError as exc:
         write(f"ERROR {exc}")
         return 2
@@ -1786,6 +1820,7 @@ def cmd_new(answers: str | None, out: str, no_input: bool, read: Callable[[str],
     write(f"\nWritten in {target}:")
     for f in files:
         write(f"  {f.relative_to(target)}")
+    write(where_is(target))
     write(f"Next: {target / 'SETUP.md'}")
     return 0
 
@@ -1811,7 +1846,7 @@ def retarget(a: dict[str, Any], old: str, new: str) -> list[tuple[str, str, str]
 
 def cmd_from(from_file: str, out: str, rebuild: bool = False, no_input: bool = False,
              read: Callable[[str], str] = input, write: Callable[[str], None] = print, discover: bool = True,
-             run: Callable[..., Any] = subprocess.run) -> int:  # fmt: skip
+             run: Callable[..., Any] = subprocess.run, clients: str = "") -> int:  # fmt: skip
     """`ngvm tenant new --from <answers> [--rebuild]` (v0.36.0)."""
     try:
         given = yaml.safe_load(Path(from_file).read_text(encoding="utf-8")) or {}
@@ -1854,7 +1889,7 @@ def cmd_from(from_file: str, out: str, rebuild: bool = False, no_input: bool = F
             a = review(given, read, write, facts, own)
         target = Path(out) / a["tenant"]["id"]
         renamed = [] if rebuild else retarget(a, str(exported), a["tenant"]["id"])
-        files = generate(a, target)
+        files = generate(a, target, clients)
     except TenantError as exc:
         write(f"ERROR {exc}")
         return 2
@@ -1866,6 +1901,7 @@ def cmd_from(from_file: str, out: str, rebuild: bool = False, no_input: bool = F
     write(f"\nWritten in {target}:")
     for f in files:
         write(f"  {f.relative_to(target)}")
+    write(where_is(target))
     secrets = Path(from_file).with_name("tenant-secrets.env")
     if secrets.is_file():
         write(f"Secrets: bash {target / 'variables.sh'} {secrets}  (those of the exported tenant, its own asked)"

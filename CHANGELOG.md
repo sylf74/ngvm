@@ -16,19 +16,34 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
   the EPSS range are kept.
 - **The client's logo in the bar of the pages**, beside the tenant's name: a file `logo.png` in the tenant project, next
   to `client.yaml` (a PNG, transparent or not, 100 kB at most; checked by the job `validate`).
+- **A page Reports** (`/reports`), in English and French: the findings per level run after run, the delays (the
+  client's SLA, else BOD 26-04), what is scanned, what was fixed in 30 days and the tickets open. The figures of this
+  tenant only, drawn by NGVM without a script; a button opens the portal's Grafana on the tenant to go further. The
+  entry `Reports` of the bar leads there instead of Grafana.
 - **The pages show their times in the tenant's time zone**, said in their header with its offset, e.g. `Europe/Paris
   (UTC+1)`: `NGVM_TIMEZONE`, `Europe/Paris` by default as before for the schedules. The documents exported keep UTC.
 - **The run page says when the next daily run starts**, in its header. It was at the bottom of the page, in the
   tenant's time under a header announcing UTC.
+- **Grafana's sign-in set up by the job**: with `NGVM_DEV_IDP_PORTAL=true` in one tenant, `deploy-k8s` copies the
+  client's secret and the CA into the portal's namespace and turns the sign-in on in its release; both were done by
+  hand. A portal that cannot be set up is a warning (`docs/dev-idp.md` §5).
+- **`published` looks at the port.** On one public address, what the external scan finds on 443 goes to the asset of
+  the entry `…:443`, on another port to the entry of that port, or to the entry without a port; else it is a host on
+  the internet nobody published (gap `unlisted`). Before, the first entry of the address took everything.
+- **A database away for a moment** (its primary moved, a restart): the services replace the connections cut and wait 3
+  seconds; beyond, a page says so in words and asks again by itself, never raw JSON in a browser. The APIs answer 503.
+- `ngvm tenant new --clients <folder>` (or `NGVM_CLIENTS_DIR`) puts the project beside the other tenants' clones.
 - **`image-scan` with a registry of a private CA** (Harbor): the CI/CD variable `NGVM_PUSH_CA` (type File) of the code
   project holds that CA (`docs/security.md` §3).
 - **A pipeline no longer fails on one refused download** (`502 Bad Gateway` of a proxy): the packages of the jobs are
-  asked for up to five times more, and only those needed.
+  asked for up to five times more, and only those needed. NGVM's own: the tests on four workers, beside the lint and
+  the security checks instead of after them.
 - **`deploy-k8s` no longer ends failed after a successful deployment** because the cluster did not answer one of the
   lists it prints at the end: a `WARN` line instead.
 - **The next scans of a collector installed with `--instance`** are reported (its list of timers was always empty).
 
-**Upgrade:** `ref` and `NGVM_REF` to `v0.39.1`; nothing else on a tenant. A collector
+**Upgrade:** `ref` and `NGVM_REF` to `v0.39.1`. A tenant whose `published` names a port: look at the exposure gaps of the
+next run, an open port no entry names shows there. The tenant with `NGVM_DEV_IDP_PORTAL=true` brings the portal to v0.39.1. A collector
 installed with `--instance`: its image to `v0.39.1` too (`docs/collectors.md` §4).
 
 ## v0.39.0 — 2026-12-29

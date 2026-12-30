@@ -224,6 +224,9 @@ CVE (LLD triage, section 5.3).
        zone: dmz
    ```
 
+   One address, several machines (v0.39.1): one entry per port (`203.0.113.10:443` for the reverse proxy, `203.0.113.10:1972`
+   for the router), and one without a port for the rest. An open port no entry names is the gap `unlisted`.
+
 4. **Schedules**: run the external collection before the internal daily pipeline.
 
 In the internal `collect` job, `detect external` prints what it took (hosts, findings, scan

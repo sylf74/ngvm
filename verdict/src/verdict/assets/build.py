@@ -63,12 +63,9 @@ from .graph import (
     off_premises_sighting,
     zone_from_networks,
 )
+from .published import EASM, EXTERNAL, EXTERNAL_OBSERVERS, endpoint_of, split_by_port
 
-EXTERNAL = "external-scan"
-EASM, CSPM, PATHS = "easm", "cspm", "paths"  # v0.32.0
-# The sources that see the client from the internet (v0.32.0): their observations rank as the
-# external scan's, raise only towards open, and a host they see that no internal source knows is a gap.
-EXTERNAL_OBSERVERS = frozenset({EXTERNAL, EASM})
+CSPM, PATHS = "cspm", "paths"  # v0.32.0
 CMDB = "cmdb"
 WAZUH = "wazuh"  # the software inventory of an EDR (v0.23.1): components, no finding
 SENTINELONE = "sentinelone"  # the application inventory of an EDR (v0.23.3): components, no finding
@@ -122,18 +119,9 @@ def _names(o: AssetObservation) -> set[str]:
     return names
 
 
-def _endpoint_of(o: AssetObservation, published: list[PublishedEndpoint]) -> PublishedEndpoint | None:
-    """The `published` entry whose endpoint is this external host (name or address)."""
-    if o.source not in EXTERNAL_OBSERVERS:
-        return None
-    ids = o.identifiers
-    seen = {str(ids[k]).lower() for k in ("fqdn", "hostname") if ids.get(k)} | {ip.lower() for ip in ids.get("ips", [])}
-    return next((p for p in published if p.host in seen), None)
-
-
 def _keys(o: AssetObservation, published: list[PublishedEndpoint] | None = None) -> list[tuple[str, str]]:
     published = published or []
-    entry = _endpoint_of(o, published)
+    entry = endpoint_of(o, published)
     if entry is not None:  # the public face of an internal asset: joins it, not the public address
         return [("published", entry.asset.lower())]
     targets = {p.asset.lower() for p in published}
@@ -359,7 +347,7 @@ def exposure_gap(
     - `declared-not-open`: an asset declared (or set by a rule) `controlled` or `small` that the
       external scan reaches, directly or behind a published endpoint.
     """
-    if external and not internal and not any(_endpoint_of(o, profile.published) for o in external):
+    if external and not internal and not any(endpoint_of(o, profile.published) for o in external):
         where = ", ".join(sorted({ip for o in external for ip in o.identifiers.get("ips", [])})) or asset.name
         return {
             "kind": "unlisted",
@@ -407,6 +395,7 @@ def build_inventory(
 ) -> Inventory:
     """The inventory of the client from the detections of the run. `previous`: the graph of the run
     before, whose sightings off the premises still count within `off_premises_days` (v0.24.0)."""
+    detections = split_by_port(detections, profile)  # one public address, several machines (v0.39.1)
     observations: list[AssetObservation] = []
     for d in detections:
         if d.client_id != profile.id:
@@ -436,7 +425,7 @@ def build_inventory(
             o = observations[i]
             if o.source not in EXTERNAL_OBSERVERS:
                 continue
-            entry = _endpoint_of(o, profile.published)
+            entry = endpoint_of(o, profile.published)
             ips = ", ".join(o.identifiers.get("ips", []))
             where = entry.endpoint if entry else ips or o.identifiers.get("fqdn") or o.ref
             by = f" by {o.attributes.get('observer') or o.source}" if o.source != EXTERNAL else ""
@@ -478,7 +467,7 @@ def build_inventory(
         item = next((o.name for o in group if o.source == CMDB), None)
         name = group[0].name if kind == "declared" else (ids.get("hostnames") or [item or group[0].name])[0]
         if not internal:
-            entry = next((e for e in (_endpoint_of(o, profile.published) for o in external) if e), None)
+            entry = next((e for e in (endpoint_of(o, profile.published) for o in external) if e), None)
             if entry is not None:
                 name = entry.asset
         os_name = next((o.os for o in group if o.os), None)

@@ -70,7 +70,7 @@ them (`tests/test_interfaces.py`).
 ```bash
 pip install -r requirements-dev.txt
 ruff check . && ruff format --check .
-NGVM_TEST_DSN="host=localhost dbname=postgres user=postgres password=… sslmode=disable" pytest -q
+NGVM_TEST_DSN="host=localhost dbname=postgres user=postgres password=… sslmode=disable" pytest -q -n 4
 python scripts/make_decision_diagrams.py --check
 python scripts/make_architecture_diagrams.py --check
 ```

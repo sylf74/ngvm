@@ -159,7 +159,9 @@ class Frame:
         if self.intelligence_url:
             out.append(("intelligence", INTELLIGENCE.get(self.lang, INTELLIGENCE["en"]), self.intelligence_url))
         out += [(key, names.get(key, key), url) for key, url in self.extra]
-        out += [(k, names[k], u) for k, u in (("reports", self.reports_url), ("chat", self.chat_url)) if u]
+        # v0.39.1: NGVM's own Reports page, which leads to the dashboards; they are the link where it is not served
+        reports = "/reports" + lang if self.pages else self.reports_url
+        out += [(k, names[k], u) for k, u in (("reports", reports), ("chat", self.chat_url)) if u]
         return out
 
 

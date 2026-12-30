@@ -234,7 +234,7 @@ def test_every_page_has_the_same_bar() -> None:
              "The run": t.page(WHO)}  # fmt: skip
     for name, page in shown.items():
         assert page.count("<header class='bar'>") == 1 and f"aria-current=page>{name}</a>" in page
-        for url in ("/home", "/run", "https://alerts.example.org", "https://grafana.example.org"):
+        for url in ("/home", "/run", "https://alerts.example.org", "/reports"):
             assert f"href='{url}'" in page
         assert ">AL</span>" in page and "<script" not in page
     assert theme.initials("") == "" and theme.initials("ada@example.org") == "A"

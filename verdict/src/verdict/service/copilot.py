@@ -35,7 +35,7 @@ from urllib.parse import parse_qsl, urlsplit
 import httpx
 import jwt
 
-from ngvm.service import JsonHandler, Problem
+from ngvm.service import JsonHandler, Problem, unexpected
 
 from .tools import OPERATIONS, POST, Tools
 
@@ -266,9 +266,9 @@ def make_handler(tools: Tools, auth: EntraAuth, only: frozenset[str] | None = No
                                                            "copilot"))  # fmt: skip
             except Problem as p:
                 self.send_problem(p)
-            except Exception:  # noqa: BLE001 - answer rather than drop the connection
+            except Exception as exc:  # noqa: BLE001 - answer rather than drop the connection
                 log.exception("GET %s failed", url.path)
-                self.send_problem(Problem(HTTPStatus.INTERNAL_SERVER_ERROR, "internal error"))
+                self.send_problem(unexpected(exc))
 
         def do_POST(self) -> None:  # noqa: N802
             self.send_problem(Problem(HTTPStatus.METHOD_NOT_ALLOWED, "Copilot reads only"))

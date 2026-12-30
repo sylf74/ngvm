@@ -76,6 +76,9 @@ the audit journal (`page:paths`).
 - The client's logo (v0.39.1): `logo.png` in the tenant project, beside `client.yaml`, shown on a white ground before the
   tenant's name. A real PNG, 100 kB and 2000 x 2000 pixels at most (`ngvm validate` says why it refuses one); a width of
   400 pixels is plenty. It is served at `/logo.png` by the tool server, the only image the pages accept.
+- **Reports** (`/reports`, v0.39.1): the findings run after run (the last run of each day, of the 30 kept), the delays, the
+  coverage, what was fixed in 30 days (with the tenant's database), the tickets. This tenant's figures only; the button
+  leads to the portal's Grafana (`NGVM_GRAFANA_URL`), whose readers see every tenant they are given.
 - The detailed pages say their times in the tenant's time zone (`NGVM_TIMEZONE`, v0.39.1) with its offset in the header.
 - A reader sees **Vulnerability intelligence** (in French "Veille et intelligence des vulnérabilités") where the pages, the
   Teams cards and the mails said the watch or the radar. The technical names do not change: `via`,

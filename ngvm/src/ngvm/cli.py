@@ -110,6 +110,8 @@ def main(argv: list[str] | None = None) -> int:
     tn = tsub.add_parser("new", help="ask the questions and write the tenant's project, variables and setup")
     tn.add_argument("--answers", help="answers of an earlier run (tenant-answers.yaml): the defaults")
     tn.add_argument("--out", default=".", help="folder where <tenant id>/ is written (default: here)")
+    tn.add_argument("--clients", default=os.environ.get("NGVM_CLIENTS_DIR", ""), help="folder of the tenants' clones: "
+                    "the project goes there, as <tenant id>/ (v0.39.1; default: NGVM_CLIENTS_DIR)")  # fmt: skip
     tn.add_argument("--no-input", action="store_true", help="ask nothing: write from --answers (or --from) alone")
     tn.add_argument("--from", dest="from_file", default="", help="review an export's answers (ngvm tenant export): "
                     "only what is missing is asked, then a summary by block (v0.36.0)")  # fmt: skip
@@ -165,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
                 discover=not args.no_kubectl,
                 from_file=args.from_file,
                 rebuild=args.rebuild,
+                clients=args.clients,
             )
         if args.action == "export":
             from .tenant_export import cmd_export

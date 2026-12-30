@@ -75,6 +75,7 @@ spec:
             - --upstream={{ printf "http://%s-tools:8080/home" $name }}
             - --upstream={{ printf "http://%s-tools:8080/review" $name }}   # v0.35.0: the guided review
             - --upstream={{ printf "http://%s-tools:8080/paths" $name }}    # v0.37.0: the paths, drawn
+            - --upstream={{ printf "http://%s-tools:8080/reports" $name }}   # v0.39.1: the figures over time
             - --upstream={{ printf "http://%s-tools:8080/fonts/" $name }}
             - --upstream={{ printf "http://%s-tools:8080/logo.png" $name }}   # v0.39.1: the client's logo
             {{- end }}
