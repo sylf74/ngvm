@@ -17,6 +17,7 @@ from __future__ import annotations
 import datetime as dt
 import html
 import json
+import re
 from dataclasses import dataclass, field
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -27,6 +28,7 @@ from ngvm.llm import LlmClient, LlmError
 from ngvm.llm.guard import unsupported_tokens
 from ngvm.models import AffectedEntry, VulnRecord, exposure_value
 from ngvm.ssvc import remediation_delay, remediation_inputs
+from via.intel.subjects import UNKNOWN_VENDORS
 
 from .i18n import reason as reason_text
 from .i18n import t, table_header
@@ -172,6 +174,64 @@ def _versions(entry: AffectedEntry, lang: str = "en") -> str:
     return ", ".join(parts[:8]) + (" …" if len(parts) > 8 else "")
 
 
+def _full_name(vendor: str, product: str) -> str:
+    """ "D-Link DIR-822": the vendor once, and only when the record names one."""
+    vendor, product = (vendor or "").strip(), (product or "").strip()
+    if product.lower() in UNKNOWN_VENDORS or product == "*":
+        product = ""
+    if vendor.lower() in UNKNOWN_VENDORS or product.lower().startswith(vendor.lower()):
+        vendor = ""
+    return f"{vendor} {product}".strip()
+
+
+def affected_products(alert: Alert, lang: str = "en") -> list[dict[str, str]]:
+    """v0.39.3: the vendor, the product and the versions the alert is about, for its title and its card: the
+    systems the publication names, else those of the CVE records, the CNA's first; without repeats."""
+    pub, found = alert.item.publication, []
+    if pub and pub.systems:
+        for s in pub.systems:
+            name = _full_name(s.get("vendor", ""), s.get("product", "")) or str(s.get("description") or "").strip()
+            found.append({"vendor": str(s.get("vendor") or ""), "name": name, "versions": ""})
+    # the versions are in the records, also when the publication names the product
+    entries = [e for r in alert.focus() for e in sorted(r.affected, key=lambda e: e.source != "cna")]
+    if not any(f["name"] for f in found):
+        found = [
+            {"vendor": e.vendor or "", "name": _full_name(e.vendor, e.product), "versions": _versions(e, lang)}
+            for e in entries
+        ]
+    else:
+        said = {_full_name(e.vendor, e.product).lower(): _versions(e, lang) for e in reversed(entries)}
+        for f in found:
+            f["versions"] = said.get(f["name"].lower(), "")
+    out: dict[str, dict[str, str]] = {}
+    for f in found:
+        if f["name"] and (f["name"].lower() not in out or not out[f["name"].lower()]["versions"]):
+            out[f["name"].lower()] = f
+    return list(out.values())
+
+
+def named(title: str, products: list[dict[str, str]]) -> str:
+    """v0.39.3: a title that names neither the vendor nor a product gets them in front, with the versions. A
+    source may title its publication with the CVE's id alone (Google Threat Intelligence)."""
+    if not products:
+        return title
+    said = title.lower()
+    for p in products:
+        vendor = p["vendor"].strip().lower()
+        if p["name"].lower() in said or (
+            vendor not in UNKNOWN_VENDORS and re.search(rf"\b{re.escape(vendor)}\b", said)
+        ):
+            return title
+        if vendor and p["name"].lower().removeprefix(vendor).strip() in said:
+            return title
+    first = products[0]
+    versions = first["versions"]
+    if len(versions) > TITLE_VERSIONS:
+        versions = versions[:TITLE_VERSIONS].rsplit(",", 1)[0].rstrip(" ,") + " …"
+    front = first["name"] + (f" {versions}" if versions else "") + (f" (+{len(products) - 1})" if products[1:] else "")
+    return f"{front} — {title}"
+
+
 def _exploit_reference(record: VulnRecord) -> bool:
     return any("exploit" in (r.get("tags") or []) for r in record.references)
 
@@ -220,12 +280,15 @@ def build(
     headline = prose.get("title") or item.title
     if alert.marked:  # v0.29.3: the title says what touches the assets, through which publication
         headline = through_title(alert, lang)
+    products_named = affected_products(alert, lang)
+    headline = named(headline, products_named)  # v0.39.3
     title = f"[{t(lang, 'kind.' + kind)}] {headline}"
     if alert.update:  # v0.34.1: an update of an alert sent before, said in its title
         title = f"[{t(lang, 'kind.update')}] {title}"
     fiche = Fiche(alert, title, prose_source=source)
     fiche.facts["prose"] = dict(prose)
     fiche.facts["kind"] = kind
+    fiche.facts["products"] = products_named
 
     # v0.29.0: the CVE and its sources first: who published it, exactly when, with the reference link.
     events = sources_of(alert, lang)
@@ -350,6 +413,7 @@ def build(
 
 
 # -- v0.29.0: the kind, the CVE and its sources, the delay and its source ----------------------------
+TITLE_VERSIONS = 60  # characters of versions in a title (v0.39.3); the sheet has them all
 MAX_SOURCE_CVES = 6  # CVE lines of the sources section; a burst names the rest in the links
 
 

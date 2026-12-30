@@ -295,6 +295,9 @@ def cmd_watch(args: argparse.Namespace) -> int:
                 "events": [{k: str(e.get(k) or "") for k in ("when", "text", "title", "url")}
                            for e in fiche.facts.get("sources") or []],
                 "timezone": alert.timezone,
+                # v0.39.3: the vendor, the product and the versions, for the card
+                "products": [{"name": p["name"][:120], "versions": p["versions"][:300]}
+                             for p in fiche.facts.get("products") or []][:20],
             }  # fmt: skip
             if alert.update:  # v0.34.1: an update of an alert sent before, and what changed
                 entry["update"] = list(alert.update)

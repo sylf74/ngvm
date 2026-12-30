@@ -5,6 +5,14 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.39.3 — unreleased
+
+- **An alert names its vendor, product and versions.** A source may title its publication with the CVE's id alone (Google
+  Threat Intelligence does): the title of the sheet, the mail and the Teams card then said nothing else. They come from
+  the CVE record, in front of such a title; the card has a line **Product** in every case, the versions included.
+
+**Upgrade:** `ref` and `NGVM_REF` to `v0.39.3`. The alerts drafted before keep their title.
+
 ## v0.39.2 — 2026-12-30
 
 - **A run started from the pages.** From **The run**, a validator starts the whole run (**Run now**) or only its
