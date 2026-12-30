@@ -37,6 +37,14 @@ def _https(url: str) -> str:
     return url if url.startswith("https://") else ""
 
 
+def decision_only(obj: dict) -> dict:
+    """A row of the run reduced to its decision as it is read (v0.39.1): the watch needs nothing else, and
+    the rows of a tenant of 184,000 findings are more than a gigabyte."""
+    if "delivery_decision" not in obj or "cve_id" not in obj:
+        return obj
+    return {k: obj[k] for k in ("cve_id", "asset_id_full", "asset_id", "delivery_decision") if k in obj}
+
+
 def _secret(path: str) -> str:
     try:
         value = Path(path).read_text(encoding="utf-8").strip()
@@ -308,7 +316,7 @@ def cmd_push_inventory(args: argparse.Namespace) -> int:
     triage = None
     if getattr(args, "triage", None):  # v0.29.0: the run's decisions, for the kind of the alert mails
         try:
-            triage = json.loads(Path(args.triage).read_text(encoding="utf-8"))
+            triage = json.loads(Path(args.triage).read_text(encoding="utf-8"), object_hook=decision_only)
         except (OSError, ValueError) as exc:
             print(f"{args.tenant}: WARN triage not read ({exc}): the alerts are classed as not triaged")
     assets, findings = for_watch(assets, findings, triage)

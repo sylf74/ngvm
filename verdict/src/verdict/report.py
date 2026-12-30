@@ -5,17 +5,17 @@ of the client's language (`client.language`, v0.17.3)."""
 from __future__ import annotations
 
 import csv
-import json
+import shutil
 from collections import Counter
 from dataclasses import asdict
 from pathlib import Path
 
 from ngvm import __version__
-from ngvm.io import TRIAGE, write_reporting
+from ngvm.io import TRIAGE, dump_json, write_reporting
 from ngvm.models import TriageRow, TriageRun
 from ngvm.ssvc import BOD_EN
 
-from . import reporting
+from . import downgrades, reporting
 from .dashboard import render_dashboard
 from .i18n import has, lang_of, t
 from .policy import SHORT
@@ -83,7 +83,7 @@ def write_json(run: TriageRun, path: Path) -> None:
         "ngvm_version": __version__,  # the version that made the run (v0.23.9)
         **({"llm_usage": run.llm_usage} if run.llm_usage else {}),
         **({"timing": run.timing} if run.timing else {}),
-        "rows": [r.to_dict() for r in run.rows],
+        "rows": (r.to_dict() for r in run.rows),  # one at a time (v0.39.1)
         "not_affected": [asdict(n) for n in run.not_affected],
         "errors": run.errors,
         "ignored": run.ignored,
@@ -102,7 +102,7 @@ def write_json(run: TriageRun, path: Path) -> None:
     data["epss_raised"] = run.epss_raised  # v0.39.0: the state of the EPSS range, read by the next run
     if run.policy:
         data["policy"] = run.policy  # v0.38.0: the rules the decisions went through
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    dump_json(path, data, indent=2)
 
 
 def write_csv(run: TriageRun, path: Path) -> None:
@@ -397,10 +397,9 @@ def write_all(run: TriageRun, out_dir: Path, policy: dict | None = None) -> Path
     stamp = run.generated_at[:10]
     target = out_dir / run.client.id / stamp
     target.mkdir(parents=True, exist_ok=True)
-    dataset = reporting.build(run, policy)
-    write_reporting(target / "reporting.json", dataset)
-    write_reporting(out_dir / run.client.id / "reporting.json", dataset)  # stable path for the portal
-    write_json(run, target / "triage.json")
+    write_reporting(target / "reporting.json", reporting.build(run, policy))
+    shutil.copyfile(target / "reporting.json", out_dir / run.client.id / "reporting.json")  # the portal's path
+    downgrades.write_digest(run, target, lambda: write_json(run, target / "triage.json"))
     write_csv(run, target / "triage.csv")
     (target / "report.md").write_text(render_markdown(run), encoding="utf-8")
     (target / "dashboard.html").write_text(render_dashboard(run), encoding="utf-8")

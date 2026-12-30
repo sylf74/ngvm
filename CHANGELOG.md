@@ -5,8 +5,15 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
-## v0.39.1 — unreleased
+## v0.39.1 — 2026-12-30
 
+- **The step `triage` of a large tenant no longer exhausts its node.** On 184,000 findings it reached 9.7 GB while it
+  wrote its files, and Linux stopped it: the text of each file was built in memory before it was written, beside
+  the whole previous run. The files are written item by item, identical to before, and only what this run compares
+  with is read of the previous one (`previous.json`, beside `triage.json`). Measured on an invented run of that size,
+  with both engines: 2.2 GB. The step `inventory` reads the decisions only.
+- A run stopped in the step `triage` no longer makes the next one lose its reference: the downgrades and the state of
+  the EPSS range are kept.
 - **The client's logo in the bar of the pages**, beside the tenant's name: a file `logo.png` in the tenant project, next
   to `client.yaml` (a PNG, transparent or not, 100 kB at most; checked by the job `validate`).
 - **The pages show their times in the tenant's time zone**, said in their header with its offset, e.g. `Europe/Paris

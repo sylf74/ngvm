@@ -179,6 +179,7 @@ def main(argv: list[str] | None = None) -> int:
             run_started(run, args.run_started)
             exceptions.apply(run, [copy.deepcopy(a) for a in accepted])  # v0.33.0
             downgrades.apply(run, previous_doc)
+            previous_doc = None  # not needed any more, and the writing needs the room (v0.39.1)
             target = write_all(run, Path(args.out), settings.policy)
             both = args.engine == "both"
             compared = _database_engine(triage, run, records, assets, findings, target) if both else []

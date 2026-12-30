@@ -6,6 +6,7 @@ import shutil
 import struct
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -13,7 +14,21 @@ import yaml
 from detect.agent import read_timers
 from ngvm import theme
 from ngvm.cli import main as ngvm_cli
+from ngvm.config import Settings
+from ngvm.io import dump_json
+from ngvm.models import (
+    Asset,
+    Attribute,
+    ClientProfile,
+    Finding,
+    FindingObservation,
+    Match,
+    VulnRecord,
+)
+from verdict import downgrades
+from verdict.report import write_all
 from verdict.service import supervision
+from verdict.triage import Triage
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -112,3 +127,99 @@ def test_the_timers_of_a_named_instance_are_reported(tmp_path) -> None:
               ("ngvm-collector@lan-ssh", "ngvm-collector-acme@cbw", "ngvm-collector-acme-poll", "x@y")]  # fmt: skip
     (tmp_path / "t.json").write_text(json.dumps(timers))
     assert [t["connector"] for t in read_timers(tmp_path / "t.json")] == ["lan-ssh", "cbw"]
+
+
+def test_a_run_is_written_without_holding_its_text(tmp_path) -> None:
+    """The same file as before, byte for byte, its lists item by item."""
+    data = {"schema": "x/1", "é": "a\nb “c”", "n": 1.5, "none": None, "empty": [], "map": {"a": [1, {"b": []}]},
+            "rows": [{"id": 1, "why": ["one\n  two", "\\n"]}, {}, [], "text\n"]}  # fmt: skip
+    for indent in (1, 2):
+        dump_json(tmp_path / "f.json", {**data, "rows": iter(data["rows"])}, indent)
+        assert (tmp_path / "f.json").read_text("utf-8") == json.dumps(data, ensure_ascii=False, indent=indent)
+    dump_json(tmp_path / "f.json", {"rows": iter(())}, 2)
+    assert (tmp_path / "f.json").read_text() == '{\n  "rows": []\n}'
+
+
+DAY = "2026-12-29T00:00:00+00:00"
+
+
+def _record(cve: str, epss: float = 0.01, kev: bool = False) -> VulnRecord:
+    return VulnRecord(cve, "PUBLISHED", DAY, "invented", [], [], [], None, None, [],
+                      kev={"dateAdded": "2026-12-01"} if kev else None, epss=epss)  # fmt: skip
+
+
+def _days(out: Path, keep) -> list[dict]:
+    """Three runs: an ACT that goes down, then a raise of EPSS withdrawn; `keep` acts on the folder of each."""
+    declared = {"exposure": "controlled", "mission_prevalence": "minimal", "public_wellbeing_impact": "minimal",
+                "owner": "it-ops"}  # fmt: skip
+    asset = Asset("host:a", "big", "host", "a", "invented", {}, {k: Attribute(v, "declared") for k, v in
+                  declared.items()}, ["tool"], DAY, DAY)  # fmt: skip
+    said, previous = [], None
+    for n, (epss, kev) in enumerate(((0.25, True), (0.15, False), (0.05, False))):
+        records = {c.cve_id: c for c in (_record("CVE-2099-00001", kev=kev), _record("CVE-2099-00002", epss))}
+        seen = FindingObservation("tool", DAY, Match("exact", "vendor", "product", 1.0), "package", "1.0", "1.1")
+        findings = [Finding(f"big:a:{c}", "big", "host:a", c, "affected", ["< 1.1"], [seen], []) for c in records]
+        triage = Triage(Settings())
+        doc = downgrades.read_previous(previous, "big")
+        triage.epss_held = downgrades.epss_held(doc)
+        run = triage.run(ClientProfile("big", "Big", "2026-12-29", []), records, {asset.id: asset}, findings)
+        run.generated_at = f"2026-12-{n + 1:02d}T00:00:00+00:00"
+        downgrades.apply(run, doc)
+        said.append({"down": run.downgrades, "raised": run.epss_raised,
+                     "levels": {r.cve_id: r.delivery_decision for r in run.rows}})  # fmt: skip
+        previous = write_all(run, out, {}) / "triage.json"
+        keep(previous.parent)
+    return said
+
+
+def test_the_next_run_reads_the_digest_as_the_whole_run(tmp_path) -> None:
+    kept = []
+
+    def note(folder: Path) -> None:
+        kept.append({r["cve_id"] for r in json.loads((folder / "previous.json").read_text())["rows"]})
+
+    with_digest = _days(tmp_path / "a", note)
+    assert with_digest == _days(tmp_path / "b", lambda folder: (folder / "previous.json").unlink())
+    assert [[d["kind"] for d in day["down"]] for day in with_digest] == [[], ["decision"], ["epss"]]
+    assert [day["raised"] for day in with_digest] == [["CVE-2099-00002"], ["CVE-2099-00002"], []]
+    # what cannot go down is not kept
+    assert kept == [{"CVE-2099-00001", "CVE-2099-00002"}, {"CVE-2099-00002"}, set()], with_digest
+
+
+def test_a_run_killed_while_it_writes_leaves_no_digest(tmp_path) -> None:
+    run = SimpleNamespace(client=SimpleNamespace(id="big"), generated_at="", epss_raised=[], assets=[], rows=[])
+    (tmp_path / "previous.json").write_text("{}")  # another run's
+
+    def killed() -> None:
+        raise MemoryError
+
+    with pytest.raises(MemoryError):
+        downgrades.write_digest(run, tmp_path, killed)
+    assert not (tmp_path / "previous.json").exists()
+
+
+def test_the_reference_of_the_run_before_survives_a_killed_step(tmp_path) -> None:
+    text = (ROOT / "deploy/charts/ngvm-tenant/templates/cronjob-daily.yaml").read_text()
+    script = text[text.index("PREV=$(ls /data/output") : text.index("rm -rf /data/output") + len("rm -rf /data/output")]
+    script = script.replace("/data/", f"{tmp_path}/")
+    folder = tmp_path / "output/big/2026-12-29"
+    folder.mkdir(parents=True)
+    (tmp_path / "work").mkdir()
+    (folder / "triage.json").write_text("run")
+    (folder / "previous.json").write_text("digest")
+    for _ in range(2):  # the second time the step was killed: no output
+        subprocess.run(["sh", "-euc", script], check=True)
+        assert (tmp_path / "work/previous-triage.json").read_text() == "run"
+        assert (tmp_path / "work/previous.json").read_text() == "digest"
+        assert not (tmp_path / "output").exists()
+
+
+def test_the_watch_reads_the_decisions_only(tmp_path) -> None:
+    from via.alert.inventory import for_watch
+    from via.service.cli import decision_only
+
+    _days(tmp_path, lambda folder: None)
+    text = (tmp_path / "big/2026-12-01/triage.json").read_text()
+    whole, slim = json.loads(text), json.loads(text, object_hook=decision_only)
+    assert for_watch({}, {}, slim) == for_watch({}, {}, whole) and for_watch({}, {}, slim)[1]["decisions"]
+    assert set(slim["rows"][0]) == {"cve_id", "asset_id_full", "asset_id", "delivery_decision"}
