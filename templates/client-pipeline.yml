@@ -109,7 +109,7 @@ stages: [validate, deploy, collect, via, detect, assets, triage, publish, watch,
           eval "export NGVM_$v=\"\$A2VM_$v\""; echo "WARN  CI/CD variable A2VM_$v is deprecated: rename it NGVM_$v"
         fi
       done
-    - apt-get update -qq && apt-get install -y -qq git openssh-client >/dev/null
+    - apt-get -o Acquire::Retries=5 update -qq && apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends git openssh-client ca-certificates >/dev/null
     # GitLab behind a private CA: the runner hands its CA file to the job
     - if [ -n "${CI_SERVER_TLS_CA_FILE:-}" ]; then export GIT_SSL_CAINFO="$CI_SERVER_TLS_CA_FILE"; fi
     # GitLab behind a reverse proxy that asks for a client certificate (runner tls-cert-file)
@@ -794,7 +794,7 @@ send-alerts:
     - |
       if python3 -c "import sys, yaml; a = (yaml.safe_load(open(sys.argv[1])) or {}).get('alerts') or {}; sys.exit(0 if 'pdf' in (a.get('attach') or []) else 1)" "$NGVM_PROFILE"; then
         echo "alerts.attach: pdf -> installing LibreOffice"
-        apt-get install -y -qq --no-install-recommends libreoffice-writer-nogui fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation >/dev/null
+        apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends libreoffice-writer-nogui fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation >/dev/null
       fi
     - via send "$NGVM_PROFILE" --alerts alerts --journal .watch/alerts-log.jsonl --edits edits
   artifacts:

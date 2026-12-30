@@ -312,7 +312,7 @@ sync-product-docs:
       when: manual
   cache: []
   script:
-    - apt-get update -qq && apt-get install -y -qq git rsync >/dev/null
+    - apt-get -o Acquire::Retries=5 update -qq && apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends git rsync ca-certificates >/dev/null
     - if [ -n "${CI_SERVER_TLS_CA_FILE:-}" ]; then export GIT_SSL_CAINFO="$CI_SERVER_TLS_CA_FILE"; fi
     - git clone -q --depth 1 "${CI_SERVER_PROTOCOL}://oauth2:${PRODUCT_SYNC_TOKEN}@${CI_SERVER_HOST}:${CI_SERVER_PORT}/${PRODUCT_DOCS_REPO}.git" product
     - mkdir -p "product/${PRODUCT_DOCS_PATH}"
