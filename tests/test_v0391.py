@@ -1,8 +1,14 @@
-"""v0.39.1: the run page says when the next daily run starts."""
+"""v0.39.1: the run page says when the next daily run starts; the image scan trusts a private registry's CA."""
+
+import subprocess
+from pathlib import Path
 
 import pytest
+import yaml
 
 from verdict.service import supervision
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize(
@@ -22,3 +28,22 @@ def test_the_next_daily_run_is_in_the_header(at: str, said: str) -> None:
 @pytest.mark.parametrize("at", ["", None, "unknown"])
 def test_without_a_schedule_nothing_is_said(at: str | None) -> None:
     assert "next daily run" not in supervision.page({"tenant": "acme", "agents": {"next_daily_run": at}}).lower()
+
+
+def test_the_image_scan_trusts_the_registry_s_ca(tmp_path) -> None:
+    """The script of the job, with a `trivy` that notes what it was given."""
+    script = yaml.safe_load((ROOT / ".gitlab-ci.yml").read_text())["image-scan"]["script"][0]
+    ca, seen = tmp_path / "NGVM_PUSH_CA", tmp_path / "seen"
+    ca.write_text("PEM")
+    trivy = tmp_path / "trivy"
+    trivy.write_text(f'#!/bin/sh\ncat "$SSL_CERT_DIR/ca.crt" >> {seen}\n')
+    trivy.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "CI_COMMIT_TAG": "v1.0.0", "NGVM_PUSH_REGISTRY": "harbor.example.org",
+           "NGVM_PUSH_IMAGE": "harbor.example.org/ngvm", "NGVM_PUSH_USER": "u", "NGVM_PUSH_PASSWORD": "p"}  # fmt: skip
+    script = script.replace("/tmp/registry-ca", str(tmp_path / "registry-ca"))
+    run = subprocess.run(["sh", "-ec", script], env=env | {"NGVM_PUSH_CA": str(ca)}, cwd=tmp_path, check=False)
+    assert run.returncode == 0 and seen.read_text() == "PEM" * 12  # 4 images, 3 calls each
+    # a variable that is not of type File is refused in plain words
+    bad = subprocess.run(["sh", "-ec", script], env=env | {"NGVM_PUSH_CA": "PEM"}, cwd=tmp_path, check=False,
+                         capture_output=True, text=True)  # fmt: skip
+    assert bad.returncode == 1 and "type File" in bad.stdout

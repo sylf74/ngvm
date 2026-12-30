@@ -9,8 +9,10 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 
 - **The run page says when the next daily run starts**, in its header: in UTC like the rest of the page, then by the
   tenant's clock. It was at the bottom of the page, in the tenant's time under a header announcing UTC.
+- **`image-scan` with a registry of a private CA** (Harbor): the CI/CD variable `NGVM_PUSH_CA` (type File) of the code
+  project holds that CA (`docs/security.md` §3).
 
-**Upgrade:** `ref` and `NGVM_REF` to `v0.39.1`; nothing else.
+**Upgrade:** `ref` and `NGVM_REF` to `v0.39.1`; nothing else on a tenant.
 
 ## v0.39.0 — 2026-12-29
 

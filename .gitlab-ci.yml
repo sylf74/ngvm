@@ -279,6 +279,11 @@ image-scan:
       else
         DEST="$CI_REGISTRY_IMAGE"; export TRIVY_USERNAME="$CI_REGISTRY_USER" TRIVY_PASSWORD="$CI_REGISTRY_PASSWORD"
       fi
+      # v0.39.1: a registry with a private CA (Harbor): its certificate read besides the image's own
+      if [ -n "${NGVM_PUSH_CA:-}" ]; then
+        [ -s "$NGVM_PUSH_CA" ] || { echo "NGVM_PUSH_CA: a variable of type File, the CA of the registry in PEM"; exit 1; }
+        mkdir -p /tmp/registry-ca; cp "$NGVM_PUSH_CA" /tmp/registry-ca/ca.crt; export SSL_CERT_DIR=/tmp/registry-ca
+      fi
       mkdir -p sbom; rc=0
       for p in via detect verdict dispatch; do
         trivy image --quiet --format cyclonedx --output "sbom/ngvm-$p-$CI_COMMIT_TAG.cdx.json" "$DEST/$p:$CI_COMMIT_TAG"
