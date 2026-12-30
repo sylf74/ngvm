@@ -160,6 +160,7 @@ def main(argv: list[str] | None = None) -> int:
             previous = args.previous or _newest_triage(Path(args.out) / profile.id)
             previous_doc = downgrades.read_previous(previous, profile.id)
             triage.epss_held = downgrades.epss_held(previous_doc)  # v0.34.1: the EPSS range
+            triage.previous_act = downgrades.acts(previous_doc)  # v0.40.0: kept when a record is missing
             run = triage.run(profile, records, assets, findings, not_affected, len(requested), errors)
             priority.apply(run, _sla_state(args.sla_state, profile) if profile.sla else None)
             try:
@@ -225,7 +226,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(
                     f"WARN {t['without_record']} of {t['findings']} findings without a vulnerability record "
                     f"({100 * t['without_record'] / t['findings']:.0f} %): records missing (the via step's log "
-                    "says why); these findings get a conservative ATTEND decision and are kept open, not closed"
+                    "says why); these findings get a conservative ATTEND decision (or keep their ACT) "
+                    "and are kept open, not closed"
                 )
             phases = t.get("phases") or {}
             if phases:  # v0.28.0: where the decision time went, and the findings that cost most

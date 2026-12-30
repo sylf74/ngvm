@@ -29,6 +29,7 @@ import re
 import time
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ngvm import ssvc
@@ -53,7 +54,7 @@ from ngvm.models import (
     exposure_value,
 )
 
-from .assets.coverage import RETIRED
+from .assets.coverage import RETIRED, last_scan
 from .explain import policy_snapshot
 from .llm_tasks import assess_ssvc_inputs
 from .policy import Policy, delivery_decision, epss_raises, escalate
@@ -86,6 +87,11 @@ MISSING_RECORD_REASON = (
     "conservative ATTEND, retried automatically on the next run"
 )
 
+KEPT_ACT_REASON = (
+    "no vulnerability intelligence record for this CVE this run (CVE/EPSS/KEV not collected): "
+    "the ACT of the previous run is kept, retried automatically on the next run"
+)
+
 # Q13 (DAT gap analysis, §3.3/PF-04/PF-05): why a retired asset's findings close automatically. Its
 # asset is never scanned again, so the decision service's ordinary "closed once rescanned" rule
 # (`verdict.service.pgstore`) would never fire and the finding would stay open forever; closing it
@@ -96,13 +102,18 @@ CLOSED_ASSET_REASON = (
 )
 
 
-def asset_decommissioned(asset: Asset) -> bool:
+def asset_decommissioned(asset: Asset, alive_since: datetime | None = None) -> bool:
     """Q13: the asset's CMDB item (the same one `verdict.assets.coverage` reads) says it is obsolete
     or in stock. The first item decides, as coverage already does; without a CMDB item an asset is
     never decommissioned here (coverage judges it `production` by default)."""
     items = asset.identifiers.get("cmdb") or []
     status = (items[0].get("status") or "") if items else ""
-    return status in RETIRED
+    if status not in RETIRED:
+        return False
+    # The CMDB says it is gone and a scan has just seen it: `retired-but-alive` for the coverage. The machine
+    # answers, so its findings are decided like any other's.
+    last = last_scan(asset)
+    return alive_since is None or last is None or last < alive_since
 
 
 EXPLOIT_RANK = {"": 0, "public": 1, "verified": 2, "kit": 3, "malware": 4}
@@ -247,6 +258,7 @@ class Triage:
         # state is the CVE's, no longer each finding's: two machines alike get the same decision. The CVE
         # ids raised at the previous run, set by `verdict run` from the previous triage.json.
         self.epss_held: set[str] = set()
+        self.previous_act: set[str] = set()  # the findings ACT in the previous run (v0.40.0), set by `verdict run`
         self._inputs: dict[str, CveInputs] = {}
         self._decisions: dict[tuple, str] = {}
         self._raised: dict[tuple, CveInputs] = {}
@@ -372,6 +384,8 @@ class Triage:
         exploits = scanner_exploits(findings)  # v0.30.0: per client, never in the shared inputs
         missing: dict[str, int] = {}
         closed_assets = 0
+        rejected = {e.get("cve") for e in errors or [] if e.get("error") == REJECTED}
+        alive_since = datetime.now(UTC) - timedelta(days=profile.coverage.stale_days)
         # v0.28.0: what each finding cost. `inputs_ms` the CVE's SSVC inputs, paid by the first
         # finding of the CVE (the others find them computed; an LLM estimate is in it); `decide_ms`
         # the decision on this asset; `llm_ms` and `llm` below, the rationale.
@@ -381,7 +395,7 @@ class Triage:
             asset = assets.get(finding.asset_ref)
             if asset is None:
                 raise ValueError(f"finding {finding.id} refers to an unknown asset {finding.asset_ref!r}")
-            if asset_decommissioned(asset):
+            if asset_decommissioned(asset, alive_since):
                 # Q13 (DAT gap analysis, §3.3/PF-04/PF-05): the asset is decommissioned, so its
                 # finding closes automatically instead of staying open forever (it is never rescanned)
                 # or being silently dropped. The row is kept (`closed_reason`), not deleted: the audit
@@ -403,6 +417,8 @@ class Triage:
                 # retries the record normally, no extra state needed.
                 missing[finding.cve_id] = missing.get(finding.cve_id, 0) + 1
                 run.undecided.append(finding.id)  # v0.28.2: still detected, not to be closed
+                if finding.cve_id in rejected:
+                    continue  # withdrawn by the CVE program, not a record we failed to read: `run.ignored`
                 t0 = time.perf_counter()
                 row = self._missing_record_row(profile, asset, finding)
                 row.timing = {"inputs_ms": 0.0, "decide_ms": _ms(time.perf_counter() - t0), "llm_ms": 0.0}
@@ -624,6 +640,10 @@ class Triage:
             fix_available=any(o.fixed_version for o in finding.observations),
             missing_record=True,
         )
+        if finding.id in self.previous_act:
+            # A record we could not read lowers nothing: an ACT of the previous run (a KEV, say) stays one.
+            row.delivery_decision = "ACT"
+            row.reasons = row.review_reasons = [KEPT_ACT_REASON]
         row.rationale = template_rationale(row)
         return row
 

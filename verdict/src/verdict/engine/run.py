@@ -106,7 +106,8 @@ def facts(
         # Q12 (DAT gap analysis): a finding without a record this run now has a row too (a
         # conservative ATTEND, `verdict.triage._missing_record_row`), but no CveInputs were computed
         # for it (no record to read them from): read, not decided, same as before Q12 for this engine.
-        if row is None or f.cve_id not in inputs:
+        # Nor is the finding of a decommissioned asset: closed by the CMDB, not by the table of decisions.
+        if row is None or f.cve_id not in inputs or row.closed_reason:
             rows.append(Row(f.asset_ref, f.cve_id))
             continue
         asset, got = assets[f.asset_ref], inputs[f.cve_id]

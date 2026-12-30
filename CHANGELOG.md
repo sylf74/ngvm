@@ -5,7 +5,7 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
-## v0.40.0 — 2026-12-31
+## v0.40.0 — unreleased
 
 - **A CVE a scanner found but without an intelligence record is no longer silently ignored** (DAT
   gap analysis, Q12 §5.3/§12.6). Until now, when the CVE/EPSS/KEV record could not be collected this
@@ -31,10 +31,9 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
   specs) to accept a non-CVE id, a cross-pillar, versioned-contract change (D12, HLD §6) left open
   for a dedicated decision; it is not implemented in this change.
 
-**Upgrade:** `ref` and `NGVM_REF` to `v0.40.0`. No action: the next daily run applies the conservative
-decision and the automatic closing by itself.
-decision by itself.
-## v0.39.3 — unreleased
+- What those two rules never do: a record that could not be read does not lower an ACT of the previous run (a KEV), it
+  is kept; a CVE withdrawn by the CVE program gets no decision, as before; the findings of a machine the CMDB says
+  retired are decided as any other's while a scan still sees it (`coverage.stale_days`, state `retired-but-alive`).
 
 - **An alert names its vendor, product and versions.** A source may title its publication with the CVE's id alone (Google
   Threat Intelligence does): the title of the sheet, the mail and the Teams card then said nothing else. They come from
@@ -43,7 +42,8 @@ decision by itself.
   one hop from the internet. It is entered from the zones its flows say.
   The columns say **Reached directly**, **After 1 pivot**: they are not routers.
 
-**Upgrade:** `ref` and `NGVM_REF` to `v0.39.3`. The alerts drafted before keep their title.
+**Upgrade:** `ref` and `NGVM_REF` to `v0.40.0`. No action: the next daily run applies the conservative
+decision and the automatic closing by itself. The alerts drafted before keep their title.
 
 ## v0.39.2 — 2026-12-30
 

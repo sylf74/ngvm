@@ -174,5 +174,11 @@ def epss_held(previous: dict[str, Any] | None) -> set[str]:
     return {r["cve_id"] for r in (previous or {}).get("rows") or [] if epss_raised(r)}
 
 
+def acts(previous: dict[str, Any] | None) -> set[str]:
+    """The findings ACT in the previous run (v0.40.0)."""
+    rows = (previous or {}).get("rows") or []
+    return {row_id(r) for r in rows if r.get("delivery_decision") == "ACT"}
+
+
 def apply(run: TriageRun, previous: dict[str, Any] | None) -> None:
     run.downgrades = compare(previous, run) if previous else []

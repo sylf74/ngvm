@@ -14,10 +14,10 @@
 #
 #     include:
 #       - project: vulnops/ngvm
-#         ref: v0.39.3
+#         ref: v0.40.0
 #         file: templates/client-pipeline.yml
 #     variables:
-#       NGVM_REF: v0.39.3        # same version as the include
+#       NGVM_REF: v0.40.0        # same version as the include
 #
 # Jobs:
 #   push to the default branch     validate (profile and targets)

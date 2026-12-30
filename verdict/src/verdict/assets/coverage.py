@@ -54,14 +54,18 @@ def _when(value: str) -> datetime | None:
     return when if when.tzinfo else when.replace(tzinfo=UTC)
 
 
+def last_scan(asset: Asset) -> datetime | None:
+    dates = [d for d in (_when(v) for v in (asset.scans or {}).values()) if d]
+    return max(dates) if dates else None
+
+
 def asset_coverage(asset: Asset, policy: CoveragePolicy, at: datetime, with_cmdb: bool) -> dict[str, Any]:
     items = asset.identifiers.get("cmdb") or []
     item = items[0] if items else {}
     cmdb_class = item.get("class") or None
     status = item.get("status") or ("production" if not with_cmdb else "")
     scans = dict(sorted((asset.scans or {}).items()))
-    dates = [d for d in (_when(v) for v in scans.values()) if d]
-    last = max(dates) if dates else None
+    last = last_scan(asset)
     horizon = at - timedelta(days=policy.stale_days)
     recent = {source for source, value in scans.items() if (_when(value) or at) >= horizon}
     expected = policy.expected_for(cmdb_class)
