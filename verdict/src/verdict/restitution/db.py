@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from ngvm.config import env
+from ngvm.db import LOCK_KEY
 
 SCHEMA_VERSION = 8
 PEM = "-----BEGIN CERTIFICATE-----"
@@ -138,6 +139,7 @@ def init(admin_dsn: str, writer: str = "ngvm_writer") -> str:
 
     with connect(admin_dsn) as conn:
         try:
+            conn.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_KEY,))  # two at once: one waits (v0.40.0)
             conn.execute(_sql("legacy.sql"))  # a database of A2VM (before v0.25.0), as the administrator
             conn.execute(sql.SQL("SET ROLE {}").format(sql.Identifier(writer)))
             conn.execute(_sql("schema.sql"))

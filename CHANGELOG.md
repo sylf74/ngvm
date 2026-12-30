@@ -7,6 +7,7 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 
 ## v0.40.0 — unreleased
 
+- **The reporting schema** created by two jobs at the same moment: one waits for the other, none fails.
 - **The questions still open between the first VERDICT design and NGVM** are in the repository while they
   are settled: `docs/hld/proposals/dat-verdict-arbitration.md` (27 questions, the present state of each,
   the decision when there is one). Temporary, and in French, the language of the workshop.

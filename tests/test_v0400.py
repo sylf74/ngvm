@@ -14,6 +14,7 @@ from verdict.triage import KEPT_ACT_REASON, Triage
 
 from .test_q12 import _finding, _record
 from .test_q13 import _asset
+from .test_restitution import ADMIN, needs_db, reporting_db  # noqa: F401 - fixture
 
 CVE = "CVE-2026-00001"
 
@@ -60,3 +61,19 @@ def test_the_two_engines_do_not_differ_on_a_retired_machine(settings, profile):
     run = triage.run(profile, _kev(), {asset.id: asset}, [finding])
     _, _, rows = facts(triage, run, _kev(), {asset.id: asset}, [finding])
     assert rows[0].level is None  # not a decision of the table: not compared
+
+
+@needs_db
+def test_the_reporting_schema_is_created_by_several_at_once(reporting_db) -> None:  # noqa: F811
+    """Two `init` at the same moment (a deployment and a run): one waits for the other, none fails."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import psycopg
+
+    from verdict.restitution import db
+
+    with psycopg.connect(ADMIN) as conn:
+        conn.execute("DROP SCHEMA IF EXISTS ngvm CASCADE")
+    with ThreadPoolExecutor(6) as pool:
+        said = list(pool.map(lambda _: db.init(ADMIN, reporting_db["writer"]), range(6)))
+    assert len(set(said)) == 1

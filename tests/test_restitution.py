@@ -80,6 +80,8 @@ def reporting_db():
     from psycopg import sql
 
     writer, reader = f"w_{uuid.uuid4().hex[:8]}", f"r_{uuid.uuid4().hex[:8]}"
+    turn = psycopg.connect(ADMIN, autocommit=True)  # one schema for every worker of pytest: each in turn
+    turn.execute("SELECT pg_advisory_lock(20261230)")
     with psycopg.connect(ADMIN, autocommit=True) as conn:
         dbname = conn.info.dbname
         conn.execute(sql.SQL("CREATE ROLE {} LOGIN PASSWORD 'w'").format(sql.Identifier(writer)))
@@ -96,6 +98,7 @@ def reporting_db():
                 if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone():
                     conn.execute(sql.SQL("DROP OWNED BY {}").format(sql.Identifier(role)))
                     conn.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
+        turn.close()
 
 
 def _dataset(settings, sources, profile, tmp_path):
