@@ -47,3 +47,16 @@ def test_the_image_scan_trusts_the_registry_s_ca(tmp_path) -> None:
     bad = subprocess.run(["sh", "-ec", script], env=env | {"NGVM_PUSH_CA": "PEM"}, cwd=tmp_path, check=False,
                          capture_output=True, text=True)  # fmt: skip
     assert bad.returncode == 1 and "type File" in bad.stdout
+
+
+def test_a_list_that_fails_after_the_deployment_is_a_warning(tmp_path) -> None:
+    script = "\n".join(yaml.safe_load((ROOT / "templates/client-pipeline.yml").read_text())["deploy-k8s"]["script"])
+    after = script[script.index("show() {") :]
+    assert "kubectl" not in after.split("\n", 1)[1]  # nothing but lists once the release is deployed
+    kubectl = tmp_path / "kubectl"
+    kubectl.write_text("#!/bin/sh\necho 'context deadline exceeded' >&2; exit 1\n")
+    kubectl.chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "NS": "ngvm-acme", "CHAT": "x", "INTAKE": "", "VERDICT": "",
+           "WATCH": "", "SIGNIN": "", "DATABASE": "x", "DISPATCH": "", "DEVIDP": "x"}  # fmt: skip
+    run = subprocess.run(["sh", "-euc", after], env=env, check=False, capture_output=True, text=True)
+    assert run.returncode == 0 and run.stdout.count("WARN the release is deployed") == 4

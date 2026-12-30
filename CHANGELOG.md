@@ -13,6 +13,8 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
   project holds that CA (`docs/security.md` §3).
 - **A pipeline no longer fails on one refused download** (`502 Bad Gateway` of a proxy): the packages of the jobs are
   asked for up to five times more, and only those needed.
+- **`deploy-k8s` no longer ends failed after a successful deployment** because the cluster did not answer one of the
+  lists it prints at the end: a `WARN` line instead.
 
 **Upgrade:** `ref` and `NGVM_REF` to `v0.39.1`; nothing else on a tenant.
 

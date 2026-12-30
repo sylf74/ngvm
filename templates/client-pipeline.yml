@@ -608,19 +608,22 @@ deploy-k8s:
         --set watch.schedule="${NGVM_WATCH_SCHEDULE:-*/10 * * * *}" \
         $LINKS $PULL $FILES $INTAKE $VERDICT $DATABASE $CHAT $WATCH $DEVIDP $SIGNIN $DISPATCH $INTEL $OUT -f "$ENVF"
       rm -rf "$I" "$V" "$C" "$W" "$O" "$D" "$N" "$K"
-      kubectl -n "$NS" get cronjob,pvc
-      if [ -n "$INTAKE" ]; then kubectl -n "$NS" get deployment,service,ingress -l app.kubernetes.io/component=detect; fi
-      if [ -n "$VERDICT" ]; then kubectl -n "$NS" get deployment,service -l app.kubernetes.io/component=verdict; fi
-      if [ -n "$CHAT" ]; then kubectl -n "$NS" get deployment,ingress -l 'app.kubernetes.io/component in (chat,tools)'; fi
-      if [ -n "$WATCH" ]; then kubectl -n "$NS" get deployment,cronjob -l 'app.kubernetes.io/component in (via,watch)'; fi
-      if [ "${NGVM_INTEL_SERVE:-false}" = "true" ]; then kubectl -n "$NS" get deployment,service -l app.kubernetes.io/component=intel; fi
-      if [ -n "$SIGNIN" ] && [ -n "${NGVM_ALERTS_HOST:-}" ]; then kubectl -n "$NS" get deployment,ingress -l 'app.kubernetes.io/component in (review,send)'; fi
-      if [ -n "$DATABASE" ]; then kubectl -n "$NS" get cluster -l app.kubernetes.io/component=database; fi
-      if [ -n "$DISPATCH" ]; then kubectl -n "$NS" get deployment,ingress -l 'app.kubernetes.io/component in (dispatch,dispatch-page)'; fi
+      # v0.39.1: the release is deployed; what follows only shows it, and a cluster that does not answer in
+      # time (the GitLab agent's tunnel) does not make the deployment failed.
+      show() { kubectl -n "$NS" get "$@" || echo "WARN the release is deployed, but the cluster did not answer: get $*"; }
+      show cronjob,pvc
+      if [ -n "$INTAKE" ]; then show deployment,service,ingress -l app.kubernetes.io/component=detect; fi
+      if [ -n "$VERDICT" ]; then show deployment,service -l app.kubernetes.io/component=verdict; fi
+      if [ -n "$CHAT" ]; then show deployment,ingress -l 'app.kubernetes.io/component in (chat,tools)'; fi
+      if [ -n "$WATCH" ]; then show deployment,cronjob -l 'app.kubernetes.io/component in (via,watch)'; fi
+      if [ "${NGVM_INTEL_SERVE:-false}" = "true" ]; then show deployment,service -l app.kubernetes.io/component=intel; fi
+      if [ -n "$SIGNIN" ] && [ -n "${NGVM_ALERTS_HOST:-}" ]; then show deployment,ingress -l 'app.kubernetes.io/component in (review,send)'; fi
+      if [ -n "$DATABASE" ]; then show cluster -l app.kubernetes.io/component=database; fi
+      if [ -n "$DISPATCH" ]; then show deployment,ingress -l 'app.kubernetes.io/component in (dispatch,dispatch-page)'; fi
       # The accounts of the development Keycloak: a Job of the chart, in the cluster (v0.35.1). This job
       # no longer waits for it.
       if [ -n "$DEVIDP" ]; then
-        kubectl -n "$NS" get deployment,ingress,pvc,job -l 'app.kubernetes.io/component in (idp-dev,idp-dev-accounts)'
+        show deployment,ingress,pvc,job -l 'app.kubernetes.io/component in (idp-dev,idp-dev-accounts)'
       fi
 
 # Exit code 3 = collection incomplete: the job shows as a warning and the pipeline goes on with
