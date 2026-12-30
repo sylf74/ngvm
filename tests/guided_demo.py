@@ -122,6 +122,10 @@ def document(language: str = "en") -> dict:
             entry = {k: v for k, v in path.items() if k != "members"}
             by[name].setdefault("attack_paths", []).append({**entry, "position": position, "role": role})
     return {"client": {"id": "lab", "name": "Lab", "language": language}, "cve_count": 260, "rows": rows(),
+            "network": [{"from": "internet", "to": "dmz", "ports": ["443/tcp"], "seen": True},
+                        {"from": "internet", "to": "staging", "ports": ["443"], "seen": False},
+                        {"from": "dmz", "to": "data", "ports": ["5432"], "seen": False},
+                        {"from": "office", "to": "data", "ports": ["any port"], "seen": False}],
             "assets": assets, "not_affected": [], "errors": []}  # fmt: skip
 
 
@@ -228,7 +232,7 @@ def main(folder: str) -> None:
     for lang in ("en", "fr"):
         t = tools(Demo(lang))
         pages = {"today": t.home_page(who), "run": t.page(who), "decision": t.decision_page(who, {"level": "ACT"}),
-                 "exposure": t.exposure_page(who, {})}  # fmt: skip
+                 "exposure": t.exposure_page(who, {}), "reports": t.reports_page(who, {})}  # fmt: skip
         pages |= {f"review-{n}": t.review_page(who, {"cve": "CVE-2026-0001", "step": str(n)}) for n in (1, 2, 3, 4)}
         pages["review-raised"] = t.review_page(who, {"cve": "CVE-2026-0002", "step": "3"})
         for name, query in (("paths", {}), ("paths-asset", {"asset": "gw-01"}), ("paths-target", {"target": "db-02"}),

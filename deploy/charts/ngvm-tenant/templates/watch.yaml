@@ -240,10 +240,14 @@ spec:
             {{- if .Values.chat.enabled }}
             - --pages   # v0.35.0: the analysts' pages are on the same host (review.yaml)
             - --chat-url={{ printf "https://%s" .Values.chat.host }}
+            {{- if .Values.files.logo }}
+            - --logo=/logo.png?v={{ .Values.files.logo | sha256sum | trunc 8 }}
+            {{- end }}
             {{- end }}
             {{- range .Values.pages.links }}{{ if eq .name "Grafana" }}
             - --reports-url={{ .url }}
             {{- end }}{{ end }}
+            - --timezone={{ .Values.chat.timezone | default "Europe/Paris" }}
             - --review-key=/review-secret/review-key
             - --review-readers={{ join "," .Values.oidc.readers }}
             - --review-validators={{ join "," .Values.oidc.validators }}

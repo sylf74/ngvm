@@ -14,10 +14,10 @@
 #
 #     include:
 #       - project: vulnops/ngvm
-#         ref: v0.39.0
+#         ref: v0.39.1
 #         file: templates/client-pipeline.yml
 #     variables:
-#       NGVM_REF: v0.39.0        # same version as the include
+#       NGVM_REF: v0.39.1        # same version as the include
 #
 # Jobs:
 #   push to the default branch     validate (profile and targets)
@@ -42,12 +42,14 @@
 #   NGVM_WATCH_MEMORY     memory limit of a watch passage (default 2Gi, v0.26.0), NGVM_WATCH_DEADLINE its
 #                            seconds (default 1800); NGVM_INTEL_SIZE the volume of the shared service's cache
 #   NGVM_WATCH_MAX_MB     largest inventory the watch service accepts, in MB (default 50, v0.23.18)
+#   NGVM_TIMEZONE         the tenant's time zone (default Europe/Paris, v0.39.1): its schedules, the times shown
 #   NGVM_DATABASE         true: the tenant's PostgreSQL (CloudNativePG) for the services, instead of
 #                            their volumes; NGVM_DATABASE_SIZE, _STORAGE_CLASS, _INSTANCES (docs/kubernetes.md §5)
 #   NGVM_CHAT_HOST        the analysts' chat on the decision service (Open WebUI); NGVM_CHAT_ALLOW,
 #                            NGVM_CHAT_ADMIN_EMAIL, NGVM_CHAT_RETENTION_DAYS, NGVM_CHAT_LLM_EGRESS... (docs/chat.md)
 #   NGVM_DEV_IDP_PORTAL   true in one tenant: its development Keycloak signs in to the portal's Grafana
-#                            at NGVM_GRAFANA_URL (v0.35.1, docs/dev-idp.md)
+#                            at NGVM_GRAFANA_URL (v0.35.1, docs/dev-idp.md); the portal is set up by the job
+#                            (v0.39.1), found by NGVM_PORTAL_NAMESPACE and NGVM_PORTAL_RELEASE
 #   NGVM_COPILOT_HOST     v0.34.0: NGVM in Teams through Copilot Studio, on the chat's tool server;
 #                            NGVM_ENTRA_TENANT_ID, NGVM_COPILOT_AUDIENCE, NGVM_COPILOT_GROUPS or _ROLES,
 #                            NGVM_COPILOT_PROXY, NGVM_COPILOT_ALLOW... (docs/copilot.md)
@@ -109,7 +111,7 @@ stages: [validate, deploy, collect, via, detect, assets, triage, publish, watch,
           eval "export NGVM_$v=\"\$A2VM_$v\""; echo "WARN  CI/CD variable A2VM_$v is deprecated: rename it NGVM_$v"
         fi
       done
-    - apt-get update -qq && apt-get install -y -qq git openssh-client >/dev/null
+    - apt-get -o Acquire::Retries=5 update -qq && apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends git openssh-client ca-certificates >/dev/null
     # GitLab behind a private CA: the runner hands its CA file to the job
     - if [ -n "${CI_SERVER_TLS_CA_FILE:-}" ]; then export GIT_SSL_CAINFO="$CI_SERVER_TLS_CA_FILE"; fi
     # GitLab behind a reverse proxy that asks for a client certificate (runner tls-cert-file)
@@ -597,6 +599,18 @@ deploy-k8s:
       if [ -f "$NGVM_TARGETS" ]; then FILES="$FILES --set-file files.targets=$NGVM_TARGETS"; fi
       if [ -f settings.yaml ]; then FILES="$FILES --set-file files.settings=settings.yaml"; fi
       if [ -f exceptions.yaml ]; then FILES="$FILES --set-file files.exceptions=exceptions.yaml"; fi
+      # v0.39.1: the client's logo in the bar of the pages (checked by the job validate); the tenant's
+      # time zone, one for its schedules and for the times its pages show.
+      if [ -f logo.png ]; then
+        LOGO_B64="$(mktemp)"; base64 < logo.png | tr -d '\n' > "$LOGO_B64"
+        FILES="$FILES --set-file files.logo=$LOGO_B64"
+      fi
+      if [ -n "${NGVM_TIMEZONE:-}" ]; then
+        if ! echo "$NGVM_TIMEZONE" | grep -qE '^[A-Za-z_]+(/[A-Za-z0-9_+-]+)*$'; then
+          echo "NGVM_TIMEZONE: a name such as Europe/Paris or UTC"; exit 1
+        fi
+        FILES="$FILES --set daily.timeZone=$NGVM_TIMEZONE --set chat.timezone=$NGVM_TIMEZONE"
+      fi
       helm upgrade --install ngvm .ngvm/deploy/charts/ngvm-tenant -n "$NS" \
         --set tenant="$(echo "$CI_PROJECT_NAME" | tr 'A-Z_' 'a-z-')" \
         --set image.registry="${NGVM_IMAGE_REGISTRY:-$CI_REGISTRY/$NGVM_PROJECT}" \
@@ -607,20 +621,30 @@ deploy-k8s:
         --set daily.suspend="${NGVM_K8S_SUSPEND:-false}" \
         --set watch.schedule="${NGVM_WATCH_SCHEDULE:-*/10 * * * *}" \
         $LINKS $PULL $FILES $INTAKE $VERDICT $DATABASE $CHAT $WATCH $DEVIDP $SIGNIN $DISPATCH $INTEL $OUT -f "$ENVF"
+      # v0.39.1: the portal's Grafana signs in with this tenant's development Keycloak (docs/dev-idp.md §5)
+      if [ -f "$K/dev-idp-portal-secret" ]; then
+        PORTAL_CA="${NGVM_OIDC_CA:-}"
+        if [ -n "$PORTAL_CA" ] && [ ! -f "$PORTAL_CA" ]; then printf '%s' "$PORTAL_CA" > "$K/oidc-ca"; PORTAL_CA="$K/oidc-ca"; fi
+        ISSUER="$NGVM_OIDC_ISSUER" SECRET_FILE="$K/dev-idp-portal-secret" CA_FILE="$PORTAL_CA" CHART=.ngvm/deploy/charts/ngvm-portal \
+          READERS="$NGVM_OIDC_READERS" VALIDATORS="$NGVM_OIDC_VALIDATORS" ADMINS="$NGVM_OIDC_ADMINS" sh .ngvm/deploy/k8s/portal-signin.sh
+      fi
       rm -rf "$I" "$V" "$C" "$W" "$O" "$D" "$N" "$K"
-      kubectl -n "$NS" get cronjob,pvc
-      if [ -n "$INTAKE" ]; then kubectl -n "$NS" get deployment,service,ingress -l app.kubernetes.io/component=detect; fi
-      if [ -n "$VERDICT" ]; then kubectl -n "$NS" get deployment,service -l app.kubernetes.io/component=verdict; fi
-      if [ -n "$CHAT" ]; then kubectl -n "$NS" get deployment,ingress -l 'app.kubernetes.io/component in (chat,tools)'; fi
-      if [ -n "$WATCH" ]; then kubectl -n "$NS" get deployment,cronjob -l 'app.kubernetes.io/component in (via,watch)'; fi
-      if [ "${NGVM_INTEL_SERVE:-false}" = "true" ]; then kubectl -n "$NS" get deployment,service -l app.kubernetes.io/component=intel; fi
-      if [ -n "$SIGNIN" ] && [ -n "${NGVM_ALERTS_HOST:-}" ]; then kubectl -n "$NS" get deployment,ingress -l 'app.kubernetes.io/component in (review,send)'; fi
-      if [ -n "$DATABASE" ]; then kubectl -n "$NS" get cluster -l app.kubernetes.io/component=database; fi
-      if [ -n "$DISPATCH" ]; then kubectl -n "$NS" get deployment,ingress -l 'app.kubernetes.io/component in (dispatch,dispatch-page)'; fi
+      # v0.39.1: the release is deployed; what follows only shows it, and a cluster that does not answer in
+      # time (the GitLab agent's tunnel) does not make the deployment failed.
+      show() { kubectl -n "$NS" get "$@" || echo "WARN the release is deployed, but the cluster did not answer: get $*"; }
+      show cronjob,pvc
+      if [ -n "$INTAKE" ]; then show deployment,service,ingress -l app.kubernetes.io/component=detect; fi
+      if [ -n "$VERDICT" ]; then show deployment,service -l app.kubernetes.io/component=verdict; fi
+      if [ -n "$CHAT" ]; then show deployment,ingress -l 'app.kubernetes.io/component in (chat,tools)'; fi
+      if [ -n "$WATCH" ]; then show deployment,cronjob -l 'app.kubernetes.io/component in (via,watch)'; fi
+      if [ "${NGVM_INTEL_SERVE:-false}" = "true" ]; then show deployment,service -l app.kubernetes.io/component=intel; fi
+      if [ -n "$SIGNIN" ] && [ -n "${NGVM_ALERTS_HOST:-}" ]; then show deployment,ingress -l 'app.kubernetes.io/component in (review,send)'; fi
+      if [ -n "$DATABASE" ]; then show cluster -l app.kubernetes.io/component=database; fi
+      if [ -n "$DISPATCH" ]; then show deployment,ingress -l 'app.kubernetes.io/component in (dispatch,dispatch-page)'; fi
       # The accounts of the development Keycloak: a Job of the chart, in the cluster (v0.35.1). This job
       # no longer waits for it.
       if [ -n "$DEVIDP" ]; then
-        kubectl -n "$NS" get deployment,ingress,pvc,job -l 'app.kubernetes.io/component in (idp-dev,idp-dev-accounts)'
+        show deployment,ingress,pvc,job -l 'app.kubernetes.io/component in (idp-dev,idp-dev-accounts)'
       fi
 
 # Exit code 3 = collection incomplete: the job shows as a warning and the pipeline goes on with
@@ -794,7 +818,7 @@ send-alerts:
     - |
       if python3 -c "import sys, yaml; a = (yaml.safe_load(open(sys.argv[1])) or {}).get('alerts') or {}; sys.exit(0 if 'pdf' in (a.get('attach') or []) else 1)" "$NGVM_PROFILE"; then
         echo "alerts.attach: pdf -> installing LibreOffice"
-        apt-get install -y -qq --no-install-recommends libreoffice-writer-nogui fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation >/dev/null
+        apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends libreoffice-writer-nogui fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation >/dev/null
       fi
     - via send "$NGVM_PROFILE" --alerts alerts --journal .watch/alerts-log.jsonl --edits edits
   artifacts:

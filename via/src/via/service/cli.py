@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 from ngvm.config import env
+from ngvm.theme import LOGO_PATH
 
 from .client import ServiceError, WatchClient
 
@@ -34,6 +35,14 @@ from .client import ServiceError, WatchClient
 def _https(url: str) -> str:
     """An address for a link of the page: https or nothing."""
     return url if url.startswith("https://") else ""
+
+
+def decision_only(obj: dict) -> dict:
+    """A row of the run reduced to its decision as it is read (v0.39.1): the watch needs nothing else, and
+    the rows of a tenant of 184,000 findings are more than a gigabyte."""
+    if "delivery_decision" not in obj or "cve_id" not in obj:
+        return obj
+    return {k: obj[k] for k in ("cve_id", "asset_id_full", "asset_id", "delivery_decision") if k in obj}
 
 
 def _secret(path: str) -> str:
@@ -101,6 +110,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 pages=args.pages,
                 reports_url=_https(args.reports_url),
                 chat_url=_https(args.chat_url),
+                logo=args.logo if args.logo.startswith(LOGO_PATH) else "",
+                timezone=args.timezone,
             )
         except (OSError, ValueError) as exc:
             print(f"review page: {exc}", file=sys.stderr)
@@ -305,7 +316,7 @@ def cmd_push_inventory(args: argparse.Namespace) -> int:
     triage = None
     if getattr(args, "triage", None):  # v0.29.0: the run's decisions, for the kind of the alert mails
         try:
-            triage = json.loads(Path(args.triage).read_text(encoding="utf-8"))
+            triage = json.loads(Path(args.triage).read_text(encoding="utf-8"), object_hook=decision_only)
         except (OSError, ValueError) as exc:
             print(f"{args.tenant}: WARN triage not read ({exc}): the alerts are classed as not triaged")
     assets, findings = for_watch(assets, findings, triage)
@@ -380,6 +391,8 @@ def main(argv: list[str]) -> int:
     s.add_argument("--review-validators", default="", help="groups that also correct, validate and dismiss")
     s.add_argument("--pages", action="store_true", help="the tool server's pages answer on this host (v0.35.0)")
     s.add_argument("--reports-url", default="", help="the dashboards, in the bar of the page (v0.35.0)")
+    s.add_argument("--logo", default="", help="address of the client's logo on this host (v0.39.1)")
+    s.add_argument("--timezone", default="UTC", help="the tenant's time zone, for the times shown (v0.39.1)")
     s.add_argument("--chat-url", default="", help="the chat, in the bar of the page (v0.35.0)")
     s.add_argument("--review-contacts", help="contacts.yaml: the recipients a validator chooses from, their language")
     s.add_argument("--review-profile", help="client.yaml: its alerts.recipients also receive (in English)")

@@ -21,7 +21,7 @@ from ngvm.profile import ProfileError, load_profile
 
 from .build import build_inventory
 from .coverage import GAPS, build_coverage, write_coverage
-from .gaps import write_gaps
+from .gaps import write_gaps, write_network
 from .graph import proposed_flows, read_graph, write_graph
 
 
@@ -65,6 +65,7 @@ def main(argv: list[str] | None = None) -> int:
         write_coverage(target / "coverage.json", profile.id, coverage)
         if inv.graph is not None:
             write_graph(target / "asset_graph.json", inv.graph)
+            write_network(target / "network.json", profile.id, inv.graph.network)
             (target / "flows_proposed.yaml").write_text(proposed_flows(inv.graph), encoding="utf-8")
         for g in inv.exposure_gaps:
             print(f"  WARN  exposure gap ({g['kind']}): {g['name']}: {g['detail']}")

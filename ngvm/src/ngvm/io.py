@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field
 from functools import cache
 from importlib import resources
@@ -114,11 +115,37 @@ def now() -> str:
     return dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
 
 
+def dump_json(path: str | Path, data: dict[str, Any], indent: int) -> None:
+    """`json.dumps(data, ensure_ascii=False, indent=indent)` written to `path` without ever holding the text
+    (v0.39.1): the lists of the first level go item by item, and one may be an iterator. For a tenant of
+    184,000 findings the text of a run, and the pieces it was joined from, took more than the run itself."""
+    pad = " " * indent
+
+    def text(value: Any, depth: int) -> str:
+        out = json.dumps(value, ensure_ascii=False, indent=indent)
+        return out.replace("\n", "\n" + pad * depth)  # a line feed inside a string is written \\n
+
+    with Path(path).open("w", encoding="utf-8", newline="") as fh:
+        fh.write("{")
+        for n, (key, value) in enumerate(data.items()):
+            fh.write(f"{',' if n else ''}\n{pad}{json.dumps(key, ensure_ascii=False)}: ")
+            if not isinstance(value, list | Iterator):
+                fh.write(text(value, 1))
+                continue
+            fh.write("[")
+            empty = True
+            for item in value:
+                fh.write(f"{'' if empty else ','}\n{pad * 2}{text(item, 2)}")
+                empty = False
+            fh.write("]" if empty else f"\n{pad}]")
+        fh.write("\n}" if data else "}")
+
+
 def _write(path: Path, kind: str, data: dict[str, Any]) -> Path:
     data = {"schema": kind, "generated_at": now(), **data}
     _validate(kind, data, str(path))
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    dump_json(path, data, indent=1)
     return path
 
 

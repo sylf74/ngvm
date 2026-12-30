@@ -18,6 +18,8 @@ import html
 import re
 from typing import Any
 
+from ngvm.theme import zone_label
+
 from . import triagepages
 from .pages import CSP, Safe, badge, card, esc, kpi, moment, shell, size, span, warn
 
@@ -264,7 +266,6 @@ def _agents(data: dict[str, Any]) -> str:
             ("Decision service", agents.get("decision")),
             ("Last run made by", agents.get("last_run_version")),
             ("Detection service", agents.get("detection")),
-            ("Next daily run", moment(agents.get("next_daily_run")) if agents.get("next_daily_run") else None),
         ]
     )
     return (
@@ -282,11 +283,14 @@ def page(data: dict[str, Any], review_url: str = "", triage: dict[str, Any] | No
     run = data.get("run") or {}
     pillars = data.get("pillars") or {}
     state = run.get("state", "")
+    after = (data.get("agents") or {}).get("next_daily_run")
+    after = f"next daily run {moment(after)}" if after and after != "unknown" else ""
     head = (
         f"<b>NGVM run — {tenant}</b>"
         f"<span>{esc(STATE_TEXT.get(state, state) or 'no run reported yet')}"
         f"{' · run of ' + moment(run.get('run_started_at')) if run.get('run_started_at') else ''}"
-        f" · times in UTC · this page refreshes every {REFRESH} s"
+        f"{' · ' + after if after else ''}"
+        f" · times in {zone_label()} · this page refreshes every {REFRESH} s"
         "</span>"
     )
     cards = "".join(card(title, note, BLOCKS[key](pillars.get(key) or {})) for key, title, note in PILLARS)

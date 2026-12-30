@@ -68,6 +68,10 @@ HIGH or CRITICAL CVE **with a fix** blocks the release in mode `block` (the imag
 the tag is to be followed by a release that fixes, or the CVE accepted with its reason). A blocking
 check of the stage `security` that fails on a tag also stops `release` and `images`.
 
+A registry whose certificate comes from a private CA (`x509: certificate signed by unknown authority`): the
+CI/CD variable `NGVM_PUSH_CA`, type **File**, holds that CA in PEM (v0.39.1). It is read besides the public ones, so
+Trivy still downloads its database; the check of the certificate is never turned off.
+
 ## 4. Checkmarx
 
 `NGVM_SCAN_CHECKMARX: "true"` and the credentials of Checkmarx One, as masked and protected

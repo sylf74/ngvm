@@ -195,7 +195,7 @@ def test_the_graph_is_drawn_on_the_page() -> None:
     assert "The way in" in page and "Assets" in page
     # v0.27.2: the label of a chokepoint is the way into its neighbourhood, so it is a link now
     assert "Chokepoint" in page and ">dmz</a></td>" in page and "web01, web02" in page
-    assert "Assets with no path (assumed)" in page and "class='warn'>1</span>" in page
+    assert "Assets with no known path" in page and "class='warn'>1</span>" in page
     assert "<a href='/exposure?level=ATTEND'>ATTEND</a>" in page
 
 
@@ -229,7 +229,7 @@ def test_the_link_of_a_step_carries_what_was_crossed_to_enter_it() -> None:
     page = exposure.page({"tenant": TENANT, "asset": detail})
     between = re.findall(r"<div class='link'>→<b>([a-z_]+)</b>(?:<div>([^<]*)</div>)?", page)
     assert [via for via, _ in between] == ["flow", "reaches", "listens"]  # three links for four steps
-    assert between[0][1] == "seen by flows/0"
+    assert between[0][1] == "declared: flows/0"
     assert between[1][1] == "seen by openvas · 2026-11-15"
     assert "the internet</div>" in page  # the box says what the node is, the link what was crossed
 

@@ -19,7 +19,7 @@ deployed. With `NGVM_OIDC_ISSUER` set, `NGVM_DEV_IDP_HOST` is ignored: the compa
 | `NGVM_DEV_IDP_USERS` | The accounts, `e-mail:group` comma-separated, group `readers`, `validators` or `admins`, e.g. `ana@example.org:admins,bob@example.org:validators` | Visible |
 | `NGVM_DEV_IDP_STORAGE_CLASS` | Optional: storage class of its volume (1 GiB), else the cluster's default | Visible |
 | `NGVM_DEV_IDP_TLS_SECRET` | Optional: an existing certificate (Secret of type TLS) for its host | Visible |
-| `NGVM_DEV_IDP_PORTAL` | Optional (v0.35.1), `true` in one tenant: this Keycloak signs in to the portal's Grafana too (§5) | Visible |
+| `NGVM_DEV_IDP_PORTAL` | Optional (v0.35.1), `true` in one tenant: this Keycloak signs in to the portal's Grafana too, set up by the job since v0.39.1 (§5); `NGVM_PORTAL_NAMESPACE`, `NGVM_PORTAL_RELEASE` when it is not `portal` in `ngvm-portal` | Visible |
 | `NGVM_OIDC_CA` | The CA of the ingress certificates when it is not public (cert-manager with a company CA): the chat and the review page check the provider's certificate | File |
 
 Its ingress is the chat's: controller, class and cert-manager issuer (`NGVM_CHAT_INGRESS_*`,
@@ -110,30 +110,20 @@ One portal serves every tenant, so **one** development Keycloak signs its reader
 then see the dashboards of every tenant the portal's reading role reads: choose the Keycloak, and its
 accounts, with that in mind.
 
-1. In that tenant project, `NGVM_DEV_IDP_PORTAL` = `true`, with `NGVM_GRAFANA_URL` the portal's
-   Grafana (`https://portal.apps.example.org`); run `deploy-k8s`. The accounts' Job makes the client
-   `ngvm-portal` (redirect `https://<host>/login/generic_oauth`), its secret kept in the Secret
-   `ngvm-tenant`, key `dev-idp-portal-secret`.
-2. Copy that secret, and the CA of the ingress (`NGVM_OIDC_CA`), into the portal's namespace. Nothing
-   is shown:
+In that tenant project: `NGVM_DEV_IDP_PORTAL` = `true`, `NGVM_GRAFANA_URL` the portal's Grafana
+(`https://portal.apps.example.org`), and `deploy-k8s` does the rest (v0.39.1, `deploy/k8s/portal-signin.sh`):
 
-   ```bash
-   NS=ngvm-lab
-   kubectl -n ngvm-portal create secret generic portal-portal-oidc \
-     --from-file=oidc-client-secret=<(kubectl -n $NS get secret ngvm-tenant -o jsonpath='{.data.dev-idp-portal-secret}' | base64 -d) \
-     --from-file=ca.crt=<(kubectl -n $NS get secret ngvm-tenant -o jsonpath='{.data.oidc-ca}' | base64 -d)
-   ```
+1. the accounts' Job makes the client `ngvm-portal` (redirect `https://<host>/login/generic_oauth`), its secret kept
+   in the Secret `ngvm-tenant`, key `dev-idp-portal-secret`;
+2. that secret and the CA of the ingress (`NGVM_OIDC_CA`) are copied into the portal's namespace, Secret
+   `portal-portal-oidc`; nothing is shown;
+3. the portal's release gets `grafana.oidc.*`, its other values kept, with the chart of the tenant's version. Readers and
+   validators see the dashboards, admins administer Grafana.
 
-3. Turn the sign-in on, from a checkout of the portal's version:
-
-   ```bash
-   helm upgrade portal deploy/charts/ngvm-portal -n ngvm-portal --reset-then-reuse-values \
-     --set grafana.oidc.enabled=true --set grafana.oidc.clientId=ngvm-portal \
-     --set grafana.oidc.issuerUrl=https://idp-dev.apps.example.org/realms/ngvm-dev \
-     --set grafana.oidc.caSecret=portal-portal-oidc --set grafana.oidc.inCluster=true \
-     --set 'grafana.oidc.viewers={ngvm-readers,ngvm-validators}' \
-     --set 'grafana.oidc.admins={ngvm-admins}' --wait --timeout 10m
-   ```
+The portal is the release `portal` of the namespace `ngvm-portal`; elsewhere: `NGVM_PORTAL_RELEASE`,
+`NGVM_PORTAL_NAMESPACE`. A deployment that changes nothing leaves it alone. When it cannot be set up (no such release, a
+portal newer than the tenant, rights), the job says `WARN portal's sign-in: …` and the tenant is deployed all the same.
+To stop: remove the variable, then `helm upgrade portal … --reset-then-reuse-values --set grafana.oidc.enabled=false`.
 
 The sign-in page of Grafana then shows "Sign in with SSO" beside the password of `admin`, which still
 works. An account in none of the groups is refused.

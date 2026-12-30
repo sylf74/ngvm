@@ -22,6 +22,7 @@ from ngvm.io import Detection, read_assets, read_detection, write_detection
 from ngvm.models import AssetObservation, Flow, port_label
 from ngvm.profile import ProfileError, load_profile, validate_profile_data
 from verdict.assets.build import build_inventory
+from verdict.assets.gaps import read_network
 from verdict.assets.graph import AssetGraph, proposed_flows, read_graph, write_graph
 
 from .conftest import ROOT
@@ -381,6 +382,8 @@ def test_the_graph_is_written_read_and_carried_to_the_next_run(tmp_path, capsys)
     graph = read_graph(out / "acme" / "asset_graph.json", "acme")
     assert isinstance(graph, AssetGraph) and graph.to_dict()["schema"] == "ngvm.asset_graph/1"
     assert "host:pc042" in graph.off_premises
+    ways = read_network(out / "acme" / "network.json", "acme")  # v0.39.1: what the triage carries to the pages
+    assert ways == graph.network and {"from": "lan", "to": "dmz"}.items() <= next(w for w in ways if w["seen"]).items()
     _, assets = read_assets(out / "acme" / "assets.json")
     assert assets["host:pc042"].exposure_path[1]["node"] == "zone:off-premises"
     assert assets["host:web01"].services[0]["source"] == "openvas"

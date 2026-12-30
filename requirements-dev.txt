@@ -5,4 +5,5 @@
 -e ./verdict
 -e ./dispatch
 pytest>=8
+pytest-xdist>=3   # the tests on several workers
 ruff>=0.6

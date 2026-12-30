@@ -20,6 +20,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..assets.graph import said_by
 from . import pathdraw
 from .guided import STYLE, href
 from .pages import Safe, esc, shell
@@ -48,7 +49,9 @@ WORDS: dict[str, dict[str, str]] = {
         "to_lead": "Every path the run knows to {target}, drawn together.",
         "asset_title": "The paths of {name}",
         "reach": "How it is reached",
-        "reach_lead": "Each step was seen by a source: the crossing says what, who saw it, and when.",
+        "reach_lead": "The crossing says what was crossed, and whether a source saw it (which, when) or the client declared it.",
+        "said": "No path: the client said this exposure, and nothing seen or declared shows the way to the asset. A flow declared to its zone, or a scan of it, would show it.",
+        "said_no_zone": "No path: the client said this exposure, and the zone of the asset is not known: no source gave an address of it. A rule that sets its zone, or a scan that gives its address, places it on the network.",
         "assumed": "No path: this exposure is assumed, not proved. The run takes the worst case when nothing it collected reaches the asset — a scan of it, a flow the client declared, or a sighting off the premises would settle it.",
         "kill": "From the internet to what matters",
         "kill_lead": "How this asset is reached, then where an attacker goes from it.",
@@ -83,6 +86,8 @@ WORDS: dict[str, dict[str, str]] = {
         "e.controlled": "controlled",
         "e.small": "small",
         "seen_by": "seen by {s}",
+        "said_by": "declared: {s}",
+        "by_address": "by its address",
         "crossing": "into {z}",
         "footer": "Times in {tz}.",
         "not_found": "No asset {asset} in this run.",
@@ -106,7 +111,9 @@ WORDS: dict[str, dict[str, str]] = {
         "to_lead": "Tous les chemins que le run connaît vers {target}, dessinés ensemble.",
         "asset_title": "Les chemins de {name}",
         "reach": "Comment on l'atteint",
-        "reach_lead": "Chaque étape a été vue par une source : le passage dit quoi, qui l'a vu, et quand.",
+        "reach_lead": "Le passage dit ce qui est traversé, et si une source l'a vu (laquelle, quand) ou si le client l'a déclaré.",
+        "said": "Aucun chemin : le client a fixé cette exposition, et rien de vu ni de déclaré ne montre comment on arrive à l'actif. Un flux déclaré vers sa zone, ou un scan, le montrerait.",
+        "said_no_zone": "Aucun chemin : le client a fixé cette exposition, et la zone de l'actif est inconnue : aucune source n'a donné son adresse. Une règle qui fixe sa zone, ou un scan qui donne son adresse, le place sur le réseau.",
         "assumed": "Aucun chemin : cette exposition est supposée, pas prouvée. Le run retient le pire cas quand rien de ce qu'il a collecté n'atteint l'actif — un scan, un flux déclaré par le client ou une observation hors du site trancherait.",
         "kill": "D'internet jusqu'à ce qui compte",
         "kill_lead": "Comment on atteint cet actif, puis où un attaquant va depuis lui.",
@@ -141,6 +148,8 @@ WORDS: dict[str, dict[str, str]] = {
         "e.controlled": "contrôlé",
         "e.small": "restreint",
         "seen_by": "vu par {s}",
+        "said_by": "déclaré : {s}",
+        "by_address": "d'après son adresse",
         "crossing": "vers {z}",
         "footer": "Heures en {tz}.",
         "not_found": "Aucun actif {asset} dans ce run.",
@@ -166,7 +175,9 @@ def word(lang: str, key: str, **values: Any) -> str:
 
 
 def _seen(step: dict[str, Any], lang: str) -> str:
-    parts = [word(lang, "seen_by", s=step["source"])] if step.get("source") else []
+    source = str(step.get("source") or "")
+    key = "by_address" if source == "networks" else "said_by" if said_by(source) else "seen_by"
+    parts = [word(lang, key, s=source)] if source else []
     if step.get("seen"):
         parts.append(str(step["seen"])[:10])
     return " · ".join(parts)
@@ -313,8 +324,9 @@ def drawings(d: dict[str, Any]) -> tuple[str, str, dict[str, tuple[str, Drawing]
         body = [
             f"<section class='panel paths'><h2>{esc(word(lang, 'reach'))}</h2><p class='lead'>{esc(word(lang, 'reach_lead'))}</p>"
         ]
+        none = "assumed" if exposure.get("assumed", True) else "said" if exposure.get("zone") else "said_no_zone"
         body.append(
-            _drawn("reach", reach, d) if exposure.get("path") else f"<p class='note'>{esc(word(lang, 'assumed'))}</p>"
+            _drawn("reach", reach, d) if exposure.get("path") else f"<p class='note'>{esc(word(lang, none))}</p>"
         )
         body.append("</section>")
         focus = exposure.get("asset") or d["asset"]

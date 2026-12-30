@@ -67,6 +67,19 @@ class Problem(Exception):
         self.detail = detail
 
 
+DATABASE_AWAY = "the tenant's database does not answer: try again in a minute"
+
+
+def unexpected(exc: Exception) -> Problem:
+    """What a service answers to an error it did not foresee; the log has the reason. A database away (its
+    primary moved, a restart) is a 503 that says to try again (v0.39.1), anything else a 500."""
+    from .db import DatabaseError
+
+    if isinstance(exc, DatabaseError):
+        return Problem(HTTPStatus.SERVICE_UNAVAILABLE, DATABASE_AWAY)
+    return Problem(HTTPStatus.INTERNAL_SERVER_ERROR, "internal error")
+
+
 class TokenSet:
     """Digests of the tokens of each role; a token is matched in constant time."""
 

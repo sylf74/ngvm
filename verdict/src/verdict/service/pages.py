@@ -19,10 +19,10 @@ from __future__ import annotations
 import html
 from typing import Any
 
-from ngvm.theme import BAR, FONTS, Frame, bar
+from ngvm.theme import BAR, FONTS, Frame, bar, local
 
 CSP = (
-    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; img-src 'none'; "
+    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; img-src 'self'; "
     "font-src 'self'; form-action 'self'"
 )
 STYLE = """
@@ -118,9 +118,9 @@ def size(nbytes: Any) -> str:
 
 
 def moment(value: Any) -> str:
-    """A moment as a page shows it: 2026-11-15 06:12 (UTC left out, the header says it)."""
-    text = esc(value)[:16]
-    return text.replace("T", " ") if text else "—"
+    """A moment as a page shows it, in the tenant's time zone (v0.39.1): 2026-11-15 06:12 (the header
+    says the zone)."""
+    return esc(local(value)) or "—"
 
 
 def day(value: Any) -> str:
@@ -165,3 +165,10 @@ def shell(
 def message(title: str, head: str, text: str, frame: Frame | None = None) -> str:
     """A page that says why there is nothing to show: a service out of reach, an asset unknown."""
     return shell(title, head, f"<p class='note'>{esc(text)}</p>", frame=frame)
+
+
+def failure(detail: str, passing: bool, frame: Frame | None = None) -> str:
+    """The page of an error nobody foresaw (v0.39.1): `passing`, it comes back by itself; else where to look."""
+    text = f"{detail[:1].upper()}{detail[1:]}."
+    text += " This page asks again by itself." if passing else " The reason is in the log of the service `tools`."
+    return shell("NGVM", "<b>NGVM</b>", f"<p class='note'>{esc(text)}</p>", refresh=5 if passing else 0, frame=frame)

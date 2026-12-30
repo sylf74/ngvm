@@ -252,6 +252,8 @@ class ClientProfile:
     acr: dict[str, float] = field(default_factory=dict)
     # v0.32.0: the attack paths: {computed: true, raise_mission: false, max_per_target: 3}
     attack_paths: dict[str, Any] = field(default_factory=dict)
+    # v0.39.1: the dashboards of the Reports page: {grafana: true, metrics: "https://…" or ""}
+    reports: dict[str, Any] = field(default_factory=lambda: {"grafana": True, "metrics": ""})
 
     def declared(self, asset_id: str) -> DeclaredAsset:
         for a in self.assets:
@@ -532,6 +534,7 @@ class TriageRun:
     llm_model: str | None = None
     ignored: list[dict[str, str]] = field(default_factory=list)  # rejected CVE ids cited by a source
     exposure_gaps: list[dict[str, str]] = field(default_factory=list)  # from the assets stage (v0.11.4)
+    network: list[dict[str, Any]] = field(default_factory=list)  # the passages between zones (v0.39.1)
     coverage: dict[str, Any] = field(default_factory=dict)  # scan coverage, from the assets stage (v0.19.0)
     # Every asset of the run, with or without a finding (v0.18.1): who scanned it and when.
     assets: list[dict[str, Any]] = field(default_factory=list)

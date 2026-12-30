@@ -29,6 +29,7 @@ from ngvm import __version__
 from ngvm.actions import ActionStore
 from ngvm.audit import AuditLog
 from ngvm.io import ExchangeError, validate_detection
+from ngvm.service import unexpected
 
 from .registry import SOURCE, Collector, Registry
 from .store import FileStore, Receipt, age_hours, parse_time
@@ -337,9 +338,9 @@ def make_handler(service: Service) -> type[BaseHTTPRequestHandler]:
                     raise Problem(HTTPStatus.NOT_FOUND, "no such route")
             except Problem as p:
                 self._problem(p)
-            except Exception:  # noqa: BLE001 - answer rather than drop the connection
+            except Exception as exc:  # noqa: BLE001 - answer rather than drop the connection
                 log.exception("GET %s failed", path)
-                self._problem(Problem(HTTPStatus.INTERNAL_SERVER_ERROR, "internal error"))
+                self._problem(unexpected(exc))
 
         def _json_body(self) -> dict[str, Any]:
             try:
@@ -381,9 +382,9 @@ def make_handler(service: Service) -> type[BaseHTTPRequestHandler]:
                 self._send(HTTPStatus.ACCEPTED, receipt)
             except Problem as p:
                 self._problem(p)
-            except Exception:  # noqa: BLE001 - a 5xx: the collector keeps the detection and retries
+            except Exception as exc:  # noqa: BLE001 - a 5xx: the collector keeps the detection and retries
                 log.exception("POST %s failed", urlsplit(self.path).path)
-                self._problem(Problem(HTTPStatus.INTERNAL_SERVER_ERROR, "internal error"))
+                self._problem(unexpected(exc))
 
     return Handler
 

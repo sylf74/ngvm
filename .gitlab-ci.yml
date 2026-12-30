@@ -80,6 +80,7 @@ tofu:
 
 test:
   stage: test
+  needs: []  # v0.39.1: beside the lint and the security checks; `release` still waits for all of them
   # A disposable PostgreSQL for the reporting-database tests (restitution, pillar 3).
   services:
     - name: docker.io/library/postgres:17
@@ -93,7 +94,8 @@ test:
     NGVM_TEST_DSN: "host=postgres dbname=postgres user=postgres password=test-only sslmode=disable"
   script:
     - *install
-    - pytest -q --junitxml=junit.xml
+    # four workers, not `auto`: it counts the node's cores, not the job's
+    - pytest -q -n 4 --junitxml=junit.xml
   artifacts:
     when: always
     reports:
@@ -101,6 +103,7 @@ test:
 
 examples:
   stage: examples
+  needs: []
   variables:
     NGVM_LLM_ENABLED: "false"
   script:
@@ -279,6 +282,11 @@ image-scan:
       else
         DEST="$CI_REGISTRY_IMAGE"; export TRIVY_USERNAME="$CI_REGISTRY_USER" TRIVY_PASSWORD="$CI_REGISTRY_PASSWORD"
       fi
+      # v0.39.1: a registry with a private CA (Harbor): its certificate read besides the image's own
+      if [ -n "${NGVM_PUSH_CA:-}" ]; then
+        [ -s "$NGVM_PUSH_CA" ] || { echo "NGVM_PUSH_CA: a variable of type File, the CA of the registry in PEM"; exit 1; }
+        mkdir -p /tmp/registry-ca; cp "$NGVM_PUSH_CA" /tmp/registry-ca/ca.crt; export SSL_CERT_DIR=/tmp/registry-ca
+      fi
       mkdir -p sbom; rc=0
       for p in via detect verdict dispatch; do
         trivy image --quiet --format cyclonedx --output "sbom/ngvm-$p-$CI_COMMIT_TAG.cdx.json" "$DEST/$p:$CI_COMMIT_TAG"
@@ -307,7 +315,7 @@ sync-product-docs:
       when: manual
   cache: []
   script:
-    - apt-get update -qq && apt-get install -y -qq git rsync >/dev/null
+    - apt-get -o Acquire::Retries=5 update -qq && apt-get -o Acquire::Retries=5 install -y -qq --no-install-recommends git rsync ca-certificates >/dev/null
     - if [ -n "${CI_SERVER_TLS_CA_FILE:-}" ]; then export GIT_SSL_CAINFO="$CI_SERVER_TLS_CA_FILE"; fi
     - git clone -q --depth 1 "${CI_SERVER_PROTOCOL}://oauth2:${PRODUCT_SYNC_TOKEN}@${CI_SERVER_HOST}:${CI_SERVER_PORT}/${PRODUCT_DOCS_REPO}.git" product
     - mkdir -p "product/${PRODUCT_DOCS_PATH}"

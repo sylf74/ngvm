@@ -39,7 +39,7 @@ At the last step:
 The list is read again every few seconds: a CVE leaves it when the dispatch service has sent its tickets.
 
 At **where it touches you**, each asset shows how it is reached as a line of steps (the internet, what was
-crossed, the asset; "reach assumed, not seen" when nothing proves it), how many attack paths it is on, whether
+crossed, the asset; "no known path" when nothing seen or declared shows it), how many attack paths it is on, whether
 it is a chokepoint, and **See the paths** (`/paths?asset=`).
 
 ## 3. The paths (`/paths`, v0.37.0)
@@ -73,6 +73,22 @@ the audit journal (`page:paths`).
 - Every page of NGVM has the same bar and colours (`ngvm/src/ngvm/theme.py`), the page of the requests for
   remediation included. No script, nothing fetched from outside: the two typefaces (Space Grotesk and Inter,
   SIL Open Font License) are served at `/fonts/`.
+- The client's logo (v0.39.1): `logo.png` in the tenant project, beside `client.yaml`, shown on a white ground before the
+  tenant's name. A real PNG, 100 kB and 2000 x 2000 pixels at most (`ngvm validate` says why it refuses one); a width of
+  400 pixels is plenty. It is served at `/logo.png` by the tool server, the only image the pages accept.
+- **Reports** (`/reports`, v0.39.1): the findings run after run (the last run of each day, of the 30 kept), the delays, the
+  coverage, what was fixed in 30 days (with the tenant's database), the tickets. This tenant's figures only. Two buttons go
+  further, each on or off in `client.yaml`; off, or without an address, a button is greyed. Turning Grafana off greys its
+  button, the portal stays as it is.
+
+  ```yaml
+  reports:
+    grafana: on            # the default; its address is NGVM_GRAFANA_URL. Its readers see every tenant they are given
+    metrics:               # METRICS, the reference reporting platform: off without this section
+      enabled: on
+      url: https://metrics.example.org/clients/{tenant}   # https only; {tenant}: the client's id
+  ```
+- The detailed pages say their times in the tenant's time zone (`NGVM_TIMEZONE`, v0.39.1) with its offset in the header.
 - A reader sees **Vulnerability intelligence** (in French "Veille et intelligence des vulnérabilités") where the pages, the
   Teams cards and the mails said the watch or the radar. The technical names do not change: `via`,
   `NGVM_WATCH_*`, the CronJob, the files, the API.

@@ -5,6 +5,56 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.39.1 — 2026-12-30
+
+- **The step `triage` of a large tenant no longer exhausts its node.** On 184,000 findings it reached 9.7 GB while it
+  wrote its files, and Linux stopped it: the text of each file was built in memory before it was written, beside
+  the whole previous run. The files are written item by item, identical to before, and only what this run compares
+  with is read of the previous one (`previous.json`, beside `triage.json`). Measured on an invented run of that size,
+  with both engines: 2.2 GB. The step `inventory` reads the decisions only.
+- A run stopped in the step `triage` no longer makes the next one lose its reference: the downgrades and the state of
+  the EPSS range are kept.
+- **The client's logo in the bar of the pages**, beside the tenant's name: a file `logo.png` in the tenant project, next
+  to `client.yaml` (a PNG, transparent or not, 100 kB at most; checked by the job `validate`).
+- **A page Reports** (`/reports`), in English and French: the findings per level run after run, the delays (the
+  client's SLA, else BOD 26-04), what is scanned, what was fixed in 30 days and the tickets open. The figures of this
+  tenant only, drawn by NGVM without a script; two buttons go further, to METRICS and to the portal's Grafana on the
+  tenant, each active or greyed by `reports` in `client.yaml` (Grafana on by default, METRICS off, with its address). The
+  entry `Reports` of the bar leads to the page instead of Grafana.
+- **The pages show their times in the tenant's time zone**, said in their header with its offset, e.g. `Europe/Paris
+  (UTC+1)`: `NGVM_TIMEZONE`, `Europe/Paris` by default as before for the schedules. The documents exported keep UTC.
+- **The run page says when the next daily run starts**, in its header. It was at the bottom of the page, in the
+  tenant's time under a header announcing UTC.
+- **Grafana's sign-in set up by the job**: with `NGVM_DEV_IDP_PORTAL=true` in one tenant, `deploy-k8s` copies the
+  client's secret and the CA into the portal's namespace and turns the sign-in on in its release; both were done by
+  hand. A portal that cannot be set up is a warning (`docs/dev-idp.md` §5).
+- **An exposure set by a rule, the CMDB or the profile now has its path.** The value was kept without the way to the
+  asset, so a tenant that describes its machines by rules had almost no exposure path, and the page said "assumed".
+  The value never changes; the way that agrees with it is drawn from what was seen or declared (`published`, open
+  zones, `flows`), and each step says which of the two. Without one, the page says what is missing, often the zone.
+- **From the internet, zone by zone**: at the top of the page Exposure, a Sankey of how far the flows lead, a column per
+  hop. A band is as thick as the findings of the zone it enters and of those behind it (not the traffic), full when a
+  scan saw the passage, dashed when the client only declared it. The shortest way to each zone; a click lists its assets.
+- **`published` looks at the port.** On one public address, what the external scan finds on 443 goes to the asset of
+  the entry `…:443`, on another port to the entry of that port, or to the entry without a port; else it is a host on
+  the internet nobody published (gap `unlisted`). Before, the first entry of the address took everything.
+- **A database away for a moment** (its primary moved, a restart): the services replace the connections cut and wait 3
+  seconds; beyond, a page says so in words and asks again by itself, never raw JSON in a browser. The APIs answer 503.
+- `ngvm tenant new --clients <folder>` (or `NGVM_CLIENTS_DIR`) puts the project beside the other tenants' clones.
+- **`image-scan` with a registry of a private CA** (Harbor): the CI/CD variable `NGVM_PUSH_CA` (type File) of the code
+  project holds that CA (`docs/security.md` §3).
+- **A pipeline no longer fails on one refused download** (`502 Bad Gateway` of a proxy): the packages of the jobs are
+  asked for up to five times more, and only those needed. NGVM's own: the tests on four workers, beside the lint and
+  the security checks instead of after them.
+- **`deploy-k8s` no longer ends failed after a successful deployment** because the cluster did not answer one of the
+  lists it prints at the end: a `WARN` line instead.
+- **The next scans of a collector installed with `--instance`** are reported (its list of timers was always empty).
+
+**Upgrade:** `ref` and `NGVM_REF` to `v0.39.1`. A host no source gives an address of (Trivy alone, say) has no zone, so no
+path: a rule that sets its `zone` places it. A tenant whose `published` names a port: look at the exposure gaps of the
+next run, an open port no entry names shows there. The tenant with `NGVM_DEV_IDP_PORTAL=true` brings the portal to v0.39.1. A collector
+installed with `--instance`: its image to `v0.39.1` too (`docs/collectors.md` §4).
+
 ## v0.39.0 — 2026-12-29
 
 - **A second engine, in the database, compared with the present one** (`docs/lld/scale.md`, first step towards a tenant

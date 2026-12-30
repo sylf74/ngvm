@@ -19,6 +19,7 @@ from ngvm import __version__ as ngvm_version
 
 from .config import env
 from .profile import ProfileError, load_profile
+from .theme import read_logo
 
 
 class _CiLoader(yaml.SafeLoader):
@@ -109,6 +110,8 @@ def main(argv: list[str] | None = None) -> int:
     tn = tsub.add_parser("new", help="ask the questions and write the tenant's project, variables and setup")
     tn.add_argument("--answers", help="answers of an earlier run (tenant-answers.yaml): the defaults")
     tn.add_argument("--out", default=".", help="folder where <tenant id>/ is written (default: here)")
+    tn.add_argument("--clients", default=os.environ.get("NGVM_CLIENTS_DIR", ""), help="folder of the tenants' clones: "
+                    "the project goes there, as <tenant id>/ (v0.39.1; default: NGVM_CLIENTS_DIR)")  # fmt: skip
     tn.add_argument("--no-input", action="store_true", help="ask nothing: write from --answers (or --from) alone")
     tn.add_argument("--from", dest="from_file", default="", help="review an export's answers (ngvm tenant export): "
                     "only what is missing is asked, then a summary by block (v0.36.0)")  # fmt: skip
@@ -164,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
                 discover=not args.no_kubectl,
                 from_file=args.from_file,
                 rebuild=args.rebuild,
+                clients=args.clients,
             )
         if args.action == "export":
             from .tenant_export import cmd_export
@@ -196,6 +200,13 @@ def main(argv: list[str] | None = None) -> int:
                 )
             for warning in profile.warnings:
                 print(f"WARN  {path}: {warning}")
+            logo = Path(path).with_name("logo.png")  # v0.39.1: beside the profile, in the bar of the pages
+            if logo.exists():
+                try:
+                    print(f"OK    {logo} ({len(read_logo(logo)) // 1000} kB)")
+                except ValueError as exc:
+                    failed += 1
+                    print(f"FAIL  {exc}", file=sys.stderr)
         except (ProfileError, OSError) as exc:
             failed += 1
             print(f"FAIL  {exc}", file=sys.stderr)

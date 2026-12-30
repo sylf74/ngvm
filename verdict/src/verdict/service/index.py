@@ -16,7 +16,7 @@ from ngvm import sla
 
 from ..explain import explain, policy_of
 from ..policy import Policy, describe_escalation, escalated_by
-from . import chokepoints, ssvcgraph
+from . import chokepoints, netmap, ssvcgraph
 
 LEVELS = ("ACT", "ATTEND", "TRACK")
 EXPOSURES = ("open", "controlled", "small")
@@ -920,6 +920,9 @@ class RunIndex:
         # v0.27.2: with a node, the neighbourhood of that node instead of the whole graph.
         node = (query.get("node") or "").strip()
         out = chokepoints.analyse(list(self.inventory.values()), self.by_asset, level, top, max_nodes, node, depth)
+        if not node and "network" in self.document:  # v0.39.1: how far the flows lead, zone by zone
+            counts = [(str(a.get("zone") or ""), a["counts"][level]) for a in map(self._card, self.inventory)]
+            out["network"] = netmap.build(self.document["network"] or [], counts, level)
         return {"run": self.run, **out}
 
     def fix_plan(self, asset: str, query: dict[str, str]) -> dict[str, Any] | None:

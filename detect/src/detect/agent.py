@@ -691,7 +691,7 @@ def run(
 
 
 # -- the poll (v0.23.10) ---------------------------------------------------------------------------
-TIMER_UNIT = re.compile(r"^ngvm-collector@(?P<name>[A-Za-z0-9._-]{1,64})\.timer$")
+TIMER_UNIT = re.compile(r"^ngvm-collector(?:-[A-Za-z0-9._-]{1,64})?@(?P<name>[A-Za-z0-9._-]{1,64})\.timer$")
 
 
 def _usec(value: Any) -> str:

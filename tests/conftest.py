@@ -28,6 +28,16 @@ def isolated_environment(monkeypatch):
             monkeypatch.delenv(name)
 
 
+@pytest.fixture(autouse=True)
+def utc_pages():
+    """The time zone of the pages is the process's (one service, one tenant): back to UTC after each test."""
+    from ngvm.theme import use_zone
+
+    use_zone("UTC")
+    yield
+    use_zone("UTC")
+
+
 @pytest.fixture
 def profile():
     return load_profile(ROOT / "examples" / "example-client" / "client.yaml")

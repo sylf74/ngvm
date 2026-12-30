@@ -81,8 +81,14 @@ rm -rf /data/work/assets && mv /data/work/assets.new /data/work/assets
 {{- define "ngvm-tenant.step.triage" -}}
 {{ include "ngvm-tenant.settings" . }}
 PREV=$(ls /data/output/*/*/triage.json 2>/dev/null | sort | tail -1)
-rm -f /data/work/previous-triage.json
-if [ -n "$PREV" ]; then cp "$PREV" /data/work/previous-triage.json; fi
+# v0.39.1: without an output (a run killed in this step, which removed it), the copy that run made stays
+if [ -n "$PREV" ]; then
+  rm -f /data/work/previous-triage.json /data/work/previous.json
+  cp "$PREV" /data/work/previous-triage.json
+  # v0.39.1: its digest, all that this run reads of it
+  DIGEST="$(dirname "$PREV")/previous.json"
+  if [ -f "$DIGEST" ]; then cp "$DIGEST" /data/work/previous.json; fi
+fi
 rm -rf /data/output
 {{- if .Values.verdict.enabled }}
 # The client's SLA (v0.21.0): when each decision entered its priority, from the tenant's database.
