@@ -5,6 +5,13 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.39.1 — unreleased
+
+- **The run page says when the next daily run starts**, in its header: in UTC like the rest of the page, then by the
+  tenant's clock. It was at the bottom of the page, in the tenant's time under a header announcing UTC.
+
+**Upgrade:** `ref` and `NGVM_REF` to `v0.39.1`; nothing else.
+
 ## v0.39.0 — 2026-12-29
 
 - **A second engine, in the database, compared with the present one** (`docs/lld/scale.md`, first step towards a tenant

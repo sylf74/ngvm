@@ -14,6 +14,7 @@ to open when the answer is no (the pod and container of a step, the review page 
 
 from __future__ import annotations
 
+import datetime as dt
 import html
 import re
 from typing import Any
@@ -264,7 +265,6 @@ def _agents(data: dict[str, Any]) -> str:
             ("Decision service", agents.get("decision")),
             ("Last run made by", agents.get("last_run_version")),
             ("Detection service", agents.get("detection")),
-            ("Next daily run", moment(agents.get("next_daily_run")) if agents.get("next_daily_run") else None),
         ]
     )
     return (
@@ -275,6 +275,19 @@ def _agents(data: dict[str, Any]) -> str:
     )
 
 
+def next_daily(at: Any) -> str:
+    """v0.39.1: when the next daily run starts, in UTC as the rest of the page, then by the tenant's
+    clock (the schedule is written in its time zone); "" without a schedule."""
+    try:
+        when = dt.datetime.fromisoformat(str(at or ""))
+    except ValueError:
+        return ""
+    if when.tzinfo is None:
+        return ""
+    text = f"next daily run {when.astimezone(dt.UTC):%Y-%m-%d %H:%M}"
+    return f"{text} ({when:%H:%M} for the tenant)" if when.utcoffset() else text
+
+
 def page(data: dict[str, Any], review_url: str = "", triage: dict[str, Any] | None = None) -> str:
     """The whole page, from what `Tools._progress_data` gathered; `triage` the SSVC tree the run's
     decisions walked and the time it took (v0.28.0)."""
@@ -282,10 +295,12 @@ def page(data: dict[str, Any], review_url: str = "", triage: dict[str, Any] | No
     run = data.get("run") or {}
     pillars = data.get("pillars") or {}
     state = run.get("state", "")
+    after = next_daily((data.get("agents") or {}).get("next_daily_run"))
     head = (
         f"<b>NGVM run — {tenant}</b>"
         f"<span>{esc(STATE_TEXT.get(state, state) or 'no run reported yet')}"
         f"{' · run of ' + moment(run.get('run_started_at')) if run.get('run_started_at') else ''}"
+        f"{' · ' + after if after else ''}"
         f" · times in UTC · this page refreshes every {REFRESH} s"
         "</span>"
     )
