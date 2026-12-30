@@ -103,7 +103,10 @@ def facts(
                 raised = epss_raises(record.epss, triage.policy, f.cve_id in triage.epss_held)
                 vecs[f.cve_id] = vec_of(inputs[f.cve_id], raised)
         row = decided.get(f.id)
-        if row is None:
+        # Q12 (DAT gap analysis): a finding without a record this run now has a row too (a
+        # conservative ATTEND, `verdict.triage._missing_record_row`), but no CveInputs were computed
+        # for it (no record to read them from): read, not decided, same as before Q12 for this engine.
+        if row is None or f.cve_id not in inputs:
             rows.append(Row(f.asset_ref, f.cve_id))
             continue
         asset, got = assets[f.asset_ref], inputs[f.cve_id]
