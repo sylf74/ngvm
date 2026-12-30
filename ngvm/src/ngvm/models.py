@@ -518,6 +518,10 @@ class TriageRow:
     # {rule: mapping | bod-3d | bod-14d | epss, from, to, ...}; epss adds value, range and held
     # (kept inside the range because the previous run had raised it). [] when nothing raised it.
     escalations: list[dict[str, Any]] = field(default_factory=list)
+    # Q12 (DAT gap analysis, v0.40.0): true when the CVE had no intelligence record this run (no CVE,
+    # EPSS or KEV data); the row is a conservative ATTEND default, not a decision computed from a
+    # record. False for every ordinary decided row.
+    missing_record: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

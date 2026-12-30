@@ -219,11 +219,13 @@ def main(argv: list[str] | None = None) -> int:
                 + (f"; {t['run_seconds'] / 60:.0f} min since the start of the run" if "run_seconds" in t else "")
             )
             if t["findings"] and t["without_record"] / t["findings"] >= UNDECIDED_WARN:
-                # v0.28.2: a run short of records says so; its undecided findings stay open
+                # v0.28.2: a run short of records says so; its undecided findings stay open.
+                # Q12 (v0.40.0): they still get a conservative ATTEND row (not silently closed or
+                # dropped), kept open, and are retried automatically on the next run.
                 print(
                     f"WARN {t['without_record']} of {t['findings']} findings without a vulnerability record "
                     f"({100 * t['without_record'] / t['findings']:.0f} %): records missing (the via step's log "
-                    "says why); these findings get no decision and are kept open, not closed"
+                    "says why); these findings get a conservative ATTEND decision and are kept open, not closed"
                 )
             phases = t.get("phases") or {}
             if phases:  # v0.28.0: where the decision time went, and the findings that cost most

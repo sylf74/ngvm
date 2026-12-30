@@ -5,6 +5,20 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.40.0 — 2026-12-31
+
+- **A CVE a scanner found but without an intelligence record is no longer silently ignored** (DAT
+  gap analysis, Q12 §5.3/§12.6). Until now, when the CVE/EPSS/KEV record could not be collected this
+  run (shared service not yet refreshed, a source unreachable, the CVE too recent), the finding was
+  only counted in `run.errors`/`run.undecided`: no decision, invisible in every dashboard, triage
+  page and alert — a real risk could disappear without anyone noticing. It now gets a conservative
+  `ATTEND` row instead, flagged `missing_record` with an explicit reason ("no vulnerability
+  intelligence record for this CVE this run"), so it stays visible like any other decision. The run
+  is not blocked by a single CVE without a record; the finding is retried normally at the next run,
+  no extra state kept for it.
+
+**Upgrade:** `ref` and `NGVM_REF` to `v0.40.0`. No action: the next daily run applies the conservative
+decision by itself.
 ## v0.39.3 — unreleased
 
 - **An alert names its vendor, product and versions.** A source may title its publication with the CVE's id alone (Google

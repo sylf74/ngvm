@@ -79,6 +79,12 @@ def scanner_metrics(findings: list[Finding]) -> dict[str, CvssMetric]:
     return out
 
 
+# Q12 (DAT gap analysis): why a conservative ATTEND row replaces silence when the CVE has no record.
+MISSING_RECORD_REASON = (
+    "no vulnerability intelligence record for this CVE this run (CVE/EPSS/KEV not collected): "
+    "conservative ATTEND, retried automatically on the next run"
+)
+
 EXPLOIT_RANK = {"": 0, "public": 1, "verified": 2, "kit": 3, "malware": 4}
 WEAK_EXPLOITATION = (
     "no CISA assessment of the exploitation",
@@ -351,13 +357,24 @@ class Triage:
         phase = time.perf_counter()
         for finding in findings:
             record = records.get(finding.cve_id)
-            if record is None:
-                missing[finding.cve_id] = missing.get(finding.cve_id, 0) + 1
-                run.undecided.append(finding.id)  # v0.28.2: still detected, not to be closed
-                continue
             asset = assets.get(finding.asset_ref)
             if asset is None:
                 raise ValueError(f"finding {finding.id} refers to an unknown asset {finding.asset_ref!r}")
+            if record is None:
+                # Q12 (DAT gap analysis): a CVE without an intelligence record is not ignored in
+                # silence (the former behaviour could hide a real risk). It gets a conservative
+                # ATTEND row instead, flagged for review, so it stays visible in every decision list,
+                # dashboard and alert; the run is not blocked. `undecided` is kept for traceability
+                # (the pgstore safety net that never closes a finding it names) and the next run
+                # retries the record normally, no extra state needed.
+                missing[finding.cve_id] = missing.get(finding.cve_id, 0) + 1
+                run.undecided.append(finding.id)  # v0.28.2: still detected, not to be closed
+                t0 = time.perf_counter()
+                row = self._missing_record_row(profile, asset, finding)
+                row.timing = {"inputs_ms": 0.0, "decide_ms": _ms(time.perf_counter() - t0), "llm_ms": 0.0}
+                row.timing["llm"] = "off" if not self.llm else "not asked"
+                run.rows.append(row)
+                continue
             t0 = time.perf_counter()
             inputs = self.cve_inputs(record, scanner_cvss.get(finding.cve_id))
             inputs = self.with_exploit(inputs, exploits.get(finding.cve_id))
@@ -495,6 +512,82 @@ class Triage:
             kev_date_added=str((record.kev or record.adp_kev or {}).get("dateAdded") or ""),
             kev_due_date=str((record.kev or {}).get("dueDate") or ""),
             epss_date=record.epss_date or "",
+        )
+        row.rationale = template_rationale(row)
+        return row
+
+    def _missing_record_row(self, profile: ClientProfile, asset: Asset, finding: Finding) -> TriageRow:
+        """Q12 (DAT gap analysis, §5.3/§12.6): the row of a finding whose CVE has no intelligence
+        record this run (the shared service has nothing yet, or a source was unreachable). The
+        worst-case SSVC inputs (no known exploitation, automatable, total impact) and the asset's own
+        attributes give a decision that is then forced to ATTEND regardless of what they compute: the
+        PO's conservative-by-default choice, so the finding is never silently dropped from every
+        decision list, dashboard and alert. `missing_record` marks the row so it stays distinguishable
+        from an ordinary decision; the next run with a record replaces it, nothing more to keep."""
+        exposure = asset.attr("exposure")
+        mission = asset.attr("mission_prevalence")
+        wellbeing = asset.attr("public_wellbeing_impact")
+        owner = asset.attr("owner")
+        mwi = ssvc.mission_wellbeing(mission.value, wellbeing.value)
+        exposure_ssvc = exposure_value(exposure.value)
+        exposed = exposure_ssvc == "open"
+        zone = asset.attributes.get("zone")
+        exploitation = Assessed("none", "default")
+        automatable = Assessed("yes", "default")
+        technical_impact = Assessed("total", "default")
+        ssvc_decision = ssvc.coordinator_decision(exploitation.value, automatable.value, technical_impact.value, mwi)
+        bod = ssvc.bod_timeline(False, exposed, automatable.value, technical_impact.value)
+        origin = {"worst case": "worst case", "client default": "client's default assumption"}
+        assumptions = [
+            f"{label}: {attr.value} ({origin.get(attr.note, attr.note)})"
+            for label, attr in (
+                ("assumed exposure", exposure),
+                ("assumed mission criticality", mission),
+                ("assumed well-being impact", wellbeing),
+                ("assumed owner", owner),
+            )
+            if attr.assumed
+        ]
+        mission_source, mission_note = mission_origin(mission, wellbeing)
+        row = TriageRow(
+            client_id=profile.id,
+            cve_id=finding.cve_id,
+            asset_id=asset.name,
+            asset_description=asset.description,
+            owner=owner.value,
+            match=finding.match,
+            version_status="affected" if finding.status == "affected" else "unknown",
+            affected_versions=finding.affected_versions,
+            exploitation=exploitation,
+            automatable=automatable,
+            technical_impact=technical_impact,
+            mission_wellbeing=Assessed(mwi, mission_source, mission_note),
+            publicly_exposed=exposed,
+            in_kev=False,
+            epss=None,
+            epss_percentile=None,
+            cvss=None,
+            cwes=[],
+            ssvc_decision=ssvc_decision,
+            bod_timeline=bod,
+            delivery_decision="ATTEND",  # Q12, PO decision: conservative default, never dropped
+            reasons=[MISSING_RECORD_REASON],
+            needs_review=True,
+            review_reasons=[MISSING_RECORD_REASON],
+            description="",
+            finding_id=finding.id,
+            finding_source=", ".join(finding.sources),
+            asset_id_full=asset.id,
+            assumptions=assumptions,
+            exposure=exposure_ssvc,
+            exposure_source=exposure_source(exposure),
+            zone=zone.value if zone else "",
+            fixes=sorted({f"{o.package} {o.fixed_version}" for o in finding.observations if o.fixed_version}),
+            first_seen=min((o.observed_at for o in finding.observations), default=""),
+            seen_by=_seen_by(finding),
+            product_type="",
+            fix_available=any(o.fixed_version for o in finding.observations),
+            missing_record=True,
         )
         row.rationale = template_rationale(row)
         return row
