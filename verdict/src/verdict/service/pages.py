@@ -38,7 +38,9 @@ h2{margin:28px 0 10px;font:700 20px var(--head);color:var(--night)}h3{color:var(
 .step b{display:block;font-size:14px}
 .step .num{font-size:13px;color:#555}
 .badge{display:inline-block;padding:1px 8px;border-radius:10px;font-size:12px;background:#E4DCEB;margin:3px 0}
-.done{background:#e2f5e6;color:#1d5b2c}.running{background:#E9E0F0;color:#3D1F5C}
+.done{background:#e2f5e6;color:#1d5b2c}.reused{background:#eef1f5;color:#3b4654}
+.go{display:inline-block;padding:7px 14px;border-radius:8px;border:1px solid var(--mauve);background:#fff;font-weight:600;text-decoration:none}
+.running{background:#E9E0F0;color:#3D1F5C}
 .partial{background:#fdf3d7;color:#7a5600}.failed{background:#fde2e1;color:#8a1c14}.waiting{color:#666}
 .cards{display:flex;flex-wrap:wrap;gap:12px}
 .card{background:#fff;border:1px solid #E4DCEB;padding:12px 16px;flex:1 1 260px}
@@ -46,7 +48,7 @@ h2{margin:28px 0 10px;font:700 20px var(--head);color:var(--night)}h3{color:var(
 .card p.note{margin:0 0 8px}
 table.kpi{border-collapse:collapse;width:100%}
 .kpi td{border-bottom:1px solid #F1EAF6;padding:3px 0;font-size:14px;vertical-align:top}
-.kpi td.v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;padding-left:8px;white-space:nowrap}
+.kpi td.v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;padding-left:8px;overflow-wrap:anywhere}
 table.list{border-collapse:collapse;width:100%;background:#fff}
 .list th,.list td{border-bottom:1px solid #E4DCEB;padding:6px 8px;text-align:left;font-size:13px}
 .list th{background:#F1EAF6}

@@ -44,6 +44,7 @@ PROGRESS_RUNS = 5  # chains a read can ask for at most
 PROGRESS_FIELDS: dict[str, type | tuple[type, ...]] = {
     "run_started_at": str, "pillar": str, "version": str, "pod": str, "started_at": str,
     "ended_at": str, "seconds": (int, float), "code": int, "outputs": dict,
+    "asked_by": str, "collected_at": str,
 }  # fmt: skip
 
 

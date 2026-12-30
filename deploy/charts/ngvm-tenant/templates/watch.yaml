@@ -248,6 +248,9 @@ spec:
             - --reports-url={{ .url }}
             {{- end }}{{ end }}
             - --timezone={{ .Values.chat.timezone | default "Europe/Paris" }}
+            {{- if .Values.launcher.enabled }}
+            - --launcher
+            {{- end }}
             - --review-key=/review-secret/review-key
             - --review-readers={{ join "," .Values.oidc.readers }}
             - --review-validators={{ join "," .Values.oidc.validators }}
@@ -397,7 +400,7 @@ spec:
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
-        {{- range list "daily" "watch" "send" "tools" }}
+        {{- range list "daily" "watch" "send" "tools" "launcher" }}
         - podSelector:
             matchLabels:
               {{- include "ngvm-tenant.selector" (dict "root" $ "component" .) | nindent 14 }}

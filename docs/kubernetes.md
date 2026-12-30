@@ -427,3 +427,27 @@ Only the container `triage` of the daily run gets the database's secret and CA, 
   replica; its read calls use a token of the daily run until service accounts.
 - One namespace per tenant in a shared cluster; a client that requires a physical separation
   gets a cluster of its own, with the same chart (HLD D15, Tenant isolation).
+
+## The launcher of the runs (v0.39.2)
+
+A validator starts a run from the pages (`/start-run`). No service of NGVM had a right on the cluster, and the pages
+still have none:
+
+1. the review page keeps the request in the tenant's database: which of the two runs, who, when;
+2. the **launcher** (`ngvm-<tenant>-launcher`) asks the watch service every 10 s, and creates the Job from the CronJob
+   `ngvm-<tenant>-daily` as deployed, with three variables at most added to its steps.
+
+Its role, in the tenant's namespace only: `get` that CronJob, `list` the pods, `create` jobs. Kubernetes cannot narrow
+`create jobs` to one job, and whoever creates a job in a namespace can mount its secrets. Hence a pod apart, that no
+network flow reaches, that mounts one token, and that understands two words. To do without: `NGVM_RUN_BUTTONS: "false"`.
+
+`deploy-k8s` adds it when the review page is there and when it may create a service account, a role and its binding in
+the namespace (`kubectl auth can-i`); otherwise it warns and deploys the rest. Its NetworkPolicy lets it out to the watch
+service, the DNS, and ports 443 and 6443 (the Kubernetes API; `launcher.apiCidrs` narrows the addresses).
+
+"The launcher of the runs does not answer" on the page:
+
+```bash
+kubectl -n ngvm-lab logs deploy/ngvm-lab-launcher --tail=20
+kubectl -n ngvm-lab auth can-i create jobs --as=system:serviceaccount:ngvm-lab:ngvm-lab-launcher
+```

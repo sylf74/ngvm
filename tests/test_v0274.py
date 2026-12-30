@@ -305,7 +305,7 @@ def test_the_contract_and_the_tables() -> None:
     assert "passage" in body["content"]["application/json"]["schema"]["properties"]
     from via.service.pgstore import MIGRATIONS
 
-    last = MIGRATIONS[-1].sql
+    last = MIGRATIONS[2].sql
     assert "CREATE TABLE via.staged" in last and "CREATE TABLE via.passages" in last
     assert "via.staged FORCE ROW LEVEL SECURITY" in last and "via.passages FORCE ROW LEVEL SECURITY" in last
 

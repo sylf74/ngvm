@@ -31,6 +31,7 @@ from ngvm.io import ExchangeError, validate_assets, validate_findings, validate_
 from ngvm.service import JsonHandler, Problem, TokenSet, moment, release_memory, unexpected
 from ngvm.service import serve as _serve
 
+from . import runs
 from .store import ALERT_ID, FILE_NAME, INVENTORY_FILES, PASSAGE, STATUSES, WATCH_FINDINGS_FILE, WatchStore
 
 log = logging.getLogger("via.serve")
@@ -96,6 +97,15 @@ class WatchService:
             if e.get("event") not in EVENTS or not ALERT_ID.match(str(e.get("alert", ""))):
                 raise Problem(HTTPStatus.UNPROCESSABLE_ENTITY, f"events: event one of {sorted(EVENTS)} and an alert id")
         return events
+
+    # -- the runs asked from the pages (v0.39.2) --------------------------------------------------
+    def poll_run(self, tenant: str, token: str | None, body: bytes, gzipped: bool) -> dict[str, Any]:
+        """The launcher: the run it sees, how the last request went; the request to carry out."""
+        self._check(tenant, token, ("run",))
+        report = self._json(body, gzipped)
+        if not isinstance(report, dict):
+            raise Problem(HTTPStatus.UNPROCESSABLE_ENTITY, "expected {running, result}")
+        return {"request": self.store.update_run_requests(tenant, lambda doc: runs.poll(doc, report))}
 
     # -- the tenant's jobs ---------------------------------------------------------------------
     def put_inventory(self, tenant: str, token: str | None, body: bytes, gzipped: bool) -> dict[str, Any]:
@@ -513,6 +523,8 @@ def make_handler(service: WatchService) -> type[JsonHandler]:
                     out = service.stage_files(tenant, token, unquote(rest.split("/")[2]), body, gz)
                 elif rest == "events":
                     out = service.add_events(tenant, token, body, gz)
+                elif rest == "run-requests/poll":
+                    out = service.poll_run(tenant, token, body, gz)
                 elif rest == "applications/proposals":
                     out = service.put_proposals(tenant, token, body, gz)
                 elif rest.startswith("alerts/") and rest.endswith("/translations") and rest.count("/") == 2:

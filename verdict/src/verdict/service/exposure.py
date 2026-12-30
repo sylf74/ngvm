@@ -338,6 +338,13 @@ def _crossing(step: dict[str, Any]) -> str:
     return f"<div class='link'>→{f'<b>{esc(via)}</b>' if via else ''}{f'<div>{esc(told)}</div>' if told else ''}</div>"
 
 
+def _run_said(run: Any) -> Any:
+    """v0.39.2: the moment of the run, not its receipt."""
+    if not isinstance(run, dict):
+        return run or ""
+    return moment(run.get("generated_at") or run.get("received_at") or "") if run else ""
+
+
 def _path(detail: dict[str, Any]) -> str:
     steps = detail.get("path") or []
     if not steps and not detail.get("assumed"):
@@ -408,7 +415,7 @@ def _asset_page(detail: dict[str, Any], tenant: str, gaps: list[dict[str, Any]])
             ("Where the value comes from", detail.get("origin", "")),
             ("Zone", detail.get("zone", "")),
             ("Asset", Safe(f"<code>{esc(asset)}</code>")),
-            ("Run", detail.get("run", "")),
+            ("Run", _run_said(detail.get("run"))),
         ]
     )
     body = (

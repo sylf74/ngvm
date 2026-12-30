@@ -75,6 +75,15 @@ glab api "runners?tag_list=scan-cloud" | jq '.[] | {id, description, status}'
 
 ### Run the daily run now
 
+From the pages (v0.39.2): **The run**, at the end of the page, **Run now, or recompute**, for the validators.
+
+| Button | What runs |
+| --- | --- |
+| Run now | Every step, the collection of the data the collectors pushed included |
+| Recompute | From the step `detect`, on the last whole collection: after a change of `client.yaml`, once deployed. No newer scan |
+
+The run starts within seconds, unless one is going on; the run page says who asked. With `kubectl`:
+
 ```bash
 kubectl -n ngvm-lab create job --from=cronjob/ngvm-lab-daily ngvm-lab-daily-manual-1101
 kubectl -n ngvm-lab get pods -l job-name=ngvm-lab-daily-manual-1101 -w

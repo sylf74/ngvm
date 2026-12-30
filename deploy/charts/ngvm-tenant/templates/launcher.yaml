@@ -1,0 +1,169 @@
+{{- /*
+The launcher of the runs (v0.39.2): `via service launch-runs`. The pages hold no right on the cluster: the
+review page keeps the request of a validator, this pod asks for it and creates the Job, from the CronJob of
+the daily run as deployed (via/src/via/service/launcher.py). Kubernetes cannot narrow "create jobs" to one
+Job: hence a pod of its own, that nothing reaches and that mounts one token only.
+*/ -}}
+{{- if .Values.launcher.enabled }}
+{{- include "ngvm-tenant.checks" . }}
+{{- $name := include "ngvm-tenant.name" . }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}-launcher
+  labels:
+    {{- include "ngvm-tenant.labels" . | nindent 4 }}
+    app.kubernetes.io/component: launcher
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}-launcher
+  labels:
+    {{- include "ngvm-tenant.labels" . | nindent 4 }}
+    app.kubernetes.io/component: launcher
+rules:
+  - apiGroups: [batch]
+    resources: [cronjobs]
+    resourceNames: [{{ printf "%s-daily" $name | quote }}]
+    verbs: [get]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}-launcher
+  labels:
+    {{- include "ngvm-tenant.labels" . | nindent 4 }}
+    app.kubernetes.io/component: launcher
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $name }}-launcher
+subjects:
+  - kind: ServiceAccount
+    name: {{ $name }}-launcher
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-launcher
+  labels:
+    {{- include "ngvm-tenant.labels" . | nindent 4 }}
+    app.kubernetes.io/component: launcher
+spec:
+  replicas: 1             # one launcher: a request is one run
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "ngvm-tenant.selector" (dict "root" . "component" "launcher") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "ngvm-tenant.labels" . | nindent 8 }}
+        app.kubernetes.io/component: launcher
+    spec:
+      serviceAccountName: {{ $name }}-launcher
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      {{- if .Values.image.pullSecret }}
+      imagePullSecrets:
+        - name: {{ .Values.image.pullSecret }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: launcher
+          image: {{ include "ngvm-tenant.image" (dict "root" . "pillar" "via") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["via", "service", "launch-runs"]
+          args:
+            - --url={{ include "ngvm-tenant.viaUrl" . }}
+            - --tenant={{ .Values.tenant }}
+            - --token-file=/secrets/via-run-token
+            - --cronjob={{ $name }}-daily
+            - --every={{ .Values.launcher.everySeconds }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: token
+              mountPath: /secrets
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          {{- with .Values.launcher.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: token
+          secret:
+            secretName: {{ .Values.secret.name }}
+            defaultMode: 0440
+            items:
+              - {key: via-run-token, path: via-run-token}
+        - name: tmp
+          emptyDir: {}
+{{- if .Values.watch.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-launcher
+  labels:
+    {{- include "ngvm-tenant.labels" . | nindent 4 }}
+    app.kubernetes.io/component: launcher
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "ngvm-tenant.selector" (dict "root" . "component" "launcher") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress: []             # nothing reaches it
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "ngvm-tenant.selector" (dict "root" . "component" "via") | nindent 14 }}
+      ports:
+        - {port: 8080, protocol: TCP}
+    # The Kubernetes API: the service's address (443), then a server's (6443) once translated.
+    - {{ if .Values.launcher.apiCidrs }}to:
+        {{- range .Values.launcher.apiCidrs }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+      {{ end }}ports:
+        - {port: 443, protocol: TCP}
+        - {port: 6443, protocol: TCP}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.chat.networkPolicy.dnsNamespace | quote }}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+{{- end }}
+{{- end }}

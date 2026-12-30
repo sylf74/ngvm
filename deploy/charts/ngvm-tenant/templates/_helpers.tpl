@@ -105,6 +105,9 @@ if [ ! -s /secrets/via-run-token ]; then echo "No via-run-token: the watch servi
 {{- if and .Values.copilot.enabled (not .Values.copilot.groups) (not .Values.copilot.roles) -}}
 {{- fail "copilot: copilot.groups or copilot.roles, who is allowed for this tenant" -}}
 {{- end -}}
+{{- if and .Values.launcher.enabled (not (and .Values.watch.enabled .Values.watch.review.enabled)) -}}
+{{- fail "launcher.enabled needs the review page (watch.review.enabled), where a run is asked" -}}
+{{- end -}}
 {{- if not (has .Values.collect.mode (list "local" "intake")) -}}
 {{- fail "collect.mode must be local or intake" -}}
 {{- end -}}

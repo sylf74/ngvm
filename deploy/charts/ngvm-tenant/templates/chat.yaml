@@ -113,6 +113,9 @@ spec:
             {{- end }}
             {{- if and .Values.watch.enabled .Values.watch.review.enabled }}
             - --review-url={{ printf "https://%s" .Values.watch.review.ingress.host }}
+            {{- if .Values.launcher.enabled }}
+            - --launcher   # v0.39.2: the run page leads to the page that starts one
+            {{- end }}
             {{- end }}
             - --daily-schedule={{ .Values.daily.schedule }}
             - --daily-timezone={{ .Values.daily.timeZone | default "UTC" }}

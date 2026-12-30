@@ -7,12 +7,23 @@ is a warning, as in the pipeline.
 
 {{- define "ngvm-tenant.step.collect" -}}
 # One run at a time on the working volume: CronJob's concurrencyPolicy does not cover a run started
-# by hand (kubectl create job --from=cronjob/...). The lock is the pod's; a lock older than the
-# run's deadline is from a run that was killed.
+# by hand (kubectl create job --from=cronjob/...). The lock is the pod's; a lock whose
+# run no longer says it is alive is a killed run's.
 now=$(date +%s)
 if ! mkdir /data/.ngvm-run 2>/dev/null; then
   started=$(cat /data/.ngvm-run/started 2>/dev/null || echo 0)
-  if [ $((now - started)) -lt {{ .Values.daily.activeDeadlineSeconds }} ]; then
+  # v0.39.2: a run says it is alive every 30 s. One that was killed no longer does: its lock is taken over
+  # after 15 minutes (a step may wait for its image), or after 1 when the launcher saw no run alive. The lock
+  # of a version before has no such sign: it holds for the run's deadline, or not at all for the launcher.
+  beat=$(cat /data/.ngvm-run/beat 2>/dev/null || echo 0)
+  held=0
+  if [ "$beat" -gt 0 ]; then
+    patience=900; if [ "${NGVM_LOCK:-}" = free ]; then patience=60; fi
+    if [ $((now - beat)) -lt "$patience" ]; then held=1; fi
+  elif [ "${NGVM_LOCK:-}" != free ] && [ $((now - started)) -lt {{ .Values.daily.activeDeadlineSeconds }} ]; then
+    held=1
+  fi
+  if [ "$held" -eq 1 ]; then
     echo "Another run holds the working volume (pod $(cat /data/.ngvm-run/pod 2>/dev/null), started $(( (now - started) / 60 )) min ago): stopping"
     exit 1
   fi
@@ -20,7 +31,18 @@ if ! mkdir /data/.ngvm-run 2>/dev/null; then
 fi
 echo "$now" > /data/.ngvm-run/started
 echo "$HOSTNAME" > /data/.ngvm-run/pod
+rm -f /data/.ngvm-run/beat
+ngvm_alive
 mkdir -p /data/work
+# v0.39.2: asked from the page as "Recompute": the last whole collection is kept and read again
+if [ "${NGVM_RUN_FROM:-}" = detect ]; then
+  if [ ! -s /data/work/.collected ] || [ ! -s /data/work/records.json ] || [ ! -d /data/work/detect ]; then
+    echo "ERROR no whole collection on the volume to compute again: start a whole run (Run now)"; exit 1
+  fi
+  echo "The collection of the run of $(date -u -d "@$(cat /data/work/.collected)" '+%Y-%m-%d %H:%M UTC') is used again"
+  exit 0
+fi
+rm -f /data/work/.collected
 rm -rf /data/work/detect && mkdir -p /data/work/detect
 if [ -f /secrets/gitlab-ca ]; then export CI_SERVER_TLS_CA_FILE=/secrets/gitlab-ca; fi
 # Exit codes: 0 done, 3 partial (a warning, the run goes on), anything else stops the run.
@@ -61,7 +83,13 @@ step detect osv --detect /data/work/detect --cache /data/osv-cache
 if [ "$partial" -eq 1 ]; then echo "WARN collection incomplete: going on with what was collected"; fi
 {{- end -}}
 
+{{/* v0.39.2: a step a "Recompute" does not run. */}}
+{{- define "ngvm-tenant.reused" -}}
+if [ "${NGVM_RUN_FROM:-}" = detect ]; then echo "Not run: the last collection is used again"; exit 0; fi
+{{- end -}}
+
 {{- define "ngvm-tenant.step.via" -}}
+{{ include "ngvm-tenant.reused" . }}
 {{ include "ngvm-tenant.settings" . }}
 via collect --settings "$SETTINGS" --detect /data/work/detect --out /data/work/records.json --since "$NGVM_SINCE"
 {{- end -}}
@@ -69,6 +97,8 @@ via collect --settings "$SETTINGS" --detect /data/work/detect --out /data/work/r
 {{- define "ngvm-tenant.step.detect" -}}
 {{ include "ngvm-tenant.settings" . }}
 detect inventory /config/client.yaml --settings "$SETTINGS" --records /data/work/records.json --out /data/work/detect
+# v0.39.2: the collection is whole; a "Recompute" reads it again and leaves its date
+if [ "${NGVM_RUN_FROM:-}" != detect ]; then cat /data/.ngvm-run/started > /data/work/.collected; fi
 {{- end -}}
 
 {{- define "ngvm-tenant.step.assets" -}}
@@ -212,9 +242,21 @@ if [ "$rc" -ne 0 ]; then echo "WARN watch service not updated (exit $rc): see ab
     - |
       echo "NGVM {{ $root.Chart.AppVersion }}, tenant {{ $root.Values.tenant }}, step {{ .name }}"
       ngvm_release() { if [ "$(cat /data/.ngvm-run/pod 2>/dev/null)" = "$HOSTNAME" ]; then rm -rf /data/.ngvm-run; fi; }
+      # v0.39.2: the sign that this run is alive, on its lock (never on another's); its outputs are closed, so
+      # that the step's own log ends with the step
+      ngvm_beat() {
+        while [ "$(cat /data/.ngvm-run/pod 2>/dev/null)" = "$HOSTNAME" ]; do
+          date +%s > /data/.ngvm-run/beat || true
+          sleep 30
+        done
+      }
+      ngvm_alive() { ( exec >/dev/null 2>&1 3>&- 4>&-; ngvm_beat ) & }   # exec: a redirected call keeps a copy
       {{- include "ngvm-tenant.progress" (dict "root" $root "name" .name "output" .output) | nindent 6 }}
       trap 'rc=$?; ngvm_progress end "$rc"; if [ "$rc" -ne 0 ]; then ngvm_release; fi' EXIT
       ngvm_progress start 0
+      {{- if ne .name "collect" }}
+      ngvm_alive
+      {{- end }}
       ngvm_capture
       {{- include (printf "ngvm-tenant.step.%s" .name) $root | nindent 6 }}
   env:

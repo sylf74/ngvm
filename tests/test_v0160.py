@@ -262,6 +262,7 @@ def test_contract_names_the_calls_the_service_answers():
         "/v1/tenants/{tenant}/watch/state",
         "/v1/tenants/{tenant}/watch/runs",
         "/v1/tenants/{tenant}/watch/runs/{passage}/files",  # v0.27.4
+        "/v1/tenants/{tenant}/run-requests/poll",  # v0.39.2
         "/v1/tenants/{tenant}/events",
         "/v1/tenants/{tenant}/alerts",
         "/v1/tenants/{tenant}/alerts/{alert}",

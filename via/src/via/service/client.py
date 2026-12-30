@@ -170,6 +170,10 @@ class WatchClient:
         body.update({"text": text} if text is not None else {"error": error or "failed"})
         return self._call("POST", f"/alerts/{alert_id}/translations", body).json()
 
+    def poll_run(self, report: dict[str, Any]) -> dict[str, Any]:
+        """v0.39.2: the launcher says the run it sees; the run a validator asked for, if any."""
+        return self._call("POST", "/run-requests/poll", report).json()
+
     def add_events(self, events: list[dict]) -> dict[str, Any]:
         return self._call("POST", "/events", {"events": events}).json()
 

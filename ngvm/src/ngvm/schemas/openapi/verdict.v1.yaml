@@ -942,7 +942,11 @@ components:
         step: {type: string, description: "collect, via, detect, assets, triage, inventory, publish, dispatch"}
         order: {type: integer, minimum: 1, maximum: 99}
         pillar: {enum: [watch, detection, triage, dispatch, other]}
-        state: {enum: [running, done, partial, failed]}
+        state:
+          enum: [running, done, partial, failed, reused]
+          description: "Since v0.39.2, reused: not run, the last collection was read again (collected_at)"
+        asked_by: {type: string, description: "Since v0.39.2: who asked for this run on the pages; absent for the daily run"}
+        collected_at: {type: string, description: "Since v0.39.2, reused: when the run of that collection started"}
         started_at: {type: string}
         ended_at: {type: string}
         seconds: {type: number}

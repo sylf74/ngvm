@@ -142,6 +142,19 @@ class WatchStore:
             _atomic(self._t(tenant) / "applications.json", data)
         return out
 
+    # -- the runs asked from the pages (v0.39.2) -----------------------------------------------------
+    def run_requests(self, tenant: str) -> dict[str, Any]:
+        path = self._t(tenant) / "run-requests.json"
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+    def update_run_requests(self, tenant: str, change: Callable[[dict[str, Any]], T]) -> T:
+        """Read, change and write the document at once: `change` edits it in place and returns a result."""
+        with self._lock:
+            doc = self.run_requests(tenant)
+            out = change(doc)
+            _atomic(self._t(tenant) / "run-requests.json", json.dumps(doc, ensure_ascii=False).encode())
+        return out
+
     # -- watch runs ------------------------------------------------------------------------------
     def put_run(
         self,
