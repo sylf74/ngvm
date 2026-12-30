@@ -5,49 +5,29 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
-## v0.40.0 — unreleased
+## v0.40.0 — 2026-12-30
 
-- **The reporting schema** created by two jobs at the same moment: one waits for the other, none fails.
-- **The questions still open between the first VERDICT design and NGVM** are in the repository while they
-  are settled: `docs/hld/proposals/dat-verdict-arbitration.md` (27 questions, the present state of each,
-  the decision when there is one). Temporary, and in French, the language of the workshop.
-- **A CVE a scanner found but without an intelligence record is no longer silently ignored** (DAT
-  gap analysis, Q12 §5.3/§12.6). Until now, when the CVE/EPSS/KEV record could not be collected this
-  run (shared service not yet refreshed, a source unreachable, the CVE too recent), the finding was
-  only counted in `run.errors`/`run.undecided`: no decision, invisible in every dashboard, triage
-  page and alert — a real risk could disappear without anyone noticing. It now gets a conservative
-  `ATTEND` row instead, flagged `missing_record` with an explicit reason ("no vulnerability
-  intelligence record for this CVE this run"), so it stays visible like any other decision. The run
-  is not blocked by a single CVE without a record; the finding is retried normally at the next run,
-  no extra state kept for it.
-
-- **The findings of a decommissioned asset now close automatically instead of staying open forever**
-  (DAT gap analysis, Q13 §3.3/PF-04/PF-05). The DAT itself left the question open; the PO decision
-  taken here, aligned with Q12: an asset whose CMDB item is already `obsolete` or `stock` (the same
-  signal `verdict.assets.coverage` reads) is never rescanned, so its open findings used to sit
-  unresolved indefinitely. They now get a `TRACK` row flagged `closed_reason: asset_decommissioned`,
-  with no review asked — kept, not deleted, so the audit trail (the hash-chained journal, Q16) is
-  preserved. This check runs before the Q12 missing-record check, so a retired asset's finding closes
-  even when its CVE also has no record this run. Q13's other half — a vulnerability with no CVE id
-  (OSV's own GHSA-/PYSEC-/MAL- ids) getting the same Q12 conservative treatment — needs every
-  exchange contract that validates `cve_id` against `^CVE-\d{4}-\d{4,}$` (`detection`, `findings`,
-  `triage`, `vulnerability_records` and `exceptions` schemas, plus the `intel.v1`/`verdict.v1` OpenAPI
-  specs) to accept a non-CVE id, a cross-pillar, versioned-contract change (D12, HLD §6) left open
-  for a dedicated decision; it is not implemented in this change.
-
-- What those two rules never do: a record that could not be read does not lower an ACT of the previous run (a KEV), it
-  is kept; a CVE withdrawn by the CVE program gets no decision, as before; the findings of a machine the CMDB says
-  retired are decided as any other's while a scan still sees it (`coverage.stale_days`, state `retired-but-alive`).
-
+- **A CVE a scanner found but without a vulnerability record is no longer left out** (DAT gap analysis, Q12). When its
+  record could not be read (a source unreachable, a CVE too recent), the finding was only counted: no decision, on no
+  page. It now gets a conservative `ATTEND`, flagged `missing_record`, with its reason. One that was ACT in the previous
+  run (a KEV, say) stays ACT. A CVE withdrawn by the CVE program gets no decision, as before.
+- **The findings of a machine retired in the CMDB leave the levels to act on** (Q13): `obsolete` or `stock` in the CMDB,
+  they are `TRACK`, flagged `closed_reason: asset_decommissioned`, with no review asked. While a scan still sees the
+  machine (`coverage.stale_days`, state `retired-but-alive`) they are decided as any other's. The findings and their
+  tickets stay open: closing them is not in this version. A vulnerability without a CVE id is left out, as before.
 - **An alert names its vendor, product and versions.** A source may title its publication with the CVE's id alone (Google
   Threat Intelligence does): the title of the sheet, the mail and the Teams card then said nothing else. They come from
   the CVE record, in front of such a title; the card has a line **Product** in every case, the versions included.
 - **From the internet, zone by zone**: a zone behind a published machine that no source saw (a reverse proxy) was drawn
   one hop from the internet. It is entered from the zones its flows say.
   The columns say **Reached directly**, **After 1 pivot**: they are not routers.
+- **The reporting schema** created by two jobs at the same moment: one waits for the other, none fails.
+- **The questions still open between the first VERDICT design and NGVM** are in `docs/hld/proposals/` while they are
+  settled: the present state of each, and the opinions of the workshop. Temporary, and in French.
 
-**Upgrade:** `ref` and `NGVM_REF` to `v0.40.0`. No action: the next daily run applies the conservative
-decision and the automatic closing by itself. The alerts drafted before keep their title.
+**Upgrade:** `ref` and `NGVM_REF` to `v0.40.0`; the next daily run applies the two rules. Look at its line `WARN … findings
+without a vulnerability record`: a run that misses many records, the shared intelligence service being away, raises as
+many TRACK to ATTEND until the next one. The alerts drafted before keep their title.
 
 ## v0.39.2 — 2026-12-30
 

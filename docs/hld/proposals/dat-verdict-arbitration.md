@@ -192,7 +192,7 @@ renseignement ? NGVM ignore actuellement le finding et signale une erreur ;
 faut-il plutôt publier une décision conservatrice, bloquer le run ou mettre
 l'élément en attente ? Référence : DAT §5.3 et §12.6.
 
-**État v0.40.0 :** codé dans la v0.40.0 (non publiée), avant arbitrage : décision `ATTEND` prudente ; un
+**État v0.40.0 :** codé dans la v0.40.0, avant arbitrage : décision `ATTEND` prudente ; un
 `ACT` de la veille est gardé ; une CVE rejetée est ignorée. Reste à décider : lors d'une panne de la
 veille, un `TRACK` monte-t-il en `ATTEND` ou garde-t-il son niveau ?
 
@@ -203,7 +203,7 @@ veille, un `TRACK` monte-t-il en `ATTEND` ou garde-t-il son niveau ?
 Quel sort donner aux findings d'un actif retiré, et à ceux sans identifiant
 CVE ? Le DAT laisse ces deux sujets ouverts. Référence : DAT §3.3, PF-04 et PF-05.
 
-**État v0.40.0 :** codé dans la v0.40.0 (non publiée), avant arbitrage : un actif retiré dans la CMDB
+**État v0.40.0 :** codé dans la v0.40.0, avant arbitrage : un actif retiré dans la CMDB
 passe en `TRACK`, sauf si un scan le voit encore. Reste à décider : fermer réellement le finding et son
 ticket ? Les vulnérabilités sans CVE sont écartées à la collecte.
 
