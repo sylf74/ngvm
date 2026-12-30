@@ -7,6 +7,9 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 
 ## v0.40.0 — unreleased
 
+- **The questions still open between the first VERDICT design and NGVM** are in the repository while they
+  are settled: `docs/hld/proposals/dat-verdict-arbitration.md` (27 questions, the present state of each,
+  the decision when there is one). Temporary, and in French, the language of the workshop.
 - **A CVE a scanner found but without an intelligence record is no longer silently ignored** (DAT
   gap analysis, Q12 §5.3/§12.6). Until now, when the CVE/EPSS/KEV record could not be collected this
   run (shared service not yet refreshed, a source unreachable, the CVE too recent), the finding was
