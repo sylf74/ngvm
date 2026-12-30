@@ -5,6 +5,9 @@
 > l'atelier. L'état de NGVM (« État v0.40.0 ») a été relu le 30 décembre 2026 dans le code et la
 > documentation ; les références au DAT n'ont pas été revérifiées. La synthèse des écarts, elle, date du
 > 25 novembre 2026.
+>
+> Les avis de l'atelier et de la Product Owner sont dans
+> [VERDICT_vs_NGVM_decisions-V2.md](VERDICT_vs_NGVM_decisions-V2.md).
 
 ## Objet et utilisation
 
@@ -64,7 +67,7 @@ Faut-il reproduire la matrice du DAT ou conserver le modèle actuel de NGVM :
 conformité stricte aux 27 règles, coexistence par client ou adoption de l'arbre
 CISA actuel ? Référence : DAT §7 et ADR-010.
 
-**État v0.40.0 :** arbre CISA (Coordinator) et délais BOD 26-04  pas de matrice à 27 règles.
+**État v0.40.0 :** arbre CISA (Coordinator) et délais BOD 26-04 ; pas de matrice à 27 règles.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
 
@@ -75,7 +78,7 @@ d'escalade dans NGVM ? Faut-il comparer les deux sur un historique avant décisi
 Référence : DAT §7.10 et ADR-012.
 
 **État v0.40.0 :** EPSS fait passer un `TRACK` en `ATTEND`, avec une plage réglable (10-20 % par
-défaut)  au-dessus il monte, en dessous il redescend, entre les deux il garde son niveau. Jamais jusqu'à
+défaut) : au-dessus il monte, en dessous il redescend, entre les deux il garde son niveau. Jamais jusqu'à
 `ACT`.
 
 **Décision :** statut : retenu | choix / justification : EPSS conservé comme signal d'escalade, validé en équipe | responsable / échéance : ___ | roadmap : déjà couvert | validation : ___
@@ -87,7 +90,7 @@ Public Well-being et transforme le résultat interne `TRACK*` en `ATTEND` par
 défaut. Faut-il exposer `TRACK*` comme niveau distinct, avec SLA et traitement
 propres ? Référence : DAT §7.9.
 
-**État v0.40.0 :** trois niveaux livrés (`ACT`, `ATTEND`, `TRACK`)  `TRACK*` reste interne.
+**État v0.40.0 :** trois niveaux livrés (`ACT`, `ATTEND`, `TRACK`) ; `TRACK*` reste interne.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
 
@@ -97,7 +100,7 @@ Faut-il appliquer le CVSS environnemental plafonné au score de base et le
 proxy exposition × capacité de détection du DAT ? Qui fournit et maintient les
 sensibilités C/I/A et les capacités de détection ? Référence : DAT §7.3–7.4.
 
-**État v0.40.0 :** non réalisé. L'exposition et la mission de l'actif portent le contexte  la prise en
+**État v0.40.0 :** non réalisé. L'exposition et la mission de l'actif portent le contexte ; la prise en
 compte d'un virtual patching est prévue ([scale.md](../../lld/scale.md)).
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
@@ -108,7 +111,7 @@ Une baisse de `ACT` doit-elle déclencher une alerte SOC ? Faut-il une
 hystérésis et, si oui, après combien de recalculs ? Ce dernier point reste
 ouvert dans le DAT. Référence : DAT §7.7, PF-07.
 
-**État v0.40.0 :** les baisses d'un `ACT` et d'une exposition sont listées avec leur cause (v0.33.0) 
+**État v0.40.0 :** les baisses d'un `ACT` et d'une exposition sont listées avec leur cause (v0.33.0) ;
 pas d'alerte vers le SOC. L'hystérésis n'existe que pour l'EPSS.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
@@ -119,7 +122,7 @@ Quelles valeurs par défaut et quelle tolérance aux faux négatifs sont
 acceptables ? Faut-il mesurer séparément les `ACT` fondés sur des hypothèses et
 fixer des seuils après un pilote ? Référence : DAT §7.6, PF-03, PF-08 et PF-09.
 
-**État v0.40.0 :** une valeur supposée est signalée comme telle  pas de mesure séparée des `ACT` fondés
+**État v0.40.0 :** une valeur supposée est signalée comme telle ; pas de mesure séparée des `ACT` fondés
 sur des hypothèses, ni des faux négatifs.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
@@ -144,7 +147,7 @@ Que faire lorsqu'un actif est à la fois scanné et inventorié : appliquer la
 séparation du DAT ou conserver la consolidation multi-sources de NGVM ? Comment
 traiter les divergences et les doublons ? Référence : DAT §5.2, PS-08, ADR-013.
 
-**État v0.40.0 :** consolidation  un finding par actif et CVE, avec les observations de chaque source.
+**État v0.40.0 :** consolidation : un finding par actif et CVE, avec les observations de chaque source.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
 
@@ -165,8 +168,8 @@ Faut-il un rapport identifiant les produits non reconnus, les versions
 inconnues et les actifs sans scan ni inventaire exploitable ? À qui est-il
 destiné et comment sera-t-il actualisé ? Référence : DAT §5.4 et §5.6, O3.
 
-**État v0.40.0 :** actifs jamais scannés, scans périmés et actifs hors CMDB  tableau de bord de
-couverture. Rapport des produits non reconnus  à vérifier.
+**État v0.40.0 :** actifs jamais scannés, scans périmés et actifs hors CMDB : tableau de bord de
+couverture. Rapport des produits non reconnus : à vérifier.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
 
@@ -176,7 +179,7 @@ Un même couple actif/CVE présent sur deux paquets ou ports doit-il produire
 deux findings, deux échéances et deux historiques ? Une migration des
 identités et des tickets existants serait alors à prévoir. Référence : DAT §6.6.
 
-**État v0.40.0 :** un finding = un actif et une CVE  l'identité au composant est annoncée dans le LLD
+**État v0.40.0 :** un finding = un actif et une CVE ; l'identité au composant est annoncée dans le LLD
 triage §11, non réalisée. À trancher avant l'étape 2 de [scale.md](../../lld/scale.md), qui fige cette
 clé en base.
 
@@ -189,9 +192,9 @@ renseignement ? NGVM ignore actuellement le finding et signale une erreur ;
 faut-il plutôt publier une décision conservatrice, bloquer le run ou mettre
 l'élément en attente ? Référence : DAT §5.3 et §12.6.
 
-**État v0.40.0 :** codé dans la v0.40.0 (non publiée), avant arbitrage  décision `ATTEND` prudente  un
-`ACT` de la veille est gardé  une CVE rejetée est ignorée. Reste à décider  lors d'une panne de la
-veille, un `TRACK` monte-t-il en `ATTEND` ou garde-t-il son niveau 
+**État v0.40.0 :** codé dans la v0.40.0 (non publiée), avant arbitrage : décision `ATTEND` prudente ; un
+`ACT` de la veille est gardé ; une CVE rejetée est ignorée. Reste à décider : lors d'une panne de la
+veille, un `TRACK` monte-t-il en `ATTEND` ou garde-t-il son niveau ?
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
 
@@ -200,9 +203,9 @@ veille, un `TRACK` monte-t-il en `ATTEND` ou garde-t-il son niveau 
 Quel sort donner aux findings d'un actif retiré, et à ceux sans identifiant
 CVE ? Le DAT laisse ces deux sujets ouverts. Référence : DAT §3.3, PF-04 et PF-05.
 
-**État v0.40.0 :** codé dans la v0.40.0 (non publiée), avant arbitrage  un actif retiré dans la CMDB
-passe en `TRACK`, sauf si un scan le voit encore. Reste à décider  fermer réellement le finding et son
-ticket  Les vulnérabilités sans CVE sont écartées à la collecte.
+**État v0.40.0 :** codé dans la v0.40.0 (non publiée), avant arbitrage : un actif retiré dans la CMDB
+passe en `TRACK`, sauf si un scan le voit encore. Reste à décider : fermer réellement le finding et son
+ticket ? Les vulnérabilités sans CVE sont écartées à la collecte.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
 
@@ -215,7 +218,7 @@ obligatoires, comment expire l'acceptation et que voit le remédiateur ? Une
 configuration revue par merge request suffit-elle ou faut-il une interface ou
 API dédiée ? Référence : DAT §6.9 et §10.4.
 
-**État v0.40.0 :** réalisé (v0.33.0, [accepted-risks.md](../../accepted-risks.md))  `exceptions.yaml`,
+**État v0.40.0 :** réalisé (v0.33.0, [accepted-risks.md](../../accepted-risks.md)) : `exceptions.yaml`,
 approbateur, justification, expiration à 365 jours au plus, par merge request. Pas d'interface dédiée.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
@@ -226,8 +229,8 @@ La correction par inventaire doit-elle clôturer un finding ? Si oui, quelle
 observation prouve qu'une application a été corrigée ou retirée, et comment
 éviter une clôture lors d'une source indisponible ? Référence : DAT §5.2 et §6.9.
 
-**État v0.40.0 :** seul un nouveau scan ferme un finding  un ticket clos est une déclaration. Fermeture
-par l'inventaire seul  à vérifier.
+**État v0.40.0 :** seul un nouveau scan ferme un finding ; un ticket clos est une déclaration. Fermeture
+par l'inventaire seul : à vérifier.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
 
@@ -248,7 +251,7 @@ Le rejeu à l'identique est-il une exigence contractuelle ? Si oui, quels
 snapshots, versions de règles, hashes et manifestes signés conserver, et
 pendant combien de temps ? Référence : DAT §8.3 et §12.9.
 
-**État v0.40.0 :** empreinte de la politique dans chaque run  le manifeste (entrées, sorties, versions)
+**État v0.40.0 :** empreinte de la politique dans chaque run ; le manifeste (entrées, sorties, versions)
 est annoncé dans le LLD triage §11, non réalisé.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
@@ -272,7 +275,7 @@ avec namespace, base et contrôles réseau par tenant est-il acceptable ? Le
 portail partagé et une vue opérateur détaillée doivent-ils être interdits ?
 Référence : DAT §9.4, §10.7 et §11.9, ADR-004.
 
-**État v0.40.0 :** les deux sont prévus  cluster partagé (namespace, base et règles réseau par tenant)
+**État v0.40.0 :** les deux sont prévus : cluster partagé (namespace, base et règles réseau par tenant)
 si le client l'accepte, sinon cluster dédié.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
@@ -284,7 +287,7 @@ indépendamment des filtres Grafana, avec un rôle de base et une organisation
 par périmètre ? NGVM documente aujourd'hui une RLS principalement par tenant.
 Référence : DAT §10.4 et §11.5.
 
-**État v0.40.0 :** cloisonnement par tenant (RLS, une organisation Grafana par tenant)  pas de
+**État v0.40.0 :** cloisonnement par tenant (RLS, une organisation Grafana par tenant) ; pas de
 cloisonnement par entité à l'intérieur d'un tenant.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
@@ -298,7 +301,7 @@ parseurs ? Lesquels peuvent être assurés par l'infrastructure du client ?
 Référence : DAT §10.
 
 **État v0.40.0 :** connexion OIDC par le fournisseur d'identité du client, TLS vers la base, contrôles de
-sécurité dans la CI. mTLS interne, Vault et signature des images  non réalisés.
+sécurité dans la CI. mTLS interne, Vault et signature des images : non réalisés.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
 
@@ -308,7 +311,7 @@ L'air-gap est-il requis et avec quel périmètre fonctionnel ? Quelles sources
 et mises à jour peuvent être importées hors ligne ? Le mode inventaire doit-il
 fonctionner sans accès à VI ? Référence : DAT §9.5, §10.9 et PS-15.
 
-**État v0.40.0 :** copie locale d'OSV utilisée par défaut  pas de mode air-gap complet démontré.
+**État v0.40.0 :** copie locale d'OSV utilisée par défaut ; pas de mode air-gap complet démontré.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
 
@@ -319,8 +322,8 @@ tickets sont-ils autorisés, sous quelles conditions ? Le DAT signale des
 contradictions ou risques résiduels sur ces flux. Référence : DAT PS-12,
 PS-14 et PR-08.
 
-**État v0.40.0 :** les bibliothèques ne sont pas envoyées à OSV  le LLM est choisi par client.
-Télémétrie MSSP et exports  à arbitrer.
+**État v0.40.0 :** les bibliothèques ne sont pas envoyées à OSV ; le LLM est choisi par client.
+Télémétrie MSSP et exports : à arbitrer.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
 
@@ -333,7 +336,7 @@ Quels indicateurs manquent réellement aux utilisateurs : flux entrant/sortant
 et tickets non vérifiés ? Lesquels doivent être précalculés et lesquels peuvent
 être calculés dans le reporting ? Référence : DAT §11.1–11.4.
 
-**État v0.40.0 :** couverture, SLA et corrections vérifiées sont dans les tableaux de bord  les autres
+**État v0.40.0 :** couverture, SLA et corrections vérifiées sont dans les tableaux de bord ; les autres
 indicateurs cités sont à comparer un par un.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
@@ -344,7 +347,7 @@ Les 30 M de findings, l'heure de traitement, la disponibilité, les latences
 API, le RPO et le RTO du DAT doivent-ils devenir des engagements ? Sur quel
 matériel et avec quel jeu de données les mesurer ? Référence : DAT §4 et §14.
 
-**État v0.40.0 :** prototype  51,8 M de findings décidés en 4 min 44 s, sur des données inventées
+**État v0.40.0 :** prototype : 51,8 M de findings décidés en 4 min 44 s, sur des données inventées
 ([scale.md](../../lld/scale.md) §2). Aucune mesure en conditions réelles à cette échelle.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
@@ -356,7 +359,7 @@ laisse actuellement leur configuration à l'opérateur ; faut-il fournir une
 configuration standard et démontrer régulièrement RPO et RTO ?
 Référence : DAT §12.10–12.11, PE-05 et PE-06.
 
-**État v0.40.0 :** aucune sauvegarde dans le chart  la configuration est laissée à l'opérateur.
+**État v0.40.0 :** aucune sauvegarde dans le chart ; la configuration est laissée à l'opérateur.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
 
@@ -367,7 +370,7 @@ ajouter ServiceNow ou Jira, la synchronisation des acceptations de risque ou
 des règles particulières de regroupement et de réouverture ?
 Référence : DAT §5.7 et §6.10, PR-01 à PR-04.
 
-**État v0.40.0 :** iTop et ServiceNow (v0.31.0)  un risque accepté ne crée pas de ticket. Jira non
+**État v0.40.0 :** iTop et ServiceNow (v0.31.0) ; un risque accepté ne crée pas de ticket. Jira non
 réalisé.
 
 **Décision :** statut : ___ | choix / justification : ___ | responsable / échéance : ___ | roadmap : ___ | validation : ___
