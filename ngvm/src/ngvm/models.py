@@ -522,6 +522,11 @@ class TriageRow:
     # EPSS or KEV data); the row is a conservative ATTEND default, not a decision computed from a
     # record. False for every ordinary decided row.
     missing_record: bool = False
+    # Q13 (DAT gap analysis, §3.3/PF-04/PF-05): why the row is a closed, no-op decision rather than an
+    # active one; "asset_decommissioned" when the asset's CMDB item is obsolete or in stock
+    # (`verdict.assets.coverage.RETIRED`). "" for every ordinary row, including Q12's own. The row is
+    # still produced and kept, never deleted, so the finding stays in the audit trail.
+    closed_reason: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

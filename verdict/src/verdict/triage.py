@@ -53,6 +53,7 @@ from ngvm.models import (
     exposure_value,
 )
 
+from .assets.coverage import RETIRED
 from .explain import policy_snapshot
 from .llm_tasks import assess_ssvc_inputs
 from .policy import Policy, delivery_decision, epss_raises, escalate
@@ -84,6 +85,25 @@ MISSING_RECORD_REASON = (
     "no vulnerability intelligence record for this CVE this run (CVE/EPSS/KEV not collected): "
     "conservative ATTEND, retried automatically on the next run"
 )
+
+# Q13 (DAT gap analysis, §3.3/PF-04/PF-05): why a retired asset's findings close automatically. Its
+# asset is never scanned again, so the decision service's ordinary "closed once rescanned" rule
+# (`verdict.service.pgstore`) would never fire and the finding would stay open forever; closing it
+# here, instead, keeps the run truthful without waiting on a scan that will not happen.
+CLOSED_ASSET_REASON = (
+    "asset decommissioned in the CMDB (status obsolete or in stock): finding closed automatically, "
+    "kept in the audit trail, not deleted"
+)
+
+
+def asset_decommissioned(asset: Asset) -> bool:
+    """Q13: the asset's CMDB item (the same one `verdict.assets.coverage` reads) says it is obsolete
+    or in stock. The first item decides, as coverage already does; without a CMDB item an asset is
+    never decommissioned here (coverage judges it `production` by default)."""
+    items = asset.identifiers.get("cmdb") or []
+    status = (items[0].get("status") or "") if items else ""
+    return status in RETIRED
+
 
 EXPLOIT_RANK = {"": 0, "public": 1, "verified": 2, "kit": 3, "malware": 4}
 WEAK_EXPLOITATION = (
@@ -351,6 +371,7 @@ class Triage:
         scanner_cvss = scanner_metrics(findings)
         exploits = scanner_exploits(findings)  # v0.30.0: per client, never in the shared inputs
         missing: dict[str, int] = {}
+        closed_assets = 0
         # v0.28.0: what each finding cost. `inputs_ms` the CVE's SSVC inputs, paid by the first
         # finding of the CVE (the others find them computed; an LLM estimate is in it); `decide_ms`
         # the decision on this asset; `llm_ms` and `llm` below, the rationale.
@@ -360,6 +381,19 @@ class Triage:
             asset = assets.get(finding.asset_ref)
             if asset is None:
                 raise ValueError(f"finding {finding.id} refers to an unknown asset {finding.asset_ref!r}")
+            if asset_decommissioned(asset):
+                # Q13 (DAT gap analysis, §3.3/PF-04/PF-05): the asset is decommissioned, so its
+                # finding closes automatically instead of staying open forever (it is never rescanned)
+                # or being silently dropped. The row is kept (`closed_reason`), not deleted: the audit
+                # trail (hash-chained journal, Q16) still has it. Takes priority over Q12's
+                # missing-record case: nothing is owed to a CVE on a machine that no longer exists.
+                closed_assets += 1
+                t0 = time.perf_counter()
+                row = self._closed_asset_row(profile, asset, finding)
+                row.timing = {"inputs_ms": 0.0, "decide_ms": _ms(time.perf_counter() - t0), "llm_ms": 0.0}
+                row.timing["llm"] = "off" if not self.llm else "not asked"
+                run.rows.append(row)
+                continue
             if record is None:
                 # Q12 (DAT gap analysis): a CVE without an intelligence record is not ignored in
                 # silence (the former behaviour could hide a real risk). It gets a conservative
@@ -419,6 +453,7 @@ class Triage:
             "findings": len(findings),
             "decided": len(run.rows),
             "without_record": sum(missing.values()),
+            "closed_assets": closed_assets,  # Q13: findings closed because their asset is decommissioned
             "not_affected": len(run.not_affected),
             # v0.28.0: where the time went, and the findings that cost most
             "phases": {"decisions": round(decide_seconds, 1), "rationales": round(rationale_seconds, 1)},
@@ -588,6 +623,65 @@ class Triage:
             product_type="",
             fix_available=any(o.fixed_version for o in finding.observations),
             missing_record=True,
+        )
+        row.rationale = template_rationale(row)
+        return row
+
+    def _closed_asset_row(self, profile: ClientProfile, asset: Asset, finding: Finding) -> TriageRow:
+        """Q13 (DAT gap analysis, §3.3/PF-04/PF-05): the row of a finding whose asset is decommissioned
+        (its CMDB item is obsolete or in stock, `asset_decommissioned()`). TRACK, the lowest priority:
+        there is nothing to act on, the machine is gone. `closed_reason` marks it closed instead of an
+        ordinary decision, and the row is kept, never deleted, so the finding stays in the audit trail
+        (the hash-chained journal, Q16) even though it is no longer open."""
+        mission = asset.attr("mission_prevalence")
+        wellbeing = asset.attr("public_wellbeing_impact")
+        owner = asset.attr("owner")
+        mwi = ssvc.mission_wellbeing(mission.value, wellbeing.value)
+        zone = asset.attributes.get("zone")
+        exploitation = Assessed("none", "default")
+        automatable = Assessed("no", "default")
+        technical_impact = Assessed("partial", "default")
+        ssvc_decision = ssvc.coordinator_decision(exploitation.value, automatable.value, technical_impact.value, mwi)
+        bod = ssvc.bod_timeline(False, False, automatable.value, technical_impact.value)
+        mission_source, mission_note = mission_origin(mission, wellbeing)
+        row = TriageRow(
+            client_id=profile.id,
+            cve_id=finding.cve_id,
+            asset_id=asset.name,
+            asset_description=asset.description,
+            owner=owner.value,
+            match=finding.match,
+            version_status="affected" if finding.status == "affected" else "unknown",
+            affected_versions=finding.affected_versions,
+            exploitation=exploitation,
+            automatable=automatable,
+            technical_impact=technical_impact,
+            mission_wellbeing=Assessed(mwi, mission_source, mission_note),
+            publicly_exposed=False,
+            in_kev=False,
+            epss=None,
+            epss_percentile=None,
+            cvss=None,
+            cwes=[],
+            ssvc_decision=ssvc_decision,
+            bod_timeline=bod,
+            delivery_decision="TRACK",  # Q13: nothing to act on, the asset is gone
+            reasons=[CLOSED_ASSET_REASON],
+            needs_review=False,
+            review_reasons=[],
+            description="",
+            finding_id=finding.id,
+            finding_source=", ".join(finding.sources),
+            asset_id_full=asset.id,
+            exposure="",
+            exposure_source="",
+            zone=zone.value if zone else "",
+            fixes=sorted({f"{o.package} {o.fixed_version}" for o in finding.observations if o.fixed_version}),
+            first_seen=min((o.observed_at for o in finding.observations), default=""),
+            seen_by=_seen_by(finding),
+            product_type="",
+            fix_available=any(o.fixed_version for o in finding.observations),
+            closed_reason="asset_decommissioned",
         )
         row.rationale = template_rationale(row)
         return row

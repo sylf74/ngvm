@@ -17,7 +17,22 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
   is not blocked by a single CVE without a record; the finding is retried normally at the next run,
   no extra state kept for it.
 
+- **The findings of a decommissioned asset now close automatically instead of staying open forever**
+  (DAT gap analysis, Q13 §3.3/PF-04/PF-05). The DAT itself left the question open; the PO decision
+  taken here, aligned with Q12: an asset whose CMDB item is already `obsolete` or `stock` (the same
+  signal `verdict.assets.coverage` reads) is never rescanned, so its open findings used to sit
+  unresolved indefinitely. They now get a `TRACK` row flagged `closed_reason: asset_decommissioned`,
+  with no review asked — kept, not deleted, so the audit trail (the hash-chained journal, Q16) is
+  preserved. This check runs before the Q12 missing-record check, so a retired asset's finding closes
+  even when its CVE also has no record this run. Q13's other half — a vulnerability with no CVE id
+  (OSV's own GHSA-/PYSEC-/MAL- ids) getting the same Q12 conservative treatment — needs every
+  exchange contract that validates `cve_id` against `^CVE-\d{4}-\d{4,}$` (`detection`, `findings`,
+  `triage`, `vulnerability_records` and `exceptions` schemas, plus the `intel.v1`/`verdict.v1` OpenAPI
+  specs) to accept a non-CVE id, a cross-pillar, versioned-contract change (D12, HLD §6) left open
+  for a dedicated decision; it is not implemented in this change.
+
 **Upgrade:** `ref` and `NGVM_REF` to `v0.40.0`. No action: the next daily run applies the conservative
+decision and the automatic closing by itself.
 decision by itself.
 ## v0.39.3 — unreleased
 
