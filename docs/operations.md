@@ -199,7 +199,9 @@ the profile's `zones` and `flows`). The chat gives the same thing in words with
 
 ### From the internet, zone by zone (v0.39.1)
 
-At the top of `/exposure`, a Sankey of the zones reached from the internet, a column per hop. The passages are the
+At the top of `/exposure`, a Sankey of the zones reached from the internet, a column per pivot: what an attacker
+reaches directly, then what a machine taken in that zone lets through. It is not the wiring: the zones may all hang on the
+same firewall. The passages are the
 `flows` and the open `zones` of `client.yaml`, the `published` entries, and what the scanners reached from a zone
 (`network.json` of the assets stage). A band is as thick as the findings, at the level chosen, of the zone it enters
 and of those behind it: it never says anything of the traffic. Full: a passage a scan saw; dashed: one only declared.

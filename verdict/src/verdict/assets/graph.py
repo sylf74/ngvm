@@ -499,6 +499,10 @@ def passages(profile: ClientProfile, facts: list[AssetFacts], graph: AssetGraph)
             if zone:
                 add(at, zone, set(), seen)
                 at, seen = zone, True
+            elif s["kind"] in ("host", "declared") and s["node"] != f.asset.id:
+                # v0.39.3: behind a machine whose zone is not known (a reverse proxy no source saw): the zone
+                # is entered from that machine's, not from the internet
+                at = ""
     return [
         {"from": a, "to": b, "ports": sorted(w["ports"], key=lambda p: (_port_number(p), p)), "seen": w["seen"]}
         for (a, b), w in sorted(found.items())

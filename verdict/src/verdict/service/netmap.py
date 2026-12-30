@@ -64,6 +64,12 @@ def build(network: list[dict[str, Any]], cards: list[tuple[str, int]], level: st
     }
 
 
+def _column(depth: int) -> str:
+    if depth < 2:
+        return ("The way in", "Reached directly")[depth]
+    return "After 1 pivot" if depth == 2 else f"After {depth - 1} pivots"
+
+
 def _ports(node: dict[str, Any]) -> str:
     ports = node.get("ports") or []
     if not ports:
@@ -167,8 +173,7 @@ def svg(data: dict[str, Any]) -> str:
     place(INTERNET, 0, TOP)
     width, height = LEFT + depth_max * COLUMN + 210, TOP + room[INTERNET] + 8
     heads = "".join(
-        f"<text x='{LEFT + d * COLUMN}' y='14' font-size='11' fill='{FADED}'>"
-        f"{'The way in' if d == 0 else 'One hop' if d == 1 else f'{d} hops'}</text>"
+        f"<text x='{LEFT + d * COLUMN}' y='14' font-size='11' fill='{FADED}'>{_column(d)}</text>"
         for d in range(depth_max + 1)
     )
     return (
@@ -204,7 +209,8 @@ def block(data: dict[str, Any]) -> str:
         )
     return (
         f"{title}<p class='note'>The thickness counts the {level} findings of a zone and of those behind it, "
-        "<b>not the traffic</b>. Full: a passage a scan saw. Dashed: one the client declared. The shortest way to "
-        "each zone; click a zone for its assets.</p>"
+        "<b>not the traffic</b>. Full: a passage a scan saw. Dashed: one the client declared. A column is not a "
+        "router: the zones may all hang on the same firewall. After a pivot: a machine of the zone before must be "
+        "taken first. The shortest way to each zone; click a zone for its assets.</p>"
         f"<div class='drawing'>{drawn}</div>{told}"
     )

@@ -29,6 +29,14 @@ def test_the_passages_of_a_profile(tmp_path):
         ("lan", "dc"): (["any port"], False), ("dc", "lan"): (["any port"], False)}  # fmt: skip
 
 
+def test_a_front_no_source_saw_does_not_open_the_zone_behind_it(tmp_path):
+    """v0.39.3: the mail server behind a proxy that is not in the inventory was drawn one hop from the internet."""
+    behind = [{"endpoint": "mail.example.org:443", "asset": "proxy01", "behind": ["mail"]}]
+    inventory = _build(tmp_path, [("mail", "192.0.2.140")], [("mail", OPEN)], published=behind)
+    ways = _ways(inventory)
+    assert ("internet", "dc") not in ways and ("internet", "lan") in ways and ("lan", "dc") in ways
+
+
 def test_the_file_goes_back_and_forth(tmp_path):
     ways = [{"from": "internet", "to": "dmz", "ports": ["443"], "seen": True}]
     path = write_network(tmp_path / "network.json", "acme", ways)

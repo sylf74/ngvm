@@ -169,6 +169,14 @@ def test_the_triage_warns_when_records_are_missing():
     assert "UNDECIDED_WARN = 0.10" in source and "kept open, not closed" in source
 
 
+def test_the_run_still_raises_for_a_finding_without_a_known_asset():
+    """Q12: the asset check applies to every finding, decided or not; a finding naming an unknown
+    asset is a data bug, never silently skipped, whether or not its CVE has a record."""
+    source = (ROOT / "verdict/src/verdict/triage.py").read_text()
+    before_branch = source[: source.index("if record is None:")]
+    assert "refers to an unknown asset" in before_branch
+
+
 # -- 4. the address check and the shared service the job deploys ----------------------------------------
 
 

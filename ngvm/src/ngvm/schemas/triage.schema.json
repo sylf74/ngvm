@@ -261,6 +261,14 @@
               }
             }
           },
+          "missing_record": {
+            "type": "boolean",
+            "description": "Q12 (DAT gap analysis, v0.40.0): true when the CVE had no intelligence record this run; the row is a conservative ATTEND default, not a decision computed from a record. Absent or false otherwise."
+          },
+          "closed_reason": {
+            "type": "string",
+            "description": "Q13 (DAT gap analysis): why the row is a closed, no-op decision; \"asset_decommissioned\" when the asset's CMDB item is obsolete or in stock. Absent or empty for every ordinary row, including Q12's own."
+          },
           "timing": {
             "type": "object",
             "description": "What deciding this finding cost (since v0.28.0): inputs_ms (the CVE's SSVC inputs, paid by its first finding), decide_ms, llm_ms (its group's rationale), llm (off, not asked, cache, llm, timeout, rejected, error, budget, stopped)",

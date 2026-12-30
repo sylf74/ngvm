@@ -5,6 +5,30 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.40.0 — 2026-12-30
+
+- **A CVE a scanner found but without a vulnerability record is no longer left out** (DAT gap analysis, Q12). When its
+  record could not be read (a source unreachable, a CVE too recent), the finding was only counted: no decision, on no
+  page. It now gets a conservative `ATTEND`, flagged `missing_record`, with its reason. One that was ACT in the previous
+  run (a KEV, say) stays ACT. A CVE withdrawn by the CVE program gets no decision, as before.
+- **The findings of a machine retired in the CMDB leave the levels to act on** (Q13): `obsolete` or `stock` in the CMDB,
+  they are `TRACK`, flagged `closed_reason: asset_decommissioned`, with no review asked. While a scan still sees the
+  machine (`coverage.stale_days`, state `retired-but-alive`) they are decided as any other's. The findings and their
+  tickets stay open: closing them is not in this version. A vulnerability without a CVE id is left out, as before.
+- **An alert names its vendor, product and versions.** A source may title its publication with the CVE's id alone (Google
+  Threat Intelligence does): the title of the sheet, the mail and the Teams card then said nothing else. They come from
+  the CVE record, in front of such a title; the card has a line **Product** in every case, the versions included.
+- **From the internet, zone by zone**: a zone behind a published machine that no source saw (a reverse proxy) was drawn
+  one hop from the internet. It is entered from the zones its flows say.
+  The columns say **Reached directly**, **After 1 pivot**: they are not routers.
+- **The reporting schema** created by two jobs at the same moment: one waits for the other, none fails.
+- **The questions still open between the first VERDICT design and NGVM** are in `docs/hld/proposals/` while they are
+  settled: the present state of each, and the opinions of the workshop. Temporary, and in French.
+
+**Upgrade:** `ref` and `NGVM_REF` to `v0.40.0`; the next daily run applies the two rules. Look at its line `WARN … findings
+without a vulnerability record`: a run that misses many records, the shared intelligence service being away, raises as
+many TRACK to ATTEND until the next one. The alerts drafted before keep their title.
+
 ## v0.39.2 — 2026-12-30
 
 - **A run started from the pages.** From **The run**, a validator starts the whole run (**Run now**) or only its

@@ -50,6 +50,7 @@ def webhook(name: str = "TEAMS_WEBHOOK") -> str:
 KIND_COLOURS = {"alerte": "Attention", "hot_topic": "Warning", "information": "Accent"}
 KIND_NAMES = {"alerte": "Alert", "hot_topic": "Hot Topic", "information": "Information"}
 MAX_SOURCES = 4
+MAX_PRODUCTS = 4
 SERVICE = INTELLIGENCE["en"]  # v0.35.0: the name a reader sees; `watch` and `radar` stay the technical ones
 PREFIX = re.compile(r"^\[[^\]]{1,40}\]\s*")
 
@@ -94,6 +95,12 @@ def card(
         {"title": "Why", "value": explain(alert)},  # v0.37.2: the level's reasons and the kind's rule
         {"title": "Tenant", "value": profile.id},
     ]
+    if "products" in alert:  # v0.39.3; absent from an alert drafted before
+        shown = alert["products"][:MAX_PRODUCTS]
+        lines = [f"{p['name']}: {p['versions'] or 'versions not published'}" for p in shown]
+        more = len(alert["products"]) - len(shown)
+        lines += [f"+{more} more"] if more else []
+        facts.insert(0, {"title": "Product", "value": " · ".join(lines) or "not named by the CVE record"})
     if alert.get("cves"):
         facts.append({"title": "CVE", "value": ", ".join(alert["cves"][:8])})
     if alert.get("published"):
