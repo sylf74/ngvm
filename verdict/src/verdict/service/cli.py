@@ -162,6 +162,14 @@ def cmd_tools(args: argparse.Namespace) -> int:
             logo = read_logo(args.logo)
         except (OSError, ValueError) as exc:
             print(f"WARN the pages go without the client's logo: {exc}", file=sys.stderr)
+    reports = None
+    if args.profile:  # v0.39.1: the buttons of the Reports page
+        from ngvm.profile import ProfileError, load_profile
+
+        try:
+            reports = load_profile(args.profile).reports
+        except (OSError, ProfileError) as exc:
+            print(f"WARN `reports` of {args.profile} not read, Grafana alone is offered: {exc}", file=sys.stderr)
     tools = Tools(
         args.tenant,
         tokens,
@@ -187,6 +195,7 @@ def cmd_tools(args: argparse.Namespace) -> int:
         tools=offered,
         links=_links(args.link),
         logo=logo,
+        reports=reports,
         remediation_url=args.remediation_url if args.remediation_url.startswith("https://") else "",
     )
     print(
@@ -340,6 +349,7 @@ def main(argv: list[str]) -> int:
     t.add_argument("--detect-url", default="", help="detection service, for the collectors (v0.23.9)")
     t.add_argument("--review-url", default="", help="review page, where a validator confirms the actions (v0.23.10)")
     t.add_argument("--remediation-url", default="", help="page that sends the tickets, for the guided review (v0.35.0)")
+    t.add_argument("--profile", default="", help="client.yaml, for its section `reports` (v0.39.1)")
     t.add_argument("--logo", default="", help="the client's logo, a PNG file, shown in the bar (v0.39.1)")
     t.add_argument("--daily-schedule", default="", help="the daily run's cron schedule (v0.23.10)")
     t.add_argument("--daily-timezone", default="UTC", help="its time zone")

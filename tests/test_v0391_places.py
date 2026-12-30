@@ -14,7 +14,7 @@ from ngvm.cli import main as ngvm_main
 from ngvm.db import Database, DatabaseError
 from ngvm.io import Detection
 from ngvm.models import AssetObservation, Finding, FindingObservation, Match
-from ngvm.profile import load_profile
+from ngvm.profile import ProfileError, load_profile
 from ngvm.service import DATABASE_AWAY, Problem, TokenSet, unexpected
 from ngvm.theme import Frame
 from verdict.assets.build import build_inventory
@@ -263,7 +263,49 @@ def test_the_reports_page_draws_this_tenant_s_figures() -> None:
 
 def test_the_reports_page_without_services_says_so() -> None:
     page = guided_tools(Demo(down=("verdict", "dispatch")), links=[]).reports_page("")
-    assert "cannot be reached" in page and "Open in Grafana" not in page and "<polyline" not in page.split("<main")[1]
+    assert (
+        "cannot be reached" in page
+        and "client'>Open in Grafana</span>" in page
+        and "<polyline" not in page.split("<main")[1]
+    )
+
+
+def _reports(tmp_path, text: str):
+    path = tmp_path / "client.yaml"
+    path.write_text(
+        "schema_version: 2\nclient: {id: acme, name: Acme, updated: 2026-12-30}\n"
+        "defaults: {exposure: controlled}\n" + text
+    )
+    return load_profile(path).reports
+
+
+@pytest.mark.parametrize(("text", "grafana", "metrics"), [
+    ("", True, ""),  # Grafana by default, METRICS not
+    ("reports: {grafana: off}", False, ""),
+    ("reports: {grafana: on, metrics: off}", True, ""),
+    ("reports: {metrics: {enabled: on, url: 'https://metrics.example.org/{tenant}/x'}}", True,
+     "https://metrics.example.org/acme/x"),
+    ("reports: {metrics: {url: 'https://metrics.example.org'}}", True, "https://metrics.example.org"),
+    ("reports: {metrics: {enabled: off, url: 'https://metrics.example.org'}}", True, ""),
+    ("reports: {metrics: {enabled: false}}", True, ""),
+])  # fmt: skip
+def test_the_profile_turns_each_dashboard_on_or_off(tmp_path, text, grafana, metrics) -> None:
+    reports = _reports(tmp_path, text)
+    assert reports == {"grafana": grafana, "metrics": metrics}
+    page = guided_tools(Demo(), reports=reports).reports_page("")
+    for name, on in (("Open in Grafana", grafana), ("Open in METRICS", bool(metrics))):
+        assert (f"title='Not enabled for this client'>{name}</span>" in page) is not on
+        assert (f"'>{name} <svg" in page) is on
+    assert not metrics or f"href='{metrics}'" in page
+
+
+@pytest.mark.parametrize("text", [
+    "reports: {metrics: {enabled: on}}", "reports: {metrics: on}", "reports: {metrics: {url: 'http://m.example.org'}}",
+    "reports: {metrics: {url: 'javascript:alert(1)'}}", "reports: {metrics: {}}", "reports: {power: on}",
+])  # fmt: skip
+def test_a_dashboard_without_a_sound_address_is_refused(tmp_path, text) -> None:
+    with pytest.raises(ProfileError):
+        _reports(tmp_path, text)
 
 
 def test_the_delays_follow_the_sla_or_bod() -> None:

@@ -351,6 +351,56 @@
       "default": 7,
       "description": "A machine seen outside every network of `zones` within these days sits in the zone off-premises, exposure open (since v0.24.0)."
     },
+    "reports": {
+      "description": "The dashboards the Reports page offers to go further (v0.39.1), each a button: active, or greyed when off.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "grafana": {
+          "type": "boolean",
+          "default": true,
+          "description": "The portal's Grafana, at NGVM_GRAFANA_URL. on by default."
+        },
+        "metrics": {
+          "description": "METRICS, the reference reporting platform, optional: off (default), or its address.",
+          "oneOf": [
+            {
+              "const": false
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "default": true
+                },
+                "url": {
+                  "type": "string",
+                  "pattern": "^https://[^\\s\"'<>]+$",
+                  "description": "Its page for this client; {tenant} is replaced by the client's id."
+                }
+              },
+              "if": {
+                "properties": {
+                  "enabled": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              },
+              "else": {
+                "required": [
+                  "url"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
     "coverage": {
       "description": "Scan coverage (v0.19.0): when the last scan of an asset is stale, and which means of detection each CMDB class expects.",
       "type": "object",

@@ -47,6 +47,7 @@ spec:
         {{- end }}
       annotations:
         checksum/digests: {{ $chat.toolsDigestsChecksum | quote }}
+        checksum/profile: {{ .Values.files.profile | sha256sum | quote }}
         {{- if .Values.files.logo }}
         checksum/logo: {{ .Values.files.logo | sha256sum | quote }}
         {{- end }}
@@ -116,6 +117,7 @@ spec:
             - --daily-schedule={{ .Values.daily.schedule }}
             - --daily-timezone={{ .Values.daily.timeZone | default "UTC" }}
             - --timezone={{ $chat.timezone | default "Europe/Paris" }}
+            - --profile=/config/client.yaml
             {{- if .Values.files.logo }}
             - --logo=/logo/logo.png
             {{- end }}
@@ -164,6 +166,9 @@ spec:
             - name: digests
               mountPath: /tools-secret
               readOnly: true
+            - name: profile
+              mountPath: /config
+              readOnly: true
             {{- if .Values.files.logo }}
             - name: logo
               mountPath: /logo
@@ -202,6 +207,11 @@ spec:
           secret:
             secretName: {{ $chat.toolsDigestsSecret }}
             defaultMode: 0440
+        - name: profile
+          configMap:
+            name: {{ include "ngvm-tenant.name" . }}-config
+            items:
+              - {key: client.yaml, path: client.yaml}   # nothing else of the project's files
         {{- if .Values.files.logo }}
         - name: logo
           configMap:

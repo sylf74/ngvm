@@ -252,6 +252,8 @@ class ClientProfile:
     acr: dict[str, float] = field(default_factory=dict)
     # v0.32.0: the attack paths: {computed: true, raise_mission: false, max_per_target: 3}
     attack_paths: dict[str, Any] = field(default_factory=dict)
+    # v0.39.1: the dashboards of the Reports page: {grafana: true, metrics: "https://…" or ""}
+    reports: dict[str, Any] = field(default_factory=lambda: {"grafana": True, "metrics": ""})
 
     def declared(self, asset_id: str) -> DeclaredAsset:
         for a in self.assets:

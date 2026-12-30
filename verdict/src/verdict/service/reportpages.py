@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: LicenseRef-ngvm-proprietary
 # ruff: noqa: E501 - the words and the drawings read better on one line
 """The Reports page (`/reports`, v0.39.1): how the tenant's findings move, whether the delays hold, what is
-scanned, what gets fixed. The figures of this tenant only, from its own services, drawn here: the portal's
-Grafana, which shows every tenant its readers may see, is one click away for who has an account there.
+scanned, what gets fixed. The figures of this tenant only, from its own services, drawn here. To go further, two
+dashboards, each with its own sign-in: METRICS, optional, and the portal's Grafana, which shows every tenant its
+readers may see; `reports` of the client's profile turns each on or off.
 
 Drawings without a script, like every page: a point says its figure on hover (`<title>`), and each drawing has
 its table under it."""
@@ -26,7 +27,8 @@ STATES = (("covered", "#55307A"), ("partial", "#B7A6C9"), ("stale", "#EF7D00"), 
 WORDS = {
     "en": {
         "title": "Reports", "lead": "How the findings move, whether the delays hold, what is scanned, what gets fixed.",
-        "grafana": "Open in Grafana", "trend": "Run after run", "trend_note": "Findings: one CVE on one asset. The last "
+        "grafana": "Open in Grafana", "metrics": "Open in METRICS", "off": "Not enabled for this client",
+        "trend": "Run after run", "trend_note": "Findings: one CVE on one asset. The last "
         "run of each day; each level has its own scale, which "
         "may not start at zero.", "one_run": "One run so far: the line starts with the next.",
         "since": "{d} since {day}", "stable": "stable since {day}", "point": "{day}: {n}", "day": "Day",
@@ -45,7 +47,8 @@ WORDS = {
     },
     "fr": {
         "title": "Rapports", "lead": "Comment évoluent les constats, si les délais sont tenus, ce qui est scanné, ce qui "
-        "est corrigé.", "grafana": "Ouvrir dans Grafana", "trend": "Run après run", "trend_note": "Constats : une CVE sur "
+        "est corrigé.", "grafana": "Ouvrir dans Grafana", "metrics": "Ouvrir dans METRICS",
+        "off": "Non activé pour ce client", "trend": "Run après run", "trend_note": "Constats : une CVE sur "
         "un actif. Le dernier run de chaque jour ; chaque niveau a sa propre échelle, "
         "qui ne part pas toujours de zéro.",
         "one_run": "Un seul run pour l'instant : la courbe commence au prochain.",
@@ -67,6 +70,8 @@ WORDS = {
 }  # fmt: skip
 
 MORE = """
+.hero>.go-to{flex:0 1 auto;display:flex;flex-wrap:wrap;gap:12px}
+.btn.off{background:#ECE8F0;color:#6F6779;border-color:#D8D0E0;cursor:not-allowed}
 .three{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px;margin-top:18px}
 .rep{background:#fff;border-radius:18px;padding:22px 24px;box-shadow:0 6px 18px rgba(42,18,64,.06);min-width:0}
 .rep .k{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;letter-spacing:1px;color:var(--soft)}
@@ -270,12 +275,24 @@ def _fixed(d: dict[str, Any]) -> str:
     return _card(title, note, f"{body}<p class='said'>{esc(told)}</p>")
 
 
+def _dashboards(d: dict[str, Any]) -> str:
+    """The two dashboards to go further with, always at the same place: the way in, or greyed when the client's
+    profile leaves it off (`reports`) or its address is not known."""
+    lang, out = d["lang"], ""
+    for key, url in (("metrics", d["metrics"]), ("grafana", d["grafana"])):
+        name = esc(say(lang, key))
+        if url:
+            out += f"<a class='btn line' rel=noopener href='{esc(url)}'>{name} {GO}</a>"
+        else:
+            out += f"<span class='btn off' aria-disabled=true title='{esc(say(lang, 'off'))}'>{name}</span>"
+    return f"<div class='go-to'>{out}</div>"
+
+
 def page(d: dict[str, Any]) -> str:
     lang = d["lang"]
     made = clock((d["summary"].get("run") or {}).get("generated_at"), d["tz"], d["day"], lang)
     eyebrow = f"{long_day(d['day'], lang)} · {word(lang, 'run_of', when=made) if made else word(lang, 'no_run')}"
-    more = (f"<a class='btn line' rel=noopener href='{esc(d['grafana'])}'>{esc(say(lang, 'grafana'))} {GO}</a>"
-            if d["grafana"] else "")  # fmt: skip
+    more = _dashboards(d)
     body = (
         f"<section class='hero'><div><p class='eyebrow'>{esc(eyebrow)}</p><h1>{esc(say(lang, 'title'))}</h1>"
         f"<p class='lead'>{esc(say(lang, 'lead'))}</p></div>{more}</section>{_trend(d)}"

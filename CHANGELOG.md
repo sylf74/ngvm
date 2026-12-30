@@ -18,8 +18,9 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
   to `client.yaml` (a PNG, transparent or not, 100 kB at most; checked by the job `validate`).
 - **A page Reports** (`/reports`), in English and French: the findings per level run after run, the delays (the
   client's SLA, else BOD 26-04), what is scanned, what was fixed in 30 days and the tickets open. The figures of this
-  tenant only, drawn by NGVM without a script; a button opens the portal's Grafana on the tenant to go further. The
-  entry `Reports` of the bar leads there instead of Grafana.
+  tenant only, drawn by NGVM without a script; two buttons go further, to METRICS and to the portal's Grafana on the
+  tenant, each active or greyed by `reports` in `client.yaml` (Grafana on by default, METRICS off, with its address). The
+  entry `Reports` of the bar leads to the page instead of Grafana.
 - **The pages show their times in the tenant's time zone**, said in their header with its offset, e.g. `Europe/Paris
   (UTC+1)`: `NGVM_TIMEZONE`, `Europe/Paris` by default as before for the schedules. The documents exported keep UTC.
 - **The run page says when the next daily run starts**, in its header. It was at the bottom of the page, in the

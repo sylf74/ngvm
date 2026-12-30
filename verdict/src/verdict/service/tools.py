@@ -823,9 +823,11 @@ class Tools:
         links: list[dict[str, str]] | None = None,
         remediation_url: str = "",
         logo: bytes = b"",
+        reports: dict[str, Any] | None = None,
     ):
         self.tenant = tenant
         self.logo = logo  # v0.39.1: the client's, in the bar of the pages
+        self.reports = reports or {"grafana": True, "metrics": ""}  # v0.39.1: `reports` of client.yaml
         use_zone(timezone)
         self.links = list(links or [])  # v0.28.0: the dashboards and the chat, on the central page
         self.timezone = timezone
@@ -1877,7 +1879,8 @@ class Tools:
             data = self._guided("/reports", actor, query or {}, "reports")
             read, data["closed"], data["runs"], data["tickets"] = (f.result() for f in asked)
         links = {x["name"]: x["url"] for x in self.links}
-        data.update(read, grafana=reportpages.grafana(links.get("Grafana", ""), self.tenant))
+        grafana = links.get("Grafana", "") if self.reports["grafana"] else ""
+        data.update(read, grafana=reportpages.grafana(grafana, self.tenant), metrics=self.reports["metrics"])
         return reportpages.page(data)
 
     def review_page(self, actor: str = "", query: dict[str, str] | None = None) -> str:

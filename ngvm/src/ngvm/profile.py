@@ -7,6 +7,7 @@ import datetime as dt
 import ipaddress
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import jsonschema
 import yaml
@@ -133,7 +134,15 @@ def load_profile(path: str | Path) -> ClientProfile:
         off_premises_days=int(data.get("off_premises_days", 7)),
         acr={str(k): float(v) for k, v in (data.get("acr") or {}).items()},
         attack_paths=dict(data.get("attack_paths") or {}),
+        reports=_reports(data.get("reports") or {}, client["id"]),
     )
+
+
+def _reports(data: dict[str, Any], client: str) -> dict[str, Any]:
+    """`reports:` (v0.39.1): Grafana unless it is off; METRICS when it is on, its address for this client."""
+    metrics = data.get("metrics") or {}
+    url = str(metrics.get("url") or "") if metrics.get("enabled", True) else ""
+    return {"grafana": bool(data.get("grafana", True)), "metrics": url.replace("{tenant}", quote(client, safe=""))}
 
 
 def _coverage(data: dict[str, Any]) -> CoveragePolicy:
