@@ -31,7 +31,7 @@ from ngvm.profile import ProfileError, load_profile
 
 from . import downgrades, exceptions, priority
 from .assets.coverage import read_coverage
-from .assets.gaps import read_gaps
+from .assets.gaps import read_gaps, read_network
 from .report import write_all
 from .triage import Triage
 
@@ -164,6 +164,7 @@ def main(argv: list[str] | None = None) -> int:
             priority.apply(run, _sla_state(args.sla_state, profile) if profile.sla else None)
             try:
                 run.exposure_gaps = read_gaps(base / "exposure_gaps.json", profile.id)
+                run.network = read_network(base / "network.json", profile.id)
                 run.coverage = read_coverage(base / "coverage.json", profile.id)
             except (ValueError, OSError) as exc:
                 print(f"{profile.id}: {exc}", file=sys.stderr)

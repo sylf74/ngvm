@@ -294,6 +294,10 @@
     "exposure_gaps": {
       "type": "array"
     },
+    "network": {
+      "type": "array",
+      "description": "The passages from the internet and between the zones (v0.39.1): from, to, ports, seen by the run or only declared."
+    },
     "assets": {
       "type": "array",
       "description": "Every asset of the run, with or without a finding: who scanned it and when (v0.18.1).",

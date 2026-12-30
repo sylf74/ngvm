@@ -21,6 +21,7 @@ from urllib.parse import quote
 from ngvm.theme import zone_label
 
 from ..assets.graph import said_by
+from . import netmap
 from .pages import CSP, Safe, badge, card, esc, kpi, moment, shell, warn
 
 __all__ = ["CSP", "page"]
@@ -218,8 +219,13 @@ def _graph_block(graph: dict[str, Any]) -> str:
         else "<p class='note'>Nothing to draw: no known path leads to a finding at this level. Open an asset below: "
         "its page says what is missing.</p>"
     )
+    counted_at = " · ".join(
+        f"<b>{lv}</b>" if lv == graph.get("level", "ACT") else f"<a href='/exposure?level={lv}'>{lv}</a>"
+        for lv in ("ACT", "ATTEND", "TRACK")
+    )
     levels = " · ".join(f"<a href='/exposure?level={lv}'>{lv}</a>" for lv in ("ACT", "ATTEND", "TRACK"))
     return (
+        f"<p class='note'>Findings counted: {Safe(counted_at)}</p>{netmap.block(graph.get('network') or {})}"
         f"<h2>Where the ways in meet</h2>"
         f"<p class='note'>Paths to the assets carrying a {level} decision · {Safe(levels)}</p>"
         f"{picture}"
@@ -421,12 +427,14 @@ def _asset_page(detail: dict[str, Any], tenant: str, gaps: list[dict[str, Any]])
 
 
 def _list_page(
-    assets: list[dict[str, Any]], tenant: str, total: int, chosen: str, graph: str = ""
+    assets: list[dict[str, Any]], tenant: str, total: int, chosen: str, graph: str = "", zone: str = ""
 ) -> tuple[str, str, str]:
     """The assets of the run, those the client cannot hide first."""
+    chosen_said = (f" · exposure {esc(chosen)}" if chosen else "") + (f" · zone {esc(zone)}" if zone else "")
+    title = f"The assets of the zone {esc(zone)}" if zone else "The assets of the run"
     head = (
         f"<b>Exposure — {esc(tenant)}</b>"
-        f"<span>{esc(len(assets))} of {esc(total)} assets{f' · exposure {esc(chosen)}' if chosen else ''}"
+        f"<span>{esc(len(assets))} of {esc(total)} assets{chosen_said}"
         " · most ACT first</span>"
     )
     chips = [f"<a href='/exposure?exposure={e}'>{e}</a>" for e in EXPOSURES]
@@ -447,7 +455,7 @@ def _list_page(
         if rows
         else "<p class='note'>No asset in the latest run.</p>"
     )
-    body = f"{graph}<h2>The assets of the run</h2><p class='note'>{Safe(links)}</p>{table}"
+    body = f"{graph}<h2 id='assets'>{title}</h2><p class='note'>{Safe(links)}</p>{table}"
     footer = Safe(
         "An exposure from <code>assumed</code> is the worst case taken for want of proof, not a measure: "
         "a scan of the asset or a flow declared by the client settles it"
@@ -507,6 +515,7 @@ def page(data: dict[str, Any]) -> str:
             int(data.get("total") or 0),
             str(data.get("exposure") or ""),
             _graph_block(data.get("graph") or {}),
+            str(data.get("zone") or ""),
         )
         title = f"Exposure — {tenant}"
     return shell(title, head, body, footer, frame=frame)

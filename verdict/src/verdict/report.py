@@ -89,6 +89,7 @@ def write_json(run: TriageRun, path: Path) -> None:
         "ignored": run.ignored,
         "exposure_gaps": run.exposure_gaps,
         "assets": run.assets,
+        "network": run.network,
         "coverage": run.coverage,
     }
     if run.sla:

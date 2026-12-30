@@ -122,6 +122,10 @@ def document(language: str = "en") -> dict:
             entry = {k: v for k, v in path.items() if k != "members"}
             by[name].setdefault("attack_paths", []).append({**entry, "position": position, "role": role})
     return {"client": {"id": "lab", "name": "Lab", "language": language}, "cve_count": 260, "rows": rows(),
+            "network": [{"from": "internet", "to": "dmz", "ports": ["443/tcp"], "seen": True},
+                        {"from": "internet", "to": "staging", "ports": ["443"], "seen": False},
+                        {"from": "dmz", "to": "data", "ports": ["5432"], "seen": False},
+                        {"from": "office", "to": "data", "ports": ["any port"], "seen": False}],
             "assets": assets, "not_affected": [], "errors": []}  # fmt: skip
 
 

@@ -183,6 +183,7 @@ def test_the_timing_covers_the_whole_step(settings, sources, profile, tmp_path, 
     reading its inputs, the decisions alone kept as decide_seconds."""
     import shutil
 
+    from verdict.assets.gaps import write_network
     from verdict.cli import main
 
     from .test_pipeline import _run
@@ -192,6 +193,8 @@ def test_the_timing_covers_the_whole_step(settings, sources, profile, tmp_path, 
     client.mkdir(parents=True)
     for name in ("assets.json", "findings.json"):
         shutil.copy(tmp_path / name, client / name)
+    ways = [{"from": "internet", "to": "dmz", "ports": ["443"], "seen": False}]
+    write_network(client / "network.json", profile.id, ways)
     out = tmp_path / "out"
     code = main(
         ["run", str(ROOT / "examples" / "example-client" / "client.yaml"),
@@ -199,7 +202,9 @@ def test_the_timing_covers_the_whole_step(settings, sources, profile, tmp_path, 
          "--assets", str(tmp_path / "assets"), "--out", str(out), "--no-llm", "--run-started", "1700000000"]
     )  # fmt: skip
     assert code == 0
-    t = json.loads(next(out.rglob("triage.json")).read_text())["timing"]
+    document = json.loads(next(out.rglob("triage.json")).read_text())
+    assert document["network"] == ways  # v0.39.1: for the map of the zones
+    t = document["timing"]
     assert t["seconds"] >= t["decide_seconds"] >= 0
     assert t["started_at"] <= t["ended_at"] and t["run_started_at"] == "2023-11-14T22:13:20+00:00"
     assert "(deciding " in capsys.readouterr().out

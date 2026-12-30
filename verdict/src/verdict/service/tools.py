@@ -1635,6 +1635,7 @@ class Tools:
         limit: int = 200,
         node: str = "",
         depth: int = 2,
+        zone: str = "",
     ) -> dict[str, Any]:
         """One asset's path and its proof, or the assets of the run, most ACT first. The decision
         service holds the run: nothing here is computed, and no exposure is guessed."""
@@ -1662,6 +1663,8 @@ class Tools:
         query = {"limit": str(limit)}
         if exposure in exposure_page.EXPOSURES:
             query["exposure"] = exposure
+        if zone:  # v0.39.1: from the map of the zones
+            query["zone"] = out["zone"] = zone
         answer = self._raw("assets", query)
         out["assets"] = answer.get("items") or []
         out["total"] = answer.get("total", len(out["assets"]))
@@ -1677,13 +1680,14 @@ class Tools:
         asset, exposure = (query.get("asset") or "")[:200], (query.get("exposure") or "")[:20]
         level = (query.get("level") or "")[:10].upper()
         node = (query.get("node") or "")[:200]
+        zone = (query.get("zone") or "")[:200]
         try:
             depth = int(query.get("depth") or 2)
         except ValueError:
             depth = 2
         who = actor or "analyst (not forwarded)"
         self.audit.write(self.tenant, who, "user" if actor else "token", "page:exposure", "/exposure", dict(query))
-        data = self._exposure_data(asset, exposure, level, 200, node, depth)
+        data = self._exposure_data(asset, exposure, level, 200, node, depth, zone)
         return exposure_page.page({**data, "frame": self._frame("exposure", actor)})
 
     def page(self, actor: str = "") -> str:

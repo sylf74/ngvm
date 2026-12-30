@@ -13,7 +13,7 @@ DAY = "2026-12-29T22:00:00+00:00"
 OPEN, HELD = {"exposure": "open"}, {"exposure": "controlled"}
 
 
-def _inventory(tmp_path, hosts, rules, **profile):
+def _build(tmp_path, hosts, rules, **profile):
     path = tmp_path / "client.yaml"
     path.write_text(yaml.safe_dump({
         "schema_version": 2, "client": {"id": "acme", "name": "Acme", "updated": "2026-12-29"},
@@ -28,7 +28,11 @@ def _inventory(tmp_path, hosts, rules, **profile):
     for n, ip in hosts:
         ids = {"hostname": n, **({"ips": [ip]} if ip else {})}
         seen.append(AssetObservation(f"{n}.example.org", "host", "trivy", DAY, n, identifiers=ids))
-    inventory = build_inventory(load_profile(path), [Detection("acme", "trivy", seen, [])])
+    return build_inventory(load_profile(path), [Detection("acme", "trivy", seen, [])])
+
+
+def _inventory(tmp_path, hosts, rules, **profile):
+    inventory = _build(tmp_path, hosts, rules, **profile)
     return {a.name.split(".")[0]: a for a in inventory.assets}
 
 

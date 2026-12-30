@@ -534,6 +534,7 @@ class TriageRun:
     llm_model: str | None = None
     ignored: list[dict[str, str]] = field(default_factory=list)  # rejected CVE ids cited by a source
     exposure_gaps: list[dict[str, str]] = field(default_factory=list)  # from the assets stage (v0.11.4)
+    network: list[dict[str, Any]] = field(default_factory=list)  # the passages between zones (v0.39.1)
     coverage: dict[str, Any] = field(default_factory=dict)  # scan coverage, from the assets stage (v0.19.0)
     # Every asset of the run, with or without a finding (v0.18.1): who scanned it and when.
     assets: list[dict[str, Any]] = field(default_factory=list)

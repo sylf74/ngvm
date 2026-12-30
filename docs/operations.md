@@ -188,6 +188,17 @@ a measure — a scan of the asset or a flow declared in the profile settles it (
 the profile's `zones` and `flows`). The chat gives the same thing in words with
 `get_exposure_path`.
 
+### From the internet, zone by zone (v0.39.1)
+
+At the top of `/exposure`, a Sankey of the zones reached from the internet, a column per hop. The passages are the
+`flows` and the open `zones` of `client.yaml`, the `published` entries, and what the scanners reached from a zone
+(`network.json` of the assets stage). A band is as thick as the findings, at the level chosen, of the zone it enters
+and of those behind it: it never says anything of the traffic. Full: a passage a scan saw; dashed: one only declared.
+
+One way per zone is kept, the one with the fewest hops, so a loop or a second way is not drawn. Under the drawing: the
+zones with no known way from the internet, and the assets in no zone (no source gave their address: a rule sets their
+`zone`). A click on a zone lists its assets (`/exposure?zone=lan`).
+
 ### Where the ways in meet: the chokepoints (v0.27.0)
 
 At the top of the same page: the paths that lead to the assets carrying an ACT decision, drawn in

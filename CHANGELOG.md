@@ -32,6 +32,9 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
   asset, so a tenant that describes its machines by rules had almost no exposure path, and the page said "assumed".
   The value never changes; the way that agrees with it is drawn from what was seen or declared (`published`, open
   zones, `flows`), and each step says which of the two. Without one, the page says what is missing, often the zone.
+- **From the internet, zone by zone**: at the top of the page Exposure, a Sankey of how far the flows lead, a column per
+  hop. A band is as thick as the findings of the zone it enters and of those behind it (not the traffic), full when a
+  scan saw the passage, dashed when the client only declared it. The shortest way to each zone; a click lists its assets.
 - **`published` looks at the port.** On one public address, what the external scan finds on 443 goes to the asset of
   the entry `…:443`, on another port to the entry of that port, or to the entry without a port; else it is a host on
   the internet nobody published (gap `unlisted`). Before, the first entry of the address took everything.

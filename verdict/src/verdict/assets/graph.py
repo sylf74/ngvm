@@ -95,6 +95,8 @@ class AssetGraph:
     # v0.32.1: the chokepoints of the attack paths, assets and flows: {kind, name, asset|flow, paths,
     # targets, must_pass, sources}, the most paths first
     chokepoints: list[dict[str, Any]] = field(default_factory=list)
+    # v0.39.1: the passages between zones, the internet included: {from, to, ports, seen}
+    network: list[dict[str, Any]] = field(default_factory=list)
     off_premises: dict[str, str] = field(default_factory=dict)  # asset id -> last seen off the premises
     external_scan: str = ""  # date of the newest external observation of the run, "" without
     _keys: set[tuple[str, ...]] = field(default_factory=set, repr=False, compare=False)
@@ -128,6 +130,7 @@ class AssetGraph:
             "off_premises": dict(sorted(self.off_premises.items())),
             "attack_paths": self.attack_paths,
             "chokepoints": self.chokepoints,
+            "network": self.network,
         }
 
     @classmethod
@@ -142,6 +145,7 @@ class AssetGraph:
         g.checks = list(data.get("checks") or [])
         g.attack_paths = list(data.get("attack_paths") or [])
         g.chokepoints = list(data.get("chokepoints") or [])
+        g.network = list(data.get("network") or [])
         g.off_premises = dict(data.get("off_premises") or {})
         g.external_scan = data.get("external_scan", "")
         return g
@@ -418,6 +422,7 @@ def build_graph(
                     + (", ..." if len(names) > 10 else ""),
                 }
             )
+    graph.network = passages(profile, facts, graph)
     attack_paths(profile, facts, graph)
     chokepoints(profile, facts, graph)
     if profile.external is None and any(
@@ -452,6 +457,52 @@ def _zone_hops(profile: ClientProfile, graph: AssetGraph) -> dict[str, dict[str,
     for flow in graph.observed_flows:
         add(flow["from"], flow["to"], [flow["port"]])
     return hops
+
+
+def passages(profile: ClientProfile, facts: list[AssetFacts], graph: AssetGraph) -> list[dict[str, Any]]:
+    """The passages from the internet and between zones (v0.39.1), each with its ports and whether the run saw
+    it: the declared flows, those observed, the zones declared open, and what the exposure paths went through
+    (a published address, a machine behind another)."""
+    found: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def add(src: str, dst: str, ports: set[str], seen: bool) -> None:
+        if not src or not dst or src == dst or dst == INTERNET or OFF_PREMISES in (src, dst):
+            return
+        way = found.setdefault((src, dst), {"ports": set(), "seen": False})
+        way["ports"] |= ports
+        way["seen"] = way["seen"] or seen
+
+    for src, targets in _zone_hops(profile, graph).items():
+        for dst, ports in targets.items():
+            add(src, dst, ports, False)
+    known = {n.label for n in graph.nodes.values() if n.kind == "zone" and n.label not in ("*", OFF_PREMISES)}
+    for flow in profile.flows:
+        if flow.source == INTERNET:
+            for dst in sorted(known) if flow.target == "*" else [flow.target]:
+                add(INTERNET, dst, set(flow.ports) or {"any port"}, False)
+    for zone in profile.zones:
+        if zone.open:
+            add(INTERNET, zone.id, set(), False)
+    for flow in graph.observed_flows:
+        add(flow["from"], flow["to"], {flow["port"]}, True)
+    zone_of = {f.asset.id: f.asset.attributes["zone"].value for f in facts if f.asset.attributes.get("zone")}
+    for f in facts:
+        steps = f.asset.exposure_path
+        if not steps or steps[0]["node"] != INTERNET:
+            continue
+        at, seen = INTERNET, True
+        for s in steps[1:]:
+            source = s.get("source", "")
+            if s.get("via") != "publishes" or s["kind"] == "endpoint":  # which asset answers does not count
+                seen = seen and bool(source) and not said_by(source) and source != "networks"
+            zone = s["label"] if s["kind"] == "zone" else zone_of.get(s["node"], "")
+            if zone:
+                add(at, zone, set(), seen)
+                at, seen = zone, True
+    return [
+        {"from": a, "to": b, "ports": sorted(w["ports"], key=lambda p: (_port_number(p), p)), "seen": w["seen"]}
+        for (a, b), w in sorted(found.items())
+    ]
 
 
 def attack_paths(profile: ClientProfile, facts: list[AssetFacts], graph: AssetGraph) -> None:

@@ -888,6 +888,18 @@ components:
                   findings: {type: integer}
             assets_total: {type: integer}
             findings: {type: integer}
+        network:
+          type: object
+          description: >-
+            Since v0.39.1, without node: the zones reached from the internet as a tree, the fewest hops first.
+            Each zone with the one it is reached from, the ports, whether the passage was seen or only
+            declared, its assets, its findings at this level and those of it and behind it. Then the zones
+            with no known way from the internet, and the assets in no zone. Absent for a run made before
+          properties:
+            level: {type: string}
+            zones: {type: array, items: {type: object}}
+            not_reached: {type: array, items: {type: object}}
+            no_zone: {type: object}
         chokepoints:
           type: array
           description: The nodes the paths go through, the heaviest first; never the asset itself or the internet
