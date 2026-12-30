@@ -285,7 +285,8 @@ OPERATIONS: list[tuple[str, str, str, list[dict[str, Any]], str]] = [
         "Why one asset is exposed as it is: its exposure (open, controlled, small), where it comes from, and the "
         "path it rests on, step by step from the internet or from a zone (published endpoint, zone, port reached "
         "by a scanner, machine seen off the premises), each step with its source and date. Use it for 'how is "
-        "srv01 reachable from the internet'. An assumed exposure has no path: say it is an assumption.",
+        "srv01 reachable from the internet'. An assumed exposure has no path: say it is an "
+        "assumption. A step whose source is flows/N, published or rule was declared by the client, not seen.",
         [
             _p("asset", "The asset: its id from list_assets (host:web01.example.org), its host name or short name"),
             _RUN,
@@ -495,7 +496,7 @@ OPERATIONS: list[tuple[str, str, str, list[dict[str, Any]], str]] = [
         "with the assets each one leads to. Use it for 'what should we close first', 'which proxy carries the "
         "most exposure', 'where to act to cut the most ACT findings', 'what do our exposed assets have in "
         "common'. It never says a path is the only way in: it counts what the run observed. An asset whose "
-        "exposure is assumed has no path and is counted apart (assets_without_path). get_exposure_path "
+        "path is not known is counted apart (assets_without_path). get_exposure_path "
         "answers for one asset instead.",
         [
             _q(

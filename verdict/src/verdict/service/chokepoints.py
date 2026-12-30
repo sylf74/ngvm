@@ -90,7 +90,7 @@ def analyse(
         findings_total += weight
         path = list(asset.get("exposure_path") or [])
         if not path:
-            without_path += 1  # an assumed exposure: nothing observed leads to it, nothing to cut
+            without_path += 1  # nothing seen or declared leads to it: nothing to cut
             continue
         for index, step in enumerate(path):
             node = nodes.setdefault(

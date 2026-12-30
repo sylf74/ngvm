@@ -24,7 +24,8 @@ is kept as its proof (`Asset.exposure_path`):
 Precedence: what is observed comes first. The external scan and a machine seen off the premises
 raise the exposure whatever was declared; an exposure declared for the asset (profile, CMDB, rule)
 comes before what the graph derives from declared zones and flows; the graph replaces only an
-assumed value. A declaration the observations contradict stays, with its state in `checks` and a gap.
+assumed value. Such an exposure keeps its value and takes the way known to the asset that agrees with it
+(v0.39.1). A declaration the observations contradict stays, with its state in `checks` and a gap.
 """
 
 from __future__ import annotations
@@ -617,6 +618,80 @@ def _inbound_flow(profile: ClientProfile, zone: Attribute | None) -> int | None:
     )
 
 
+def said_by(source: str) -> bool:
+    """Whether the source of a step is a declaration (a flow, `published`, a rule), not a sighting."""
+    return source.startswith("flows/") or source in ("published", "rule", "declared", "cmdb")
+
+
+def _published_as(profile: ClientProfile, asset: Asset) -> tuple[str, str] | None:
+    """(endpoint, name of the asset in front, "" when it is this one) of the `published` entry that names
+    this asset, itself or under `behind`."""
+    ids = asset.identifiers
+    names = {str(n).lower() for n in (asset.id, asset.name, ids.get("hostname"), ids.get("fqdn")) if n}
+    names |= {n.split(".", 1)[0] for n in names if not n.replace(".", "").isdigit()}
+    for p in profile.published:
+        if p.asset.lower() in names:
+            return p.endpoint, ""
+    for p in profile.published:
+        if any(b.lower() in names for b in p.behind):
+            return p.endpoint, p.asset
+    return None
+
+
+def _supporting_path(
+    graph: AssetGraph, profile: ClientProfile, zones: Zones, a: Asset, value: str
+) -> list[dict[str, str]]:
+    """The way to an asset whose exposure the client said (a rule, the CMDB, the profile), v0.39.1: what the
+    run saw or the client declared that agrees with the value. The value is never changed here, and a way
+    that would say another value is not drawn; [] when nothing known leads to the asset."""
+    zone = a.attributes.get("zone")
+    zid = f"zone:{zone.value}" if zone is not None else ""
+    if value == "open":
+        entry = _published_as(profile, a)
+        if entry is not None:
+            endpoint, front = entry
+            way = [_step(graph, INTERNET), {"node": f"endpoint:{endpoint}", "kind": "endpoint", "label": endpoint,
+                                            "via": "publishes", "source": "published"}]  # fmt: skip
+            if front:
+                wanted, short = front.lower(), front.lower().split(".", 1)[0]
+                hosts = [n for n in graph.nodes.values() if n.kind in ("host", "declared")]
+                node = next((n for n in hosts if wanted in (n.id.lower(), n.label.lower())), None) or next(
+                    (n for n in hosts if n.label.lower().split(".", 1)[0] == short), None
+                )
+                step = {"node": f"declared:{front}", "kind": "declared", "label": front}
+                way.append({**(_step(graph, node.id) if node else step), "via": "publishes", "source": "published"})
+            return [*way, _step(graph, a.id, "routes_to" if front else "publishes", "published")]
+        if zone is not None and _open_zone(zones, zone):
+            return [
+                _step(graph, INTERNET),
+                _step(graph, zid, "member_of"),
+                _step(graph, a.id, "member_of", zone.source),
+            ]
+        flow = _internet_flow(profile, zone, a)
+        if flow is not None:
+            i, port = flow
+            way = [_step(graph, INTERNET), _step(graph, zid, "flow", f"flows/{i}")]
+            sid = f"service:{a.id}:{port}"
+            if port and sid in graph.nodes:
+                return [*way, _step(graph, sid, "reaches"), _step(graph, a.id, "listens")]
+            return [*way, _step(graph, a.id, "member_of")]
+        return []
+    if value != "controlled":
+        return []
+    reach = [s for s in _network_services(a) if s.get("from_zone") and s["from_zone"] != INTERNET]
+    if reach:
+        s = reach[0]
+        return [_step(graph, f"zone:{s['from_zone']}"),
+                _step(graph, f"service:{a.id}:{s['port']}", "reaches", s["source"], s["seen"]),
+                _step(graph, a.id, "listens")]  # fmt: skip
+    inbound = _inbound_flow(profile, zone)
+    if inbound is not None:
+        fl = profile.flows[inbound]
+        return [_step(graph, f"zone:{fl.source}"), _step(graph, zid, "flow", f"flows/{inbound}"),
+                _step(graph, a.id, "member_of", zone.source if zone else "")]  # fmt: skip
+    return []
+
+
 def _exposure(
     graph: AssetGraph,
     profile: ClientProfile,
@@ -729,6 +804,8 @@ def _exposure(
         if declared:
             state = "confirmed" if (current.value == "controlled" and (reach or listening)) else "unverified"
             out["check"] = _check(a, current, state, "")
+        # v0.39.1: the value stands, and what is known of the way to the asset is kept with it
+        out["path"] = _supporting_path(graph, profile, zones, a, current.value)
         return out, None
 
     # 4. Assumed: the graph decides when it can.

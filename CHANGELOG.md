@@ -28,6 +28,10 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 - **Grafana's sign-in set up by the job**: with `NGVM_DEV_IDP_PORTAL=true` in one tenant, `deploy-k8s` copies the
   client's secret and the CA into the portal's namespace and turns the sign-in on in its release; both were done by
   hand. A portal that cannot be set up is a warning (`docs/dev-idp.md` §5).
+- **An exposure set by a rule, the CMDB or the profile now has its path.** The value was kept without the way to the
+  asset, so a tenant that describes its machines by rules had almost no exposure path, and the page said "assumed".
+  The value never changes; the way that agrees with it is drawn from what was seen or declared (`published`, open
+  zones, `flows`), and each step says which of the two. Without one, the page says what is missing, often the zone.
 - **`published` looks at the port.** On one public address, what the external scan finds on 443 goes to the asset of
   the entry `…:443`, on another port to the entry of that port, or to the entry without a port; else it is a host on
   the internet nobody published (gap `unlisted`). Before, the first entry of the address took everything.
@@ -43,7 +47,8 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
   lists it prints at the end: a `WARN` line instead.
 - **The next scans of a collector installed with `--instance`** are reported (its list of timers was always empty).
 
-**Upgrade:** `ref` and `NGVM_REF` to `v0.39.1`. A tenant whose `published` names a port: look at the exposure gaps of the
+**Upgrade:** `ref` and `NGVM_REF` to `v0.39.1`. A host no source gives an address of (Trivy alone, say) has no zone, so no
+path: a rule that sets its `zone` places it. A tenant whose `published` names a port: look at the exposure gaps of the
 next run, an open port no entry names shows there. The tenant with `NGVM_DEV_IDP_PORTAL=true` brings the portal to v0.39.1. A collector
 installed with `--instance`: its image to `v0.39.1` too (`docs/collectors.md` §4).
 

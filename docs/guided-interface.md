@@ -39,7 +39,7 @@ At the last step:
 The list is read again every few seconds: a CVE leaves it when the dispatch service has sent its tickets.
 
 At **where it touches you**, each asset shows how it is reached as a line of steps (the internet, what was
-crossed, the asset; "reach assumed, not seen" when nothing proves it), how many attack paths it is on, whether
+crossed, the asset; "no known path" when nothing seen or declared shows it), how many attack paths it is on, whether
 it is a chokepoint, and **See the paths** (`/paths?asset=`).
 
 ## 3. The paths (`/paths`, v0.37.0)

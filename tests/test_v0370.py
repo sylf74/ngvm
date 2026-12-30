@@ -105,7 +105,7 @@ def test_paths_pages(lang):
     assert "https on 443" in svgs[0] and "censys" in svgs[0]
     assert "download=kill-0" in html and "class=on aria-current=page" in html
     html = t.paths_page(WHO, {"asset": "gw-03"})[1].decode()
-    assert ("assumed, not proved" if lang == "en" else "supposée, pas prouvée") in html and not _svgs(html)
+    assert ("the client said this" if lang == "en" else "le client a fixé cette") in html and not _svgs(html)
     html = t.paths_page(WHO, {"target": "db-02"})[1].decode()
     assert len(_svgs(html)) == 3
     html = t.paths_page(WHO, {"asset": "nowhere"})[1].decode()
@@ -130,7 +130,7 @@ def test_paths_download_and_journal():
 def test_guided_review_draws_reach():
     t = tools(Demo("fr"))
     html = t.review_page(WHO, {"cve": "CVE-2026-0001", "step": "2"})
-    assert "class='chain'" in html and "accès supposé, non vu" in html
+    assert "class='chain'" in html and "aucun chemin connu" in html
     assert "/paths?asset=host%3Agw-01.example.org" in html and "coupe 7 chemins" in html
     today = t.home_page(WHO)
     assert "/paths?asset=host%3Agw-01.example.org" in today and "/exposure?asset=" not in today
