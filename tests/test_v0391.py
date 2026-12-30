@@ -1,11 +1,13 @@
 """v0.39.1: the run page says when the next daily run starts; the image scan trusts a private registry's CA."""
 
+import json
 import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
 
+from detect.agent import read_timers
 from verdict.service import supervision
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,3 +62,11 @@ def test_a_list_that_fails_after_the_deployment_is_a_warning(tmp_path) -> None:
            "WATCH": "", "SIGNIN": "", "DATABASE": "x", "DISPATCH": "", "DEVIDP": "x"}  # fmt: skip
     run = subprocess.run(["sh", "-euc", after], env=env, check=False, capture_output=True, text=True)
     assert run.returncode == 0 and run.stdout.count("WARN the release is deployed") == 4
+
+
+def test_the_timers_of_a_named_instance_are_reported(tmp_path) -> None:
+    """One VM, several tenants (`--instance`): units ngvm-collector-<instance>@<connector>.timer."""
+    timers = [{"unit": f"{u}.timer", "next": 0, "last": 0} for u in
+              ("ngvm-collector@lan-ssh", "ngvm-collector-acme@cbw", "ngvm-collector-acme-poll", "x@y")]  # fmt: skip
+    (tmp_path / "t.json").write_text(json.dumps(timers))
+    assert [t["connector"] for t in read_timers(tmp_path / "t.json")] == ["lan-ssh", "cbw"]

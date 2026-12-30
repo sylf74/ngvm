@@ -15,8 +15,10 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
   asked for up to five times more, and only those needed.
 - **`deploy-k8s` no longer ends failed after a successful deployment** because the cluster did not answer one of the
   lists it prints at the end: a `WARN` line instead.
+- **The next scans of a collector installed with `--instance`** are reported (its list of timers was always empty).
 
-**Upgrade:** `ref` and `NGVM_REF` to `v0.39.1`; nothing else on a tenant.
+**Upgrade:** `ref` and `NGVM_REF` to `v0.39.1`; nothing else on a tenant. A collector
+installed with `--instance`: its image to `v0.39.1` too (`docs/collectors.md` §4).
 
 ## v0.39.0 — 2026-12-29
 
