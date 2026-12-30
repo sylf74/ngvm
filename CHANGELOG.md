@@ -10,6 +10,8 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 - **An alert names its vendor, product and versions.** A source may title its publication with the CVE's id alone (Google
   Threat Intelligence does): the title of the sheet, the mail and the Teams card then said nothing else. They come from
   the CVE record, in front of such a title; the card has a line **Product** in every case, the versions included.
+- **From the internet, zone by zone**: a zone behind a published machine that no source saw (a reverse proxy) was drawn
+  one hop from the internet. It is entered from the zones its flows say.
 
 **Upgrade:** `ref` and `NGVM_REF` to `v0.39.3`. The alerts drafted before keep their title.
 
