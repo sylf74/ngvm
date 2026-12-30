@@ -12,6 +12,7 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
   the CVE record, in front of such a title; the card has a line **Product** in every case, the versions included.
 - **From the internet, zone by zone**: a zone behind a published machine that no source saw (a reverse proxy) was drawn
   one hop from the internet. It is entered from the zones its flows say.
+  The columns say **Reached directly**, **After 1 pivot**: they are not routers.
 
 **Upgrade:** `ref` and `NGVM_REF` to `v0.39.3`. The alerts drafted before keep their title.
 
