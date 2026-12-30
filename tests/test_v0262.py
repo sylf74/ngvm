@@ -200,7 +200,7 @@ def test_the_route_of_the_contract() -> None:
     assert route["post"]["security"] == [{"publishToken": []}]
     assert route["get"]["security"] == [{"readToken": []}]
     assert spec["components"]["schemas"]["ProgressStep"]["properties"]["state"]["enum"] == [
-        "running", "done", "partial", "failed",
+        "running", "done", "partial", "failed", "reused",
     ]  # fmt: skip
     server = (ROOT / "verdict/src/verdict/service/server.py").read_text()
     assert 'if rest == "progress"' in server

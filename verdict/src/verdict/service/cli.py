@@ -189,6 +189,7 @@ def cmd_tools(args: argparse.Namespace) -> int:
         audit=audit,
         actions=actions,
         review_url=args.review_url,
+        launcher=args.launcher,
         daily_schedule=args.daily_schedule,
         daily_timezone=args.daily_timezone,
         timezone=args.timezone,
@@ -347,6 +348,7 @@ def main(argv: list[str]) -> int:
     t.add_argument("--intel-url", default="", help="shared intelligence service, for the radar (v0.23.2)")
     t.add_argument("--intel-token-file", default="", help="the tenant's read token of the shared service")
     t.add_argument("--detect-url", default="", help="detection service, for the collectors (v0.23.9)")
+    t.add_argument("--launcher", action="store_true", help="a run can be asked from the pages (v0.39.2)")
     t.add_argument("--review-url", default="", help="review page, where a validator confirms the actions (v0.23.10)")
     t.add_argument("--remediation-url", default="", help="page that sends the tickets, for the guided review (v0.35.0)")
     t.add_argument("--profile", default="", help="client.yaml, for its section `reports` (v0.39.1)")

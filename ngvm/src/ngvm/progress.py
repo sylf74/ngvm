@@ -49,7 +49,9 @@ STEPS: dict[str, tuple[int, str]] = {
     "dispatch": (8, "dispatch"),
 }
 PILLARS = ("watch", "detection", "triage", "dispatch", "other")
-STATES = ("running", "done", "partial", "failed")
+STATES = ("running", "done", "partial", "failed", "reused")
+# v0.39.2: the steps a run started "from detect" does not run: it reuses what they left
+REUSED = ("collect", "via")
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 STEP_NAME = re.compile(r"^[a-z][a-z-]{0,31}$")
 MAX_WALK = 20000  # files counted at most under an output directory
@@ -153,6 +155,8 @@ def record(
         "version": __version__,
         "pod": pod or os.environ.get("HOSTNAME", ""),
     }
+    if os.environ.get("NGVM_RUN_BY"):  # v0.39.2: who asked for this run on the pages
+        out["asked_by"] = os.environ["NGVM_RUN_BY"][:120]
     if state == "running":
         out["started_at"] = moment
     else:
@@ -237,6 +241,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tenant", default="")
     parser.add_argument("--token-file", default="", help="the publish token of the decision service")
     parser.add_argument("--timeout-seconds", type=float, default=TIMEOUT)
+    parser.add_argument("--collected-file", default="/data/work/.collected", help="the run of the collection kept")
     parser.add_argument("--log", default="", help="the step's log (with end): its WARN lines and last line are kept")
     args = parser.parse_args(argv)
 
@@ -257,6 +262,9 @@ def main(argv: list[str] | None = None) -> int:
         said = summary(args.log)
         if said:
             entry["summary"] = said
+    if ending and args.code == 0 and args.step in REUSED and os.environ.get("NGVM_RUN_FROM") == "detect":
+        entry["state"] = "reused"
+        entry["collected_at"] = started_at(_secret(args.collected_file))
     folder = Path(args.dir)
     if ending:
         before = load(folder / f"{entry['order']:02d}-{entry['step']}.json") or {}

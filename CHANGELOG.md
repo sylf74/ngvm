@@ -5,6 +5,21 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.39.2 — 2026-12-30
+
+- **A run started from the pages.** From **The run**, a validator starts the whole run (**Run now**) or only its
+  decisions on the last collection (**Recompute**, for a change of `client.yaml` already deployed). The run says who
+  asked for it and, for a recompute, of when its collection is. Refused while a run is going on.
+- The pages hold no right on the cluster: they keep the request, and a pod of its own, the launcher, that nothing
+  reaches, makes the job from the daily run's CronJob (`docs/kubernetes.md`, The launcher of the runs).
+- **A killed run no longer holds the next ones for 6 hours.** A run says it is alive every 30 s: the lock of one that
+  no longer does is taken over after 15 minutes, or after one for a run asked from the page.
+- The page of an asset's exposure says the date of its run, and fits a phone.
+
+**Upgrade:** `ref` and `NGVM_REF` to `v0.39.2`. The job `deploy-k8s` adds the launcher when it may create a role in the
+namespace, and says so otherwise (`WARN no right to create a role`); `NGVM_RUN_BUTTONS: "false"` leaves it out. The
+first **Recompute** needs one whole run made with this version.
+
 ## v0.39.1 — 2026-12-30
 
 - **The step `triage` of a large tenant no longer exhausts its node.** On 184,000 findings it reached 9.7 GB while it

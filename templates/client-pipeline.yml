@@ -14,10 +14,10 @@
 #
 #     include:
 #       - project: vulnops/ngvm
-#         ref: v0.39.1
+#         ref: v0.39.2
 #         file: templates/client-pipeline.yml
 #     variables:
-#       NGVM_REF: v0.39.1        # same version as the include
+#       NGVM_REF: v0.39.2        # same version as the include
 #
 # Jobs:
 #   push to the default branch     validate (profile and targets)
@@ -42,6 +42,7 @@
 #   NGVM_WATCH_MEMORY     memory limit of a watch passage (default 2Gi, v0.26.0), NGVM_WATCH_DEADLINE its
 #                            seconds (default 1800); NGVM_INTEL_SIZE the volume of the shared service's cache
 #   NGVM_WATCH_MAX_MB     largest inventory the watch service accepts, in MB (default 50, v0.23.18)
+#   NGVM_RUN_BUTTONS      "false": no button on the pages to start a run (default true, v0.39.2)
 #   NGVM_TIMEZONE         the tenant's time zone (default Europe/Paris, v0.39.1): its schedules, the times shown
 #   NGVM_DATABASE         true: the tenant's PostgreSQL (CloudNativePG) for the services, instead of
 #                            their volumes; NGVM_DATABASE_SIZE, _STORAGE_CLASS, _INSTANCES (docs/kubernetes.md §5)
@@ -611,6 +612,17 @@ deploy-k8s:
         fi
         FILES="$FILES --set daily.timeZone=$NGVM_TIMEZONE --set chat.timezone=$NGVM_TIMEZONE"
       fi
+      # v0.39.2: the runs asked from the pages, for the validators. The launcher needs a role of its own in this
+      # namespace: without the right to give one, the tenant is deployed as before, without the buttons.
+      LAUNCHER=""
+      if [ "${NGVM_RUN_BUTTONS:-true}" = "true" ] && [ -n "$WATCH" ] && [ -n "$SIGNIN" ] && [ -n "${NGVM_ALERTS_HOST:-}" ]; then
+        MAY=yes
+        for r in serviceaccounts roles.rbac.authorization.k8s.io rolebindings.rbac.authorization.k8s.io; do
+          if ! kubectl -n "$NS" auth can-i create "$r" > /dev/null 2>&1; then MAY=no; fi
+        done
+        if [ "$MAY" = yes ]; then LAUNCHER="--set launcher.enabled=true"
+        else echo "WARN no right to create a role in $NS: no button to start a run on the pages (NGVM_RUN_BUTTONS)"; fi
+      fi
       helm upgrade --install ngvm .ngvm/deploy/charts/ngvm-tenant -n "$NS" \
         --set tenant="$(echo "$CI_PROJECT_NAME" | tr 'A-Z_' 'a-z-')" \
         --set image.registry="${NGVM_IMAGE_REGISTRY:-$CI_REGISTRY/$NGVM_PROJECT}" \
@@ -620,7 +632,7 @@ deploy-k8s:
         --set daily.activeDeadlineSeconds="${NGVM_K8S_DEADLINE:-21600}" \
         --set daily.suspend="${NGVM_K8S_SUSPEND:-false}" \
         --set watch.schedule="${NGVM_WATCH_SCHEDULE:-*/10 * * * *}" \
-        $LINKS $PULL $FILES $INTAKE $VERDICT $DATABASE $CHAT $WATCH $DEVIDP $SIGNIN $DISPATCH $INTEL $OUT -f "$ENVF"
+        $LINKS $PULL $FILES $INTAKE $VERDICT $DATABASE $CHAT $WATCH $DEVIDP $SIGNIN $LAUNCHER $DISPATCH $INTEL $OUT -f "$ENVF"
       # v0.39.1: the portal's Grafana signs in with this tenant's development Keycloak (docs/dev-idp.md §5)
       if [ -f "$K/dev-idp-portal-secret" ]; then
         PORTAL_CA="${NGVM_OIDC_CA:-}"

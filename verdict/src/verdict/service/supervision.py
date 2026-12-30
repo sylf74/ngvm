@@ -38,6 +38,7 @@ STATE_TEXT = {
     "partial": "partial",
     "failed": "failed",
     "waiting": "waiting",
+    "reused": "reused",
 }
 
 
@@ -49,6 +50,8 @@ def _step_card(step: dict[str, Any]) -> str:
     outputs = step.get("outputs") or {}
     if outputs.get("files") is not None:
         numbers.append(f"{outputs['files']} file(s), {size(outputs.get('bytes', 0))}")
+    if state == "reused" and step.get("collected_at"):  # v0.39.2
+        numbers = [f"of the run of {moment(step['collected_at'])}"]
     if state == "running" and step.get("started_at"):
         numbers.append(f"since {moment(step['started_at'])}")
     if state == "failed" and step.get("code") is not None:
@@ -276,7 +279,9 @@ def _agents(data: dict[str, Any]) -> str:
     )
 
 
-def page(data: dict[str, Any], review_url: str = "", triage: dict[str, Any] | None = None) -> str:
+def page(
+    data: dict[str, Any], review_url: str = "", triage: dict[str, Any] | None = None, launcher: bool = False
+) -> str:
     """The whole page, from what `Tools._progress_data` gathered; `triage` the SSVC tree the run's
     decisions walked and the time it took (v0.28.0)."""
     tenant = esc(data.get("tenant", ""))
@@ -285,10 +290,18 @@ def page(data: dict[str, Any], review_url: str = "", triage: dict[str, Any] | No
     state = run.get("state", "")
     after = (data.get("agents") or {}).get("next_daily_run")
     after = f"next daily run {moment(after)}" if after and after != "unknown" else ""
+    asked = next((s["asked_by"] for s in run.get("steps") or [] if s.get("asked_by")), "")  # v0.39.2
+    start = (  # at the end: the page is opened to see where the run is, not to start one
+        "<h2>Start a run</h2><p><a class='go' href='/start-run'>Run now, or recompute</a> "
+        "<span class='note'>for the validators; confirmed on the next page</span></p>"
+        if launcher
+        else ""
+    )
     head = (
         f"<b>NGVM run — {tenant}</b>"
         f"<span>{esc(STATE_TEXT.get(state, state) or 'no run reported yet')}"
         f"{' · run of ' + moment(run.get('run_started_at')) if run.get('run_started_at') else ''}"
+        f"{' · asked by ' + esc(asked) if asked else ''}"
         f"{' · ' + after if after else ''}"
         f" · times in {zone_label()} · this page refreshes every {REFRESH} s"
         "</span>"
@@ -312,6 +325,6 @@ def page(data: dict[str, Any], review_url: str = "", triage: dict[str, Any] | No
         f"<h2>The run, step by step</h2>{_chain(run)}{logs}"
         f"<h2>The four pillars</h2><div class='cards'>{cards}</div>"
         f"{triagepages.run_section(triage or {})}"
-        f"{_agents(data)}{link}"
+        f"{_agents(data)}{link}{start}"
     )
     return shell(f"NGVM run — {tenant}", head, body, footer, refresh=REFRESH, frame=data.get("frame"))

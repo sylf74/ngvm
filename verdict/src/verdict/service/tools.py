@@ -818,6 +818,7 @@ class Tools:
         audit: AuditLog | None = None,
         actions: ActionStore | None = None,
         review_url: str = "",
+        launcher: bool = False,
         daily_schedule: str = "",
         daily_timezone: str = "UTC",
         tools: frozenset[str] | None = None,
@@ -876,6 +877,7 @@ class Tools:
         self.audit = audit or AuditLog("tools")
         self.actions = actions  # v0.23.10: the requests prepared by the chat (with the database)
         self.review_url = review_url.rstrip("/")
+        self.launcher = launcher  # v0.39.2: the run page leads to the page that starts one
         self.daily_schedule, self.daily_timezone = daily_schedule, daily_timezone
         self.public_url = public_url.rstrip("/")
         self.export_ttl = export_ttl
@@ -1697,7 +1699,7 @@ class Tools:
         who = actor or "analyst (not forwarded)"
         self.audit.write(self.tenant, who, "user" if actor else "token", "page:run", "/run", {})
         data = {**self._progress_data(), "frame": self._frame("run", actor)}
-        return supervision.page(data, self.review_url, self._triage_graph({}))
+        return supervision.page(data, self.review_url, self._triage_graph({}), self.launcher)
 
     # -- the triage, decision by decision (v0.28.0) ---------------------------------------------------
     def _triage_graph(self, query: dict[str, str]) -> dict[str, Any]:

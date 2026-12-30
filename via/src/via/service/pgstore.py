@@ -138,6 +138,13 @@ CREATE TABLE via.passages (
         + rls("via.staged")
         + rls("via.passages"),
     ),
+    Migration(
+        4,  # v0.39.2: the runs asked from the pages
+        """
+CREATE TABLE via.run_requests (tenant text PRIMARY KEY, doc jsonb NOT NULL);
+"""
+        + rls("via.run_requests"),
+    ),
 ]
 
 
@@ -223,6 +230,25 @@ class PgWatchStore(WatchStore):
                     "ON CONFLICT (tenant, key) DO UPDATE SET state = EXCLUDED.state, doc = EXCLUDED.doc",
                     [(tenant, r.key, r.state, json.dumps(r.to_dict(), ensure_ascii=False)) for r in changed],
                 )
+        return out
+
+    # -- the runs asked from the pages (v0.39.2) -----------------------------------------------------
+    def run_requests(self, tenant: str) -> dict[str, Any]:
+        with self.db.tx(tenant) as conn:
+            row = conn.execute("SELECT doc FROM via.run_requests WHERE tenant = %s", (tenant,)).fetchone()
+        return row[0] if row else {}
+
+    def update_run_requests(self, tenant: str, change: Callable[[dict[str, Any]], T]) -> T:
+        with self.db.tx(tenant) as conn:
+            conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"via.run_requests:{tenant}",))
+            row = conn.execute("SELECT doc FROM via.run_requests WHERE tenant = %s", (tenant,)).fetchone()
+            doc = row[0] if row else {}
+            out = change(doc)
+            conn.execute(
+                "INSERT INTO via.run_requests (tenant, doc) VALUES (%s, %s) "
+                "ON CONFLICT (tenant) DO UPDATE SET doc = EXCLUDED.doc",
+                (tenant, json.dumps(doc, ensure_ascii=False)),
+            )
         return out
 
     # -- watch runs ------------------------------------------------------------------------------

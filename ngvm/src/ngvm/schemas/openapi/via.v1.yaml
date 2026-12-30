@@ -193,6 +193,46 @@ paths:
         "202": {description: Added, content: {application/json: {schema: {type: object}}}}
         "401": {$ref: "#/components/responses/Problem"}
         "422": {$ref: "#/components/responses/Problem"}
+  /v1/tenants/{tenant}/run-requests/poll:
+    post:
+      tags: [jobs]
+      operationId: pollRunRequest
+      summary: >-
+        The launcher (since v0.39.2) says the run it sees going on and how the last request went; the answer
+        is the run a validator asked for on the review page, or null
+      security:
+        - runToken: []
+      parameters:
+        - $ref: "#/components/parameters/tenant"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                running: {type: string, description: The pod of the run going on; empty when there is none}
+                result:
+                  type: object
+                  description: The request carried out (job) or not (error)
+                  properties: {id: {type: string}, job: {type: string}, error: {type: string}}
+      responses:
+        "202":
+          description: The request to carry out
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  request:
+                    type: [object, "null"]
+                    properties:
+                      id: {type: string}
+                      kind: {enum: [full, recompute]}
+                      by: {type: string}
+                      at: {type: string, format: date-time}
+        "401": {$ref: "#/components/responses/Problem"}
+        "422": {$ref: "#/components/responses/Problem"}
   /v1/tenants/{tenant}/applications:
     get:
       tags: [read]

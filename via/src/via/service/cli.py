@@ -108,6 +108,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 audit=audit,
                 actions=actions,
                 pages=args.pages,
+                launcher=args.launcher,
                 reports_url=_https(args.reports_url),
                 chat_url=_https(args.chat_url),
                 logo=args.logo if args.logo.startswith(LOGO_PATH) else "",
@@ -347,6 +348,18 @@ def cmd_push_inventory(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_launch_runs(args: argparse.Namespace) -> int:
+    from .launcher import Cluster, loop
+
+    client = _client(args)
+    print(f"{args.tenant}: launcher ready, {args.cronjob}, every {args.every} s", flush=True)
+    try:
+        loop(client, Cluster(), args.cronjob, max(5, args.every))
+    finally:
+        client.close()
+    return 0
+
+
 def _kept(client) -> str:
     """What the watch names in its alerts after a refused inventory (v0.23.19)."""
     try:
@@ -390,6 +403,7 @@ def main(argv: list[str]) -> int:
     s.add_argument("--review-readers", default="", help="groups that read the alerts, comma-separated")
     s.add_argument("--review-validators", default="", help="groups that also correct, validate and dismiss")
     s.add_argument("--pages", action="store_true", help="the tool server's pages answer on this host (v0.35.0)")
+    s.add_argument("--launcher", action="store_true", help="a run can be asked from the page (v0.39.2)")
     s.add_argument("--reports-url", default="", help="the dashboards, in the bar of the page (v0.35.0)")
     s.add_argument("--logo", default="", help="address of the client's logo on this host (v0.39.1)")
     s.add_argument("--timezone", default="UTC", help="the tenant's time zone, for the times shown (v0.39.1)")
@@ -427,5 +441,10 @@ def main(argv: list[str]) -> int:
     i.add_argument("--assets-dir", required=True, help="work/assets/<client>, written by verdict assets")
     i.add_argument("--triage", help="the run's triage.json: its decisions go with the inventory (v0.29.0)")
     i.set_defaults(func=cmd_push_inventory)
+    r = ss.add_parser("launch-runs", help="start the runs the validators ask for on the pages (v0.39.2)")
+    _common(r)
+    r.add_argument("--cronjob", required=True, help="the CronJob of the daily run")
+    r.add_argument("--every", type=int, default=10, help="seconds between two passes")
+    r.set_defaults(func=cmd_launch_runs)
     args = parser.parse_args(argv)
     return args.func(args)

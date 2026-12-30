@@ -46,6 +46,7 @@ from via.alert.i18n import name as language_name
 from via.alert.kinds import explain
 from via.alert.translate import text_hash
 
+from . import runs
 from .store import ALERT_ID, EDIT_MAX, LANG, STATUSES, WatchStore
 
 log = logging.getLogger("via.review")
@@ -100,6 +101,7 @@ table.list{border-collapse:collapse;width:100%;background:#fff}
 .actions form{display:inline-block;margin-right:8px}
 .box{background:#fff;border:1px solid #E4DCEB;padding:12px 16px;margin:12px 0}
 button{font:inherit;padding:6px 14px;border-radius:6px;border:1px solid var(--mauve);background:#fff;cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
 button.primary{background:var(--red);color:#fff;border-color:var(--red);font-weight:600}
 textarea{width:100%;min-height:480px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
 .note{color:#555;font-size:13px}.error{color:#8a1c14;font-weight:600}
@@ -142,7 +144,9 @@ class Review:
         chat_url: str = "",
         logo: str = "",
         timezone: str = "UTC",
+        launcher: bool = False,
     ):
+        self.launcher = launcher  # v0.39.2: a run can be asked from here (runs.py)
         self.logo = logo  # v0.39.1: the client's, served by the tool server on this host
         use_zone(timezone)
         # v0.35.0: the analysts' pages of the tool server on this host, the dashboards and the chat
@@ -295,7 +299,9 @@ class Review:
 
     # -- pages ---------------------------------------------------------------------------------
     def page(self, title: str, body: str, user: str) -> str:
-        current = {"Applications": "applications", "Actions": "actions"}.get(title, "intelligence")
+        current = {"Applications": "applications", "Actions": "actions", "Start a run": "run"}.get(
+            title, "intelligence"
+        )
         top = bar(
             Frame(
                 tenant=self.tenant, current=current, user=user, pages=self.pages, intelligence_url="/",
@@ -444,6 +450,64 @@ class Review:
         )
         err = f'<p class="error">{html.escape(error)}</p>' if error else ""
         return self.page("Actions", f"<h2>Actions</h2>{intro}{err}{listing}", user)
+
+    # -- a run asked from here (v0.39.2) ---------------------------------------------------------------
+    def ask_run(self, user: str, form: dict[str, list[str]], headers: Any) -> None:
+        """A validator asks for a run; the launcher takes it within seconds. Journaled with who."""
+        if not self.launcher:
+            raise Denied(HTTPStatus.NOT_FOUND, "No run can be started from here on this tenant.")
+        self.check_form(headers, user, "start-run", form)
+        kind = (form.get("kind") or [""])[0]
+        try:
+            asked = self.store.update_run_requests(self.tenant, lambda doc: runs.ask(doc, kind, user))
+        except runs.Refused as exc:
+            self.audit.write(self.tenant, user, "user", "run:asked", kind[:20], outcome="refused", detail=str(exc))
+            raise
+        log.info("run tenant=%s asked %s by=%s", self.tenant, kind, user)
+        self.audit.write(self.tenant, user, "user", "run:asked", asked["id"], {"kind": kind})
+
+    def run_page(self, user: str, validator: bool, error: str = "") -> str:
+        if not self.launcher:
+            raise Denied(HTTPStatus.NOT_FOUND, "No run can be started from here on this tenant.")
+        seen = runs.view(self.store.run_requests(self.tenant))
+        why = seen["why_not"] or ("" if validator else "Starting a run is for the validators.")
+        off = " disabled" if why else ""
+        tok = self.token(user, "start-run")
+
+        def choice(kind: str, label: str, title: str, text: str, cls: str = "") -> str:
+            return (
+                f"<div class='box'><b>{title}</b><p class='note'>{text}</p>"
+                '<form method="post" action="/start-run">'
+                f'<input type="hidden" name="token" value="{tok}"><input type="hidden" name="kind" value="{kind}">'
+                f"<button{cls}{off}>{label}</button></form></div>"
+            )
+
+        rows = "".join(
+            f"<tr><td>{html.escape(local(str(h.get('at', ''))))}</td><td>{html.escape(str(h.get('by', '')))}</td>"
+            f"<td>{'Run now' if h.get('kind') == runs.FULL else 'Recompute'}</td>"
+            f"<td>{html.escape(str(h.get('job') or 'not started: ' + str(h.get('error', ''))))}</td></tr>"
+            for h in seen["history"][:10]
+        )
+        history = (
+            f"<h2>Asked from here</h2><table class='list'><tr><th>When ({zone_label()})</th><th>Who</th><th>What</th>"
+            f"<th>Job</th></tr>{rows}</table>"
+            if rows
+            else ""
+        )
+        body = (
+            "<h1>Start a run</h1>"
+            + (f"<p class='error'>{html.escape(error)}</p>" if error else "")
+            + (f"<p class='banner warn'>{html.escape(why)}</p>" if why and why != error else "")
+            + choice(runs.FULL, "Run now", "The whole run", "Every step: the last data of the collectors, the "
+                     "vulnerability records, the decisions, the tickets.", ' class="primary"')
+            + choice(runs.RECOMPUTE, "Recompute", "The decisions only", "From the step detect, on the last collection "
+                     "kept: for a change of <code>client.yaml</code> already deployed (zones, rules, flows). "
+                     "It brings no newer scan; the run page says when that collection was made.")
+            + "<p class='note'>The daily run keeps its hour. A run publishes its decisions and its tickets like the "
+              "daily one.</p><p><a href='/run'>The run, step by step</a></p>"
+            + history
+        )  # fmt: skip
+        return self.page("Start a run", body, user)
 
     def list_page(self, user: str, status: str) -> str:
         items = self.store.alerts(self.tenant)
@@ -731,6 +795,23 @@ def make_handler(review: Review) -> type[BaseHTTPRequestHandler]:
                 return
             self._send(HTTPStatus.SEE_OTHER, location="/actions")
 
+        def _post_run(self, user: str, validator: bool) -> None:
+            if not validator:
+                raise Denied(HTTPStatus.FORBIDDEN, "Action for the validators only.")
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+            except ValueError as exc:
+                raise Denied(HTTPStatus.LENGTH_REQUIRED, "Form without a length.") from exc
+            if not 0 <= length <= 4096:
+                raise Denied(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "Form too long.")
+            form = parse_qs(self.rfile.read(length).decode("utf-8", "replace"), keep_blank_values=True)
+            try:
+                review.ask_run(user, form, self.headers)
+            except runs.Refused as exc:
+                self._send(HTTPStatus.CONFLICT, review.run_page(user, validator, str(exc)))
+                return
+            self._send(HTTPStatus.SEE_OTHER, location="/start-run")
+
         def _parts(self) -> tuple[list[str], dict[str, str]]:
             url = urlsplit(self.path)
             query = {k: v[0] for k, v in parse_qs(url.query).items()}
@@ -748,6 +829,8 @@ def make_handler(review: Review) -> type[BaseHTTPRequestHandler]:
                     self._send(HTTPStatus.OK, review.list_page(user, query.get("status", "todo")))
                 elif parts == ["actions"]:
                     self._send(HTTPStatus.OK, review.actions_page(user, validator))
+                elif parts == ["start-run"]:
+                    self._send(HTTPStatus.OK, review.run_page(user, validator))
                 elif parts == ["applications"]:
                     state = query.get("state", "proposed")
                     if state not in (*apps.STATES, "all"):
@@ -781,6 +864,9 @@ def make_handler(review: Review) -> type[BaseHTTPRequestHandler]:
                     return
                 if parts == ["actions"]:
                     self._post_action(user, validator)
+                    return
+                if parts == ["start-run"]:
+                    self._post_run(user, validator)
                     return
                 translation = len(parts) == 5 and parts[2] == "translations" and parts[4] == "edit"
                 simple = len(parts) == 3 and parts[2] in ("edit", "prepare", "validate", "dismiss")

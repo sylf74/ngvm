@@ -464,6 +464,18 @@ oidc:
   egress: []
   inCluster: false
 
+# The launcher (v0.39.2): starts the run a validator asks for on the review page (/start-run). The only pod
+# of the tenant with a right on the cluster: in this namespace, read the CronJob of the daily run, list the
+# pods, create a Job. It needs watch.review.enabled; nothing reaches it, it asks the watch service.
+launcher:
+  enabled: false
+  everySeconds: 10
+  # The Kubernetes API, for the NetworkPolicy: empty, any address on 443 and 6443.
+  apiCidrs: []
+  resources:
+    requests: {cpu: 10m, memory: 48Mi}
+    limits: {memory: 160Mi}
+
 daily:
   schedule: "45 5 * * *"
   timeZone: Europe/Paris
