@@ -19,10 +19,10 @@ from __future__ import annotations
 import html
 from typing import Any
 
-from ngvm.theme import BAR, FONTS, Frame, bar
+from ngvm.theme import BAR, FONTS, Frame, bar, local
 
 CSP = (
-    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; img-src 'none'; "
+    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; img-src 'self'; "
     "font-src 'self'; form-action 'self'"
 )
 STYLE = """
@@ -118,9 +118,9 @@ def size(nbytes: Any) -> str:
 
 
 def moment(value: Any) -> str:
-    """A moment as a page shows it: 2026-11-15 06:12 (UTC left out, the header says it)."""
-    text = esc(value)[:16]
-    return text.replace("T", " ") if text else "—"
+    """A moment as a page shows it, in the tenant's time zone (v0.39.1): 2026-11-15 06:12 (the header
+    says the zone)."""
+    return esc(local(value)) or "—"
 
 
 def day(value: Any) -> str:

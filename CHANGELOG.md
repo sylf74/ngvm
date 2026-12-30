@@ -7,8 +7,12 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 
 ## v0.39.1 — unreleased
 
-- **The run page says when the next daily run starts**, in its header: in UTC like the rest of the page, then by the
-  tenant's clock. It was at the bottom of the page, in the tenant's time under a header announcing UTC.
+- **The client's logo in the bar of the pages**, beside the tenant's name: a file `logo.png` in the tenant project, next
+  to `client.yaml` (a PNG, transparent or not, 100 kB at most; checked by the job `validate`).
+- **The pages show their times in the tenant's time zone**, said in their header with its offset, e.g. `Europe/Paris
+  (UTC+1)`: `NGVM_TIMEZONE`, `Europe/Paris` by default as before for the schedules. The documents exported keep UTC.
+- **The run page says when the next daily run starts**, in its header. It was at the bottom of the page, in the
+  tenant's time under a header announcing UTC.
 - **`image-scan` with a registry of a private CA** (Harbor): the CI/CD variable `NGVM_PUSH_CA` (type File) of the code
   project holds that CA (`docs/security.md` §3).
 - **A pipeline no longer fails on one refused download** (`502 Bad Gateway` of a proxy): the packages of the jobs are

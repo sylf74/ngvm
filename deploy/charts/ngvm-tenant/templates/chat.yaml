@@ -47,6 +47,9 @@ spec:
         {{- end }}
       annotations:
         checksum/digests: {{ $chat.toolsDigestsChecksum | quote }}
+        {{- if .Values.files.logo }}
+        checksum/logo: {{ .Values.files.logo | sha256sum | quote }}
+        {{- end }}
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -113,6 +116,9 @@ spec:
             - --daily-schedule={{ .Values.daily.schedule }}
             - --daily-timezone={{ .Values.daily.timeZone | default "UTC" }}
             - --timezone={{ $chat.timezone | default "Europe/Paris" }}
+            {{- if .Values.files.logo }}
+            - --logo=/logo/logo.png
+            {{- end }}
             - --port=8080
             {{- if $cp.enabled }}
             # v0.34.0: NGVM in Teams through Copilot Studio, on its own port (docs/copilot.md)
@@ -158,6 +164,11 @@ spec:
             - name: digests
               mountPath: /tools-secret
               readOnly: true
+            {{- if .Values.files.logo }}
+            - name: logo
+              mountPath: /logo
+              readOnly: true
+            {{- end }}
             {{- include "ngvm-tenant.dbMounts" . | nindent 12 }}
           {{- with $chat.tools.resources }}
           resources:
@@ -191,6 +202,11 @@ spec:
           secret:
             secretName: {{ $chat.toolsDigestsSecret }}
             defaultMode: 0440
+        {{- if .Values.files.logo }}
+        - name: logo
+          configMap:
+            name: {{ include "ngvm-tenant.name" . }}-logo
+        {{- end }}
         {{- include "ngvm-tenant.dbVolumes" . | nindent 8 }}
 ---
 apiVersion: v1

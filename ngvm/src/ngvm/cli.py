@@ -19,6 +19,7 @@ from ngvm import __version__ as ngvm_version
 
 from .config import env
 from .profile import ProfileError, load_profile
+from .theme import read_logo
 
 
 class _CiLoader(yaml.SafeLoader):
@@ -196,6 +197,13 @@ def main(argv: list[str] | None = None) -> int:
                 )
             for warning in profile.warnings:
                 print(f"WARN  {path}: {warning}")
+            logo = Path(path).with_name("logo.png")  # v0.39.1: beside the profile, in the bar of the pages
+            if logo.exists():
+                try:
+                    print(f"OK    {logo} ({len(read_logo(logo)) // 1000} kB)")
+                except ValueError as exc:
+                    failed += 1
+                    print(f"FAIL  {exc}", file=sys.stderr)
         except (ProfileError, OSError) as exc:
             failed += 1
             print(f"FAIL  {exc}", file=sys.stderr)

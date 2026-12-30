@@ -31,3 +31,15 @@ data:
   watch-sources.yaml: |
     {{- .Values.files.watchSources | nindent 4 }}
   {{- end }}
+{{- if .Values.files.logo }}
+---
+# The client's logo (v0.39.1), read by the tool server and shown in the bar of the pages.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "ngvm-tenant.name" . }}-logo
+  labels:
+    {{- include "ngvm-tenant.labels" . | nindent 4 }}
+binaryData:
+  logo.png: {{ .Values.files.logo | trim | quote }}
+{{- end }}

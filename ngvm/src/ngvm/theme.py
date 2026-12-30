@@ -10,8 +10,14 @@ are not served, the browser's own typeface takes their place.
 
 from __future__ import annotations
 
+import datetime as dt
+import hashlib
 import html
+import struct
 from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # Red and orange for what calls for a hand, purples for the rest.
 RED, RED_DARK, ORANGE, ORANGE_DARK = "#CF022B", "#A3001F", "#EF7D00", "#8F4700"
@@ -41,6 +47,8 @@ a{color:var(--plum)}a:hover{color:var(--red)}
 .bar nav a.on{color:#fff;background:rgba(255,255,255,.14);font-weight:600}
 .bar .who{display:flex;align-items:center;gap:12px;font-size:13px;color:#D9CCE6}
 .bar .who a{color:#D9CCE6}.bar .who b{color:#fff}
+.bar .client{display:inline-flex;background:#fff;border-radius:8px;padding:4px 8px}
+.bar .client img{display:block;height:26px;width:auto;max-width:150px;object-fit:contain}
 .bar .me{width:36px;height:36px;border-radius:50%;background:var(--orange);color:var(--night);font-weight:700;display:inline-flex;align-items:center;justify-content:center}
 @media(max-width:700px){.bar .in{padding:12px 16px}}
 """  # noqa: E501
@@ -56,6 +64,66 @@ NAV = {
            "run": "Le run", "reports": "Rapports", "chat": "Chat", "applications": "Applications",
            "actions": "Actions"},
 }  # fmt: skip
+
+
+LOGO_PATH = "/logo.png"  # the client's logo (v0.39.1), served by the tool server like the typefaces
+LOGO_MAX = 100_000  # bytes: it travels in a ConfigMap, and in Helm's own record of the release
+LOGO_SIDE = 2000  # pixels
+
+
+def read_logo(path: str | Path) -> bytes:
+    """The client's logo: a real PNG of a reasonable size, or ValueError in words an operator can act on."""
+    name = Path(path).name
+    data = Path(path).read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR" or len(data) < 33:
+        raise ValueError(f"{name}: not a PNG image (a file renamed .png is not one): export the logo as PNG")
+    if len(data) > LOGO_MAX:
+        raise ValueError(f"{name}: {len(data) // 1000} kB, {LOGO_MAX // 1000} kB at most (80 pixels high is enough)")
+    width, height = struct.unpack(">II", data[16:24])
+    if not 0 < width <= LOGO_SIDE or not 0 < height <= LOGO_SIDE:
+        raise ValueError(f"{name}: {width} x {height} pixels, {LOGO_SIDE} x {LOGO_SIDE} at most")
+    return data
+
+
+def logo_address(data: bytes) -> str:
+    """Its address on the pages, which changes with the file: a browser never shows the former one."""
+    return f"{LOGO_PATH}?v={hashlib.sha256(data).hexdigest()[:8]}" if data else ""
+
+
+# The time zone the pages of this process show their times in (v0.39.1): a service is one tenant's.
+_zone: dt.tzinfo = dt.UTC
+
+
+def use_zone(name: str) -> None:
+    """The tenant's time zone, set once when a service starts; an unknown name leaves UTC."""
+    global _zone
+    try:
+        _zone = ZoneInfo(name) if name and name != "UTC" else dt.UTC
+    except (ZoneInfoNotFoundError, ValueError):
+        _zone = dt.UTC
+
+
+def local(value: Any) -> str:
+    """A moment (ISO 8601; without an offset it is UTC) on the tenant's clock: 2026-11-15 07:12. A day
+    stays a day, and what is not a moment is shown as it is."""
+    text = str(value or "")
+    if len(text) <= 10:
+        return text
+    try:
+        at = dt.datetime.fromisoformat(text)
+    except ValueError:
+        return text[:16].replace("T", " ")
+    return f"{(at if at.tzinfo else at.replace(tzinfo=dt.UTC)).astimezone(_zone):%Y-%m-%d %H:%M}"
+
+
+def zone_label(now: dt.datetime | None = None) -> str:
+    """What the header of a page says of its times: `Europe/Paris (UTC+1)`, or `UTC`."""
+    offset = (now or dt.datetime.now(dt.UTC)).astimezone(_zone).utcoffset() or dt.timedelta()
+    if _zone is dt.UTC:
+        return "UTC"
+    minutes = int(offset.total_seconds() // 60)
+    hours, rest = divmod(abs(minutes), 60)
+    return f"{_zone} (UTC{'-' if minutes < 0 else '+'}{hours}{f':{rest:02d}' if rest else ''})"
 
 
 def initials(user: str) -> str:
@@ -75,6 +143,7 @@ class Frame:
     pages: bool = True  # the tool server's pages answer on this host
     intelligence_url: str = ""  # the review page of the alerts, "" when the tenant has none
     reports_url: str = ""
+    logo: str = ""  # the address of the client's logo on this host, "" without one (v0.39.1)
     chat_url: str = ""
     switch: list[tuple[str, str]] = field(default_factory=list)  # (language, address) of the same page
     extra: list[tuple[str, str]] = field(default_factory=list)  # (key of NAV, address)
@@ -109,7 +178,8 @@ def bar(frame: Frame) -> str:
     )
     me = initials(frame.user)
     who = (
-        (f"<span>Tenant <b>{e(frame.tenant)}</b></span>" if frame.tenant else "")
+        (f"<span class='client'><img src='{e(frame.logo)}' alt=''></span>" if frame.logo else "")
+        + (f"<span>{'' if frame.logo else 'Tenant '}<b>{e(frame.tenant)}</b></span>" if frame.tenant else "")
         + (f"<span>{switch}</span>" if switch else "")
         + (f"<span class='me' title='{e(frame.user)}'>{e(me)}</span>" if me else "")
     )

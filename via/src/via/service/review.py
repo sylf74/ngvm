@@ -37,7 +37,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 from ngvm import applications as apps
 from ngvm.actions import ActionError, ActionStore
 from ngvm.audit import AuditLog
-from ngvm.theme import BAR, FONTS, INTELLIGENCE, Frame, bar
+from ngvm.theme import BAR, FONTS, INTELLIGENCE, Frame, bar, local, use_zone, zone_label
 from via.alert import journal, mailhtml
 from via.alert.autosend import BY
 from via.alert.contacts import Contact, ContactsError, load_contacts
@@ -83,7 +83,7 @@ CAN_DISMISS = ("pending", "translating", "failed", "validated")
 CAN_EDIT = ("pending", "translating", "failed", "validated", "dismissed")
 CSP = (
     "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; "
-    "base-uri 'none'; img-src 'none'; font-src 'self'"
+    "base-uri 'none'; img-src 'self'; font-src 'self'"
 )
 STYLE = """
 main{max-width:1360px;margin:0 auto;padding:20px 40px 48px}
@@ -139,7 +139,11 @@ class Review:
         pages: bool = False,
         reports_url: str = "",
         chat_url: str = "",
+        logo: str = "",
+        timezone: str = "UTC",
     ):
+        self.logo = logo  # v0.39.1: the client's, served by the tool server on this host
+        use_zone(timezone)
         # v0.35.0: the analysts' pages of the tool server on this host, the dashboards and the chat
         self.pages, self.reports_url, self.chat_url = pages, reports_url, chat_url
         if len(key) < 32:
@@ -294,7 +298,7 @@ class Review:
         top = bar(
             Frame(
                 tenant=self.tenant, current=current, user=user, pages=self.pages, intelligence_url="/",
-                reports_url=self.reports_url, chat_url=self.chat_url,
+                reports_url=self.reports_url, chat_url=self.chat_url, logo=self.logo,
                 extra=[("applications", "/applications"), ("actions", "/actions")],
             )
         )  # fmt: skip
@@ -344,7 +348,7 @@ class Review:
             proposal = f"{html.escape(p.get('cpe') or 'no product')}<br><span class='note'>{why}</span>" if p else ""
             decided = (
                 f"{html.escape(r.cpe or 'rejected')}<br><span class='note'>{html.escape(r.decided_by)}"
-                f" {html.escape(r.decided_at[:16])} {html.escape(r.note)}</span>"
+                f" {html.escape(local(r.decided_at))} {html.escape(r.note)}</span>"
                 if r.decided_by
                 else ""
             )
@@ -423,10 +427,11 @@ class Review:
                     '<button name="decision" value="confirm" class="primary">Confirm</button>'
                     '<button name="decision" value="cancel">Cancel</button></form>'
                 )
-            decided = f"{html.escape(r['decided_by'])} {html.escape(r['decided_at'][:16])}" if r["decided_by"] else ""
+            decided = f"{html.escape(r['decided_by'])} {html.escape(local(r['decided_at']))}" if r["decided_by"] else ""
             lines.append(
                 f"<tr><td>{html.escape(r['id'])}</td><td>{html.escape(r['what'])}</td>"
-                f"<td>{html.escape(r['asked_by'])}<br><span class='note'>{html.escape(r['asked_at'][:16])}</span></td>"
+                f"<td>{html.escape(r['asked_by'])}<br>"
+                f"<span class='note'>{html.escape(local(r['asked_at']))}</span></td>"
                 f'<td><span class="badge {html.escape(r["state"])}">{html.escape(r["state"])}</span></td>'
                 f"<td>{decided}</td><td>{html.escape(r['detail'])}</td><td>{form}</td></tr>"
             )
@@ -482,7 +487,7 @@ class Review:
             return '<p class="banner warn">The vulnerability intelligence has not run yet for this tenant.</p>'
         last = state.get("last") or {}
         at = str(last.get("at") or state.get("saved_at") or "")
-        when = at[:16].replace("T", " ") + " UTC" if at else "unknown"
+        when = f"{local(at)} {zone_label()}" if at else "unknown"
         if last.get("outcome") == "skipped":
             text, cls = f"Last passage: {when}, skipped — {last.get('why', '')}.", "warn"
         elif last:
@@ -519,7 +524,7 @@ class Review:
         q = quote(aid, safe="")
         tok = self.token(user, aid)
         events = "".join(
-            f"<li>{html.escape(str(e.get('at', ''))[:16].replace('T', ' '))} — "
+            f"<li>{html.escape(local(e.get('at', '')))} — "
             f"{html.escape(EVENT_TEXT.get(e.get('event', ''), e.get('event', '')))}"
             f"{' (' + html.escape(language_name(e['language'])) + ')' if e.get('language') else ''}"
             f"{' by ' + html.escape(e['by']) if e.get('by') else ''}"

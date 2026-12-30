@@ -36,7 +36,7 @@ from ngvm.audit import AuditLog
 from ngvm.schedule import ScheduleError, next_run
 from ngvm.service import JsonHandler, Problem, TokenSet, moment
 from ngvm.service import serve as _serve
-from ngvm.theme import Frame
+from ngvm.theme import LOGO_PATH, Frame, logo_address, use_zone
 
 from . import exports, guided, pages, pathdraw, pathpages, supervision, triagepages
 from . import exposure as exposure_page
@@ -822,8 +822,11 @@ class Tools:
         tools: frozenset[str] | None = None,
         links: list[dict[str, str]] | None = None,
         remediation_url: str = "",
+        logo: bytes = b"",
     ):
         self.tenant = tenant
+        self.logo = logo  # v0.39.1: the client's, in the bar of the pages
+        use_zone(timezone)
         self.links = list(links or [])  # v0.28.0: the dashboards and the chat, on the central page
         self.timezone = timezone
         self.offered = tools  # v0.27.4, NGVM_CHAT_TOOLS: None offers every tool
@@ -1736,6 +1739,7 @@ class Tools:
         return Frame(
             tenant=self.tenant, current=current, user=actor, lang=lang, intelligence_url=self.review_url,
             reports_url=links.get("Grafana", ""), chat_url=links.get("Chat", ""), switch=list(switch),
+            logo=logo_address(self.logo),
         )  # fmt: skip
 
     def _open_tickets(self) -> dict[str, Any] | None:
@@ -2037,6 +2041,18 @@ def make_handler(tools: Tools) -> type[JsonHandler]:
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.end_headers()
                 self.wfile.write(body)
+                return
+            if url.path == LOGO_PATH:  # v0.39.1
+                if not tools.logo:
+                    self.send_problem(Problem(HTTPStatus.NOT_FOUND, "this tenant has no logo"))
+                    return
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(tools.logo)))
+                self.send_header("Cache-Control", "private, max-age=86400")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                self.wfile.write(tools.logo)
                 return
             if url.path in PAGE_PATHS:  # v0.26.2, v0.26.3, v0.28.0: the pages
                 ctype, attachment = "text/html; charset=utf-8", ""

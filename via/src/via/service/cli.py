@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 from ngvm.config import env
+from ngvm.theme import LOGO_PATH
 
 from .client import ServiceError, WatchClient
 
@@ -101,6 +102,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 pages=args.pages,
                 reports_url=_https(args.reports_url),
                 chat_url=_https(args.chat_url),
+                logo=args.logo if args.logo.startswith(LOGO_PATH) else "",
+                timezone=args.timezone,
             )
         except (OSError, ValueError) as exc:
             print(f"review page: {exc}", file=sys.stderr)
@@ -380,6 +383,8 @@ def main(argv: list[str]) -> int:
     s.add_argument("--review-validators", default="", help="groups that also correct, validate and dismiss")
     s.add_argument("--pages", action="store_true", help="the tool server's pages answer on this host (v0.35.0)")
     s.add_argument("--reports-url", default="", help="the dashboards, in the bar of the page (v0.35.0)")
+    s.add_argument("--logo", default="", help="address of the client's logo on this host (v0.39.1)")
+    s.add_argument("--timezone", default="UTC", help="the tenant's time zone, for the times shown (v0.39.1)")
     s.add_argument("--chat-url", default="", help="the chat, in the bar of the page (v0.35.0)")
     s.add_argument("--review-contacts", help="contacts.yaml: the recipients a validator chooses from, their language")
     s.add_argument("--review-profile", help="client.yaml: its alerts.recipients also receive (in English)")

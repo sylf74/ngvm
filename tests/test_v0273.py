@@ -247,7 +247,7 @@ def test_the_decision_service_says_its_own_version(tmp_path) -> None:
     assert ("verdict.example", f"/v1/tenants/{TENANT}/status") in asked
     page = tools.page("analyst@example.org")
     assert "Decision service" in page and "0.27.3" in page
-    assert "Last run made by" in page and "2026-11-17 05:00" in page
+    assert "Last run made by" in page and "2026-11-17 06:00" in page  # v0.39.1: on the tenant's clock
 
 
 def test_the_status_route_is_in_the_contract() -> None:

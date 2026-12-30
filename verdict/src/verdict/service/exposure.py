@@ -18,6 +18,8 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import quote
 
+from ngvm.theme import zone_label
+
 from .pages import CSP, Safe, badge, card, esc, kpi, moment, shell, warn
 
 __all__ = ["CSP", "page"]
@@ -363,7 +365,7 @@ def _asset_page(detail: dict[str, Any], tenant: str, gaps: list[dict[str, Any]])
     head = (
         f"<b>Exposure — {esc(detail.get('name') or asset)}</b>"
         f"<span>{badge(exposure or 'unknown', 'assumed' if assumed else exposure)}"
-        f" · {esc(WHY.get(exposure, ''))} · times in UTC"
+        f" · {esc(WHY.get(exposure, ''))} · times in {zone_label()}"
         " · <a href='/exposure'>all the assets</a></span>"
     )
     mine = [g for g in gaps if g.get("asset") == asset or (not g.get("asset") and g.get("kind") == "no-external-scan")]

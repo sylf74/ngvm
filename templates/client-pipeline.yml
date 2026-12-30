@@ -42,6 +42,7 @@
 #   NGVM_WATCH_MEMORY     memory limit of a watch passage (default 2Gi, v0.26.0), NGVM_WATCH_DEADLINE its
 #                            seconds (default 1800); NGVM_INTEL_SIZE the volume of the shared service's cache
 #   NGVM_WATCH_MAX_MB     largest inventory the watch service accepts, in MB (default 50, v0.23.18)
+#   NGVM_TIMEZONE         the tenant's time zone (default Europe/Paris, v0.39.1): its schedules, the times shown
 #   NGVM_DATABASE         true: the tenant's PostgreSQL (CloudNativePG) for the services, instead of
 #                            their volumes; NGVM_DATABASE_SIZE, _STORAGE_CLASS, _INSTANCES (docs/kubernetes.md §5)
 #   NGVM_CHAT_HOST        the analysts' chat on the decision service (Open WebUI); NGVM_CHAT_ALLOW,
@@ -597,6 +598,18 @@ deploy-k8s:
       if [ -f "$NGVM_TARGETS" ]; then FILES="$FILES --set-file files.targets=$NGVM_TARGETS"; fi
       if [ -f settings.yaml ]; then FILES="$FILES --set-file files.settings=settings.yaml"; fi
       if [ -f exceptions.yaml ]; then FILES="$FILES --set-file files.exceptions=exceptions.yaml"; fi
+      # v0.39.1: the client's logo in the bar of the pages (checked by the job validate); the tenant's
+      # time zone, one for its schedules and for the times its pages show.
+      if [ -f logo.png ]; then
+        LOGO_B64="$(mktemp)"; base64 < logo.png | tr -d '\n' > "$LOGO_B64"
+        FILES="$FILES --set-file files.logo=$LOGO_B64"
+      fi
+      if [ -n "${NGVM_TIMEZONE:-}" ]; then
+        if ! echo "$NGVM_TIMEZONE" | grep -qE '^[A-Za-z_]+(/[A-Za-z0-9_+-]+)*$'; then
+          echo "NGVM_TIMEZONE: a name such as Europe/Paris or UTC"; exit 1
+        fi
+        FILES="$FILES --set daily.timeZone=$NGVM_TIMEZONE --set chat.timezone=$NGVM_TIMEZONE"
+      fi
       helm upgrade --install ngvm .ngvm/deploy/charts/ngvm-tenant -n "$NS" \
         --set tenant="$(echo "$CI_PROJECT_NAME" | tr 'A-Z_' 'a-z-')" \
         --set image.registry="${NGVM_IMAGE_REGISTRY:-$CI_REGISTRY/$NGVM_PROJECT}" \
