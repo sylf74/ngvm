@@ -5,7 +5,7 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
-## v0.41.0 — unreleased
+## v0.41.0 — 2026-12-31
 
 - **The Teams card says how bad an alert is, and whether it is new.** CVE-2024-36971, exploited as a zero-day and in KEV,
   read "INFO, none of the urgent reasons (KEV...)", published today, for a CVE of 2024 whose references had been revised. The
@@ -32,6 +32,12 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 - **CVEs published in 24 h are counted apart from those only updated**: about 3,000 "new CVEs" a day were mostly old records changed.
 - **One deployment of a client at a time.** Two pushes close together deployed side by side; the older one could end last and put
   its version back.
+
+**Upgrade:** `ref` and `NGVM_REF` to `v0.41.0`, the tenant that deploys the shared intelligence service first (the vendor's
+solution and workaround come from it). Update the collectors too: they ask which kernel runs; until then the kernels are
+counted as before. A host updated and restarted loses the findings of its previous kernel at the next run; one updated with
+dnf and not restarted gets those of the kernel still running back. `NGVM_VERDICT_MEMORY`, if it was raised for a large run,
+can be lowered once a run was published.
 
 ## v0.40.0 — 2026-12-30
 
