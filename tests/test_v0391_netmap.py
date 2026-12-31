@@ -80,7 +80,9 @@ def test_the_drawing():
 
 def test_nothing_from_the_internet_is_said():
     assert "no flow from the internet" in netmap.block(netmap.build([], [("lan", 3)], "ACT"))
-    assert "lan (3 ACT)" in netmap.block(netmap.build([], [("lan", 3)], "ACT"))
+    assert "<b>lan</b><br><span class='note'>3 ACT · 1 asset</span>" in netmap.block(
+        netmap.build([], [("lan", 3)], "ACT")
+    )
     assert netmap.block({}) == ""  # a run made before v0.39.1
 
 
