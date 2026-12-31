@@ -13,6 +13,11 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
   and priority with its last change, what is new, the day of the CVE apart from the source's.
 - **An exploited vulnerability that is news is urgent.** KEV or Google Threat Intelligence alone gave 6 points of the 7 asked;
   GTI's zero-day tag was not read. The revision of an old CVE by one source stays an information.
+- **A decision starts with what the vulnerability is and what to do.** The page gave the CVE's id, then how it was decided; the
+  description was at the bottom and the fix to be looked for elsewhere. Two blocks come first: a few lines on the
+  vulnerability (CISA's words when it is in KEV, the CVE record's otherwise), then the versions to install, the command
+  when the packages say which, the restart a kernel needs, the vendor's solution and workaround, its advisories. NGVM
+  kept neither the solution nor the workaround of the CVE records. Nothing there is written by NGVM or by the LLM.
 
 ## v0.40.0 — 2026-12-30
 

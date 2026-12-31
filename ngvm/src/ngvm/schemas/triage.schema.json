@@ -302,6 +302,11 @@
     "exposure_gaps": {
       "type": "array"
     },
+    "remedies": {
+      "type": "object",
+      "description": "What the sources say of each CVE decided ACT or ATTEND and of its remedy (v0.41.0): name, summary, action (CISA KEV), solution, workaround, fixed_in (CVE record), links.",
+      "additionalProperties": {"type": "object"}
+    },
     "network": {
       "type": "array",
       "description": "The passages from the internet and between the zones (v0.39.1): from, to, ports, seen by the run or only declared."

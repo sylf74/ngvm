@@ -17,6 +17,7 @@ from ..explain import say_rule
 from ..explain import word as xword
 from ..policy import describe_escalation
 from .pages import Safe, badge, card, esc, kpi, shell, span, warn
+from .remedypages import in_short
 from .ssvcgraph import COLUMNS, path_of
 
 COL_W, BOX_W, HEIGHT, GAP, MIN_BOX, TOP = 168, 104, 300, 6, 24, 30
@@ -412,6 +413,7 @@ def _decision(d: dict[str, Any], graph: dict[str, Any]) -> str:
         f"{' ' + badge('for review', 'controlled') if d.get('needs_review') else ''}</h2>"
         f"<p class='note'>{esc(d.get('asset_description'))}</p>"
         + banner
+        + in_short(d)  # v0.41.0: what it is and what to do, before how it was decided
         + "<h3>Its path through the SSVC tree, over the run's</h3>"
         + svg(graph, path_of(d), link_level=False)
         + "<div class='cards'>"
@@ -436,7 +438,7 @@ def _decision(d: dict[str, Any], graph: dict[str, Any]) -> str:
         + _asset_attributes(d)
         + f"<h3>Rationale</h3><p>{esc(d.get('rationale'))}</p>"
         f"<p class='note'>{esc(d.get('rationale_source'))}</p>"
-        + (f"<h3>The CVE</h3><p class='note'>{esc(d.get('description'))}</p>" if d.get("description") else "")
+        + (f"<h3>The CVE, in full</h3><p class='note'>{esc(d.get('description'))}</p>" if d.get("description") else "")
     )
 
 
