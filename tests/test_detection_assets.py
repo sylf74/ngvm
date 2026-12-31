@@ -4,7 +4,18 @@ import subprocess
 import pytest
 import yaml
 
-from detect.collect import DNF, LISTENING, LOADED, PACKAGES, TRIVY_HOST, collect, load_targets, plan, ssh_command
+from detect.collect import (
+    DNF,
+    KERNEL,
+    LISTENING,
+    LOADED,
+    PACKAGES,
+    TRIVY_HOST,
+    collect,
+    load_targets,
+    plan,
+    ssh_command,
+)
 from detect.scanners import Target, load_dnf_file, load_trivy_file, parse_trivy
 from ngvm.config import Settings
 from ngvm.io import Detection, now
@@ -127,6 +138,8 @@ def test_collect_with_fake_ssh(tmp_path):
             return subprocess.CompletedProcess(cmd, 0, listed if host == "node00.lab.example" else "", "")
         if cmd[-1] == LOADED:  # the deleted libraries still in memory (v0.23.11): none here
             return subprocess.CompletedProcess(cmd, 0, "", "")
+        if cmd[-1] == KERNEL:  # the kernel running (v0.41.0)
+            return subprocess.CompletedProcess(cmd, 0, stdout="running\t5.14.0\n", stderr="")
         if cmd[-1] == LISTENING:  # the sockets listening (v0.24.0)
             return subprocess.CompletedProcess(cmd, 0, "tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\n", "")
         code, out = outputs[host]

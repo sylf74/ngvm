@@ -92,3 +92,9 @@ def test_the_two_blocks():
     assert "No source describes it yet" in bare and "No source read names a fix" in bare
     listed = in_short({"cve_id": CVE, "remedy": {"fixed_in": ["RT-100: 1.4"]}})
     assert "RT-100: 1.4" in listed and "from the CVE record" in listed
+
+
+def test_the_software_concerned_on_the_machine():
+    page = in_short({"cve_id": CVE, "match": {"product": "kernel-core"}, "affected_versions": ["5.14.0-687.el9"],
+                     "seen_by": {"trivy": "2099-01-02T01:00:00+00:00"}})  # fmt: skip
+    assert "<b>kernel-core</b>, installed 5.14.0-687.el9" in page and "seen by trivy on 2099-01-02" in page

@@ -48,10 +48,27 @@ def _link(url: str, label: str) -> str:
     return f"<a href='{esc(url)}' rel='noopener noreferrer' target='_blank'>{esc(label)}</a> <small>{esc(host)}</small>"
 
 
+def affected(d: dict[str, Any]) -> str:
+    """The software concerned on this machine: the packages the scanners named, the version installed, who saw it."""
+    match = d.get("match") or {}
+    names = [str(f).rsplit(" ", 1)[0] for f in d.get("fixes") or []] or [str(match.get("product") or "")]
+    names = sorted({n for n in names if n})
+    if not names:
+        return ""
+    versions = [str(v) for v in d.get("affected_versions") or [] if v]
+    said = f"<b>{esc(', '.join(names[:5]))}</b>" + (f" and {len(names) - 5} more" if len(names) > 5 else "")
+    said += f", installed {esc(', '.join(versions[:3]))}" if versions else ""
+    seen = d.get("seen_by") or {}
+    seen = {k: str(v)[:10] for k, v in seen.items()} if isinstance(seen, dict) else {}
+    by = ", ".join(f"{k} on {v}" for k, v in sorted(seen.items())[:4])
+    return f"<p>On this machine: {said}{f' <small>(seen by {esc(by)})</small>' if by else ''}</p>"
+
+
 def _what(d: dict[str, Any], known: dict[str, Any]) -> str:
     said = known.get("summary") or gist(d.get("description", ""))
     body = f"<p><b>{esc(known['name'])}</b></p>" if known.get("name") else ""
     body += f"<p>{esc(said)}</p>" if said else "<p class='note'>No source describes it yet.</p>"
+    body += affected(d)
     if d.get("kev_date_added"):
         body += f"<p class='note'>Exploited: in CISA KEV since {esc(str(d['kev_date_added'])[:10])}.</p>"
     cve = str(d.get("cve_id") or "")

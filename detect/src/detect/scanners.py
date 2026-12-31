@@ -23,6 +23,8 @@ from typing import Any
 from ngvm.io import Detection, now
 from ngvm.models import AssetObservation, Finding, FindingObservation, Match
 
+from .kernel import Running
+
 CVE_RE = re.compile(r"^CVE-\d{4}-\d{4,}$")
 
 
@@ -63,6 +65,7 @@ class _Builder:
         self.client_id, self.source, self.target, self.observed_at = client_id, source, target, observed_at
         self.findings: dict[str, Finding] = {}
         self.skipped: Counter[str] = Counter()
+        self.running: Running | None = None  # the host's kernel (v0.41.0), None when not read
 
     def add(
         self,
@@ -77,6 +80,9 @@ class _Builder:
     ) -> None:
         if not CVE_RE.match(vuln_id or ""):
             self.skipped[f"non-CVE id ({(vuln_id or '?').split('-')[0]})"] += 1
+            return
+        if self.running is not None and self.running.idle(package, installed):
+            self.skipped["kernel installed, not running"] += 1
             return
         obs = FindingObservation(
             source=self.source,
@@ -176,8 +182,12 @@ _DNF_LINE = re.compile(r"^(?P<id>\S+)\s+(?P<type>\S+)\s+(?P<nevra>\S+)\s*$")
 _NEVRA = re.compile(r"^(?P<name>.+)-(?P<version>[^-]+-[^-]+)\.(?P<arch>[^.]+)$")
 
 
-def parse_dnf_updateinfo(text: str, client_id: str, target: Target, observed_at: str | None = None) -> Detection:
+def parse_dnf_updateinfo(
+    text: str, client_id: str, target: Target, observed_at: str | None = None, running: Running | None = None
+) -> Detection:
     b = _Builder(client_id, "dnf-updateinfo", target, observed_at or now())
+    for cve, fixed in running.pending if running else ():  # v0.41.0: installed, but the host was not restarted
+        b.add(cve, "kernel-core", running.version, fixed, "restart", "", note="fix installed, restart needed")
     for raw in text.splitlines():
         line = raw.strip()
         if not line or line.lower().startswith(("last metadata", "updating", "security:")):
@@ -198,10 +208,12 @@ def target_from_path(path: str | Path, kind: str = "host") -> Target:
     return Target(name=Path(path).stem, kind=kind)
 
 
-def load_trivy_file(path: str | Path, client_id: str, target: Target | None = None) -> Detection:
+def load_trivy_file(
+    path: str | Path, client_id: str, target: Target | None = None, running: Running | None = None
+) -> Detection:
     target = target or target_from_path(path)
     if target.kind == "host":  # v0.29.5: a host's output read one vulnerability at a time
-        return stream_trivy(path, client_id, target)
+        return stream_trivy(path, client_id, target, running=running)
     data = json.loads(Path(path).read_text(encoding="utf-8"))  # an image: its libraries too
     return parse_trivy(data, client_id, target)
 
@@ -268,7 +280,13 @@ class _Stream:
                     raise
 
 
-def stream_trivy(path: str | Path, client_id: str, target: Target, observed_at: str | None = None) -> Detection:
+def stream_trivy(
+    path: str | Path,
+    client_id: str,
+    target: Target,
+    observed_at: str | None = None,
+    running: Running | None = None,
+) -> Detection:
     """parse_trivy for a host, in bounded memory: the header, then each vulnerability on its own."""
     head: dict[str, Any] = {}
     with open(path, encoding="utf-8") as handle:
@@ -287,6 +305,7 @@ def stream_trivy(path: str | Path, client_id: str, target: Target, observed_at: 
         if head.get("SchemaVersion") != 2:
             raise ValueError(f"unsupported Trivy JSON schema version {head.get('SchemaVersion')!r} (expected 2)")
         b = _Builder(client_id, "trivy", target, observed_at or head.get("CreatedAt") or now())
+        b.running = running
         os_info = (head.get("Metadata") or {}).get("OS") or {}
         os_name = " ".join(x for x in (os_info.get("Family"), os_info.get("Name")) if x) or None
         if os_name and os_info.get("EOSL"):
@@ -312,8 +331,11 @@ def stream_trivy(path: str | Path, client_id: str, target: Target, observed_at: 
     return b.detection(os_name)
 
 
-def load_dnf_file(path: str | Path, client_id: str, target: Target | None = None) -> Detection:
-    return parse_dnf_updateinfo(Path(path).read_text(encoding="utf-8"), client_id, target or target_from_path(path))
+def load_dnf_file(
+    path: str | Path, client_id: str, target: Target | None = None, running: Running | None = None
+) -> Detection:
+    text = Path(path).read_text(encoding="utf-8")
+    return parse_dnf_updateinfo(text, client_id, target or target_from_path(path), running=running)
 
 
 def merge(detections: list[Detection]) -> Detection:

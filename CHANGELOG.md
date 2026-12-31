@@ -18,6 +18,11 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
   vulnerability (CISA's words when it is in KEV, the CVE record's otherwise), then the versions to install, the command
   when the packages say which, the restart a kernel needs, the vendor's solution and workaround, its advisories. NGVM
   kept neither the solution nor the workaround of the CVE records. Nothing there is written by NGVM or by the LLM.
+  The software concerned on the machine, its version and who saw it are said there too.
+- **A kernel that no longer runs is no longer counted.** Rocky, RHEL, Debian and Ubuntu keep the previous kernels installed;
+  Trivy reads the packages, so a host updated and restarted kept every flaw of the old one, ACT included. The collection
+  asks which kernel runs. The other way round, a host updated with dnf but not restarted looked fixed: its CVEs stay
+  open until the restart, and the collector's journal says "restart needed".
 
 ## v0.40.0 — 2026-12-30
 
