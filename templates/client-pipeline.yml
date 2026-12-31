@@ -210,6 +210,9 @@ deploy-k8s:
   image: alpine:3.22
   tags: ["$NGVM_RUNNER_TAG"]
   needs: [validate]
+  # v0.41.0: one deployment of a client at a time. Two pushes close together deployed side by side, and
+  # the older one, ending last, put its version back.
+  resource_group: deploy
   rules:
     - if: $NGVM_JOB == "watch" || $A2VM_JOB == "watch" || $NGVM_JOB == "send" || $A2VM_JOB == "send"
       when: never

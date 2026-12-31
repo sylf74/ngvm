@@ -116,7 +116,8 @@ verdict:
     storageClass: ""
   # A run is held in memory once read (about 250 MiB for 30,000 decisions; since v0.38.6 its repeated
   # values are held once: about 600 MiB for 180,000), two runs at most; a push
-  # parses the whole run (about 5 times its JSON). 1Gi up to v0.23.17: a run of 28,000 decisions
+  # parsed the whole run (about 5 times its JSON) until v0.41.0, which reads it piece by piece (about
+  # 0.5 GB for 186,000 findings, JSON of 640 MB). 1Gi up to v0.23.17: a run of 28,000 decisions
   # stopped the service in the homelab. deploy-k8s sets the limit from NGVM_VERDICT_MEMORY (v0.23.18).
   resources:
     requests: {cpu: 50m, memory: 256Mi}

@@ -13,12 +13,12 @@ SLA state it carries, v0.21.0, and says where each step of the run is, v0.26.2) 
 from __future__ import annotations
 
 import datetime as dt
+import gzip
 import json
 import logging
 import re
 import threading
 import time
-import zlib
 from http import HTTPStatus
 from typing import Any
 from urllib.parse import parse_qsl, unquote, urlsplit
@@ -29,7 +29,7 @@ from ngvm.service import JsonHandler, Problem, TokenSet, release_memory, unexpec
 from ngvm.service import serve as _serve
 
 from .index import QueryError, RunIndex, changes, page
-from .shared import loads_shared
+from .shared import BadGzip, TooLarge, read_shared
 from .store import RunStore, parse_time
 
 log = logging.getLogger("verdict.serve")
@@ -96,19 +96,13 @@ class Service:
     def _push(
         self, tenant: str, key: str, body: bytes, gzipped: bool, now: dt.datetime, started: float
     ) -> dict[str, Any]:
-        received = body
-        if gzipped:
-            try:
-                d = zlib.decompressobj(wbits=31)
-                body = d.decompress(body, self.max_bytes + 1)
-            except zlib.error as exc:
-                raise Problem(HTTPStatus.BAD_REQUEST, f"invalid gzip body: {exc}") from exc
-            if len(body) <= self.max_bytes and (d.unused_data or not d.eof):
-                raise Problem(HTTPStatus.BAD_REQUEST, "invalid gzip body: one complete gzip stream expected")
-        if len(body) > self.max_bytes:
-            raise Problem(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, f"body larger than {self.max_bytes} bytes")
+        # v0.41.0: read piece by piece; the decompressed text is never held (its repeated values held once, v0.38.6)
         try:
-            document = loads_shared(body)  # v0.38.6: its repeated values held once
+            document, sha, size = read_shared(body, gzipped, self.max_bytes)
+        except TooLarge as exc:
+            raise Problem(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, f"body {exc}") from exc
+        except BadGzip as exc:
+            raise Problem(HTTPStatus.BAD_REQUEST, f"invalid gzip body: {exc}") from exc
         except ValueError as exc:
             raise Problem(HTTPStatus.BAD_REQUEST, "body is not JSON") from exc
         try:
@@ -123,14 +117,14 @@ class Service:
             raise Problem(HTTPStatus.UNPROCESSABLE_ENTITY, "generated_at is not a date") from exc
         if generated > now + FUTURE_TOLERANCE:
             raise Problem(HTTPStatus.UNPROCESSABLE_ENTITY, "generated_at is in the future")
-        receipt = self.store.put(tenant, body, document, key, now, received if gzipped else None)
+        receipt = self.store.put(tenant, body if gzipped else gzip.compress(body, 6), sha, document, key, now)
         log.info(
             "push tenant=%s run=%s rows=%d received=%d bytes document=%d bytes seconds=%.1f",
             tenant,
             receipt.id,
             receipt.rows,
-            len(received),
             len(body),
+            size,
             time.monotonic() - started,
         )
         return receipt.to_dict()
@@ -227,6 +221,16 @@ class Service:
                 idx = RunIndex(receipt.to_dict(), document)
                 self._indexes = {receipt.id: idx, **dict(list(self._indexes.items())[:1])}  # this one and one more
         return idx
+
+    def warm(self) -> None:
+        """Read the latest run before the first page asks for it (v0.41.0): on a large tenant that takes
+        longer than a page waits, and "The run" showed empty figures after each push or restart."""
+        try:
+            self.index()
+        except Problem:
+            pass  # no run received yet
+        except Exception:  # noqa: BLE001 - the first page will read it, and say what is wrong
+            log.exception("the latest run could not be read ahead")
 
     def _before(self, idx: RunIndex, since: str) -> str:
         """The run to compare with: `previous` (the run kept just before) or a run id."""
@@ -411,6 +415,7 @@ def make_handler(service: Service) -> type[JsonHandler]:
                 gzipped = self.headers.get("Content-Encoding", "").lower() == "gzip"
                 receipt = service.push(tenant, self.bearer(), self.headers.get("Idempotency-Key"), body, gzipped)
                 self.send_json(HTTPStatus.ACCEPTED, receipt)
+                threading.Thread(target=service.warm, name="warm", daemon=True).start()
             except Problem as p:
                 log.warning("push refused status=%d: %s", int(p.status), p.detail)
                 self.send_problem(p)
@@ -422,4 +427,5 @@ def make_handler(service: Service) -> type[JsonHandler]:
 
 
 def serve(service: Service, host: str = "0.0.0.0", port: int = 8080):  # noqa: S104, ANN201 - in a pod
+    threading.Thread(target=service.warm, name="warm", daemon=True).start()  # v0.41.0
     return _serve(make_handler(service), host, port)

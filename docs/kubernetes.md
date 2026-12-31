@@ -125,7 +125,7 @@ what is missing (`docs/tenants.md`). CI/CD variables of the tenant project (or o
 | `NGVM_IMAGE_REGISTRY` | Optional, default `<registry>/<code project path>`; another registry (Harbor, v0.23.4): `harbor.example.org/ngvm`, with `NGVM_REGISTRY`, `NGVM_REGISTRY_USER`, `NGVM_REGISTRY_PASSWORD` (a robot account allowed to pull) | Visible |
 | `NGVM_VERDICT_SERVICE` | Optional, `false` to deploy no decision service (default `true`, v0.14.0) | Visible |
 | `NGVM_WATCH_MAX_MB` | Optional, largest body the watch service accepts, in MB (default `50`, v0.23.18): the inventory, and each body of a passage. The step `inventory` of the daily run says the size of what it sends (assets, findings) and, on a refusal (413), to raise it; the service's memory limit (`watch.resources`, 512Mi) holds about 5 times this. Since v0.27.4 a passage's alert files go in batches of 8 MB: a passage is no longer refused for drafting many alerts (at most 20 times this in all) | Visible |
-| `NGVM_VERDICT_MEMORY` | Optional, memory limit of the decision service, e.g. `3Gi` (default `2Gi`, v0.23.18). A push parses the whole run, about 5 times its `triage.json`; when the daily run's step `publish` says the service closed the connection and the service shows a restart `OOMKilled`, raise it | Visible |
+| `NGVM_VERDICT_MEMORY` | Optional, memory limit of the decision service, e.g. `3Gi` (default `2Gi`, v0.23.18). Since v0.41.0 a run is read piece by piece: about 0.5 GB for 186,000 findings (2.5 GB before), so the default is enough and a higher value set for a large run can be removed; when the daily run's step `publish` says the service closed the connection and the service shows a restart `OOMKilled`, raise it | Visible |
 | `NGVM_K8S_DEADLINE` | Optional, seconds a daily run may take before Kubernetes stops it (default `21600`, 6 hours; v0.38.6). A run stopped there shows its job `Failed` with `DeadlineExceeded` and its page the step it was at | Visible |
 | `NGVM_VERDICT_MAX_MB` | Optional, largest run the decision service accepts, uncompressed, in MB (default `1024`, v0.38.6; 400 before). A `triage.json` above 20 MB is sent without its indentation, about a fifth smaller; a run refused as too large ends the step `publish` failed (`ERROR the decision service refused the run`). For about 200,000 findings: `NGVM_VERDICT_MEMORY=4Gi` | Visible |
 | `NGVM_ENGINE` | Optional (v0.39.0), `both`: the tenant's database decides each daily run beside the present engine and the differences are listed in the log of the step `triage`, in `engine.json` and in `verdict.engine_run` (§5.2). `files` (default): as before. Needs `NGVM_DATABASE=true` | Visible |
@@ -242,6 +242,8 @@ the first observation. Only the daily run and pods labelled `ngvm.io/verdict-rea
 Memory (v0.23.18): a push parses the whole run, about 5 times its `triage.json` (a run of 28,000
 decisions stopped the service at the 1Gi of v0.23.17, most likely its memory: `decision service unreachable: Server
 disconnected without sending a response`). The limit is 2Gi, `NGVM_VERDICT_MEMORY` to change it.
+Since v0.41.0 the run is read piece by piece, the decompressed text never held: on a generated run of
+186,000 findings (640 MB of JSON) the peak went from about 2,460 MB to about 520 MB.
 The step `publish` now says when the service closed the connection, with the size it sent; the
 service's log has a line `push tenant=… receiving=…` before it reads the run, and gives the memory
 back after. To see whether the service was stopped, and why:

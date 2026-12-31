@@ -23,6 +23,15 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
   Trivy reads the packages, so a host updated and restarted kept every flaw of the old one, ACT included. The collection
   asks which kernel runs. The other way round, a host updated with dnf but not restarted looked fixed: its CVEs stay
   open until the restart, and the collector's journal says "restart needed".
+- **The decision service needs about five times less memory on a large run.** It held the whole text of a run while reading
+  it, and was stopped at 4Gi (`OOMKilled`) on 187,000 findings. It reads the run piece by piece: about 520 MB at the peak instead of
+  2,460 MB on a generated run of 186,000 findings (640 MB of JSON).
+- **"The run" says why figures are missing.** Reading a large run took longer than the page waits (8 s): the block Triage showed
+  "nothing to show yet". The service now reads the latest run ahead, after a push and at its start, and a block without
+  figures gives the reason.
+- **CVEs published in 24 h are counted apart from those only updated**: about 3,000 "new CVEs" a day were mostly old records changed.
+- **One deployment of a client at a time.** Two pushes close together deployed side by side; the older one could end last and put
+  its version back.
 
 ## v0.40.0 — 2026-12-30
 
