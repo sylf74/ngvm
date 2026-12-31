@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 from typing import Any
 from urllib.parse import urlencode, urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -388,6 +389,10 @@ def due_text(due: Any, today: str, lang: str) -> str:
     return word(lang, "today_due" if n == 0 else "tomorrow") if n < 2 else word(lang, "in_days", n=n)
 
 
+# The packages built from the kernel's sources: `bpftool`, first by the alphabet, named a flaw of the kernel.
+KERNEL_PACKAGE = re.compile(r"(kernel(-\S+)?|linux-(image|modules|headers)\S*|bpftool|perf|python3-perf|rtla|rv) ")
+
+
 def subject(group: dict[str, Any]) -> str:
     """What the CVE is about, as a person says it: the product, with its vendor when the name alone says
     little; a product unknown, the package of a fix; else the CVE itself."""
@@ -396,6 +401,8 @@ def subject(group: dict[str, Any]) -> str:
     if not product:
         fixes = group.get("fixes") or []
         product = str(fixes[0]).rsplit(" ", 1)[0] if fixes else ""
+        if any(KERNEL_PACKAGE.match(str(f)) for f in fixes):
+            product = "Linux kernel"
     if not product:
         return str(group.get("cve") or "")
     if vendor and vendor.lower() not in product.lower() and len(product.split()) == 1:
