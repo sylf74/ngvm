@@ -56,7 +56,7 @@
 #                            NGVM_COPILOT_PROXY, NGVM_COPILOT_ALLOW... (docs/copilot.md)
 #   NGVM_OIDC_ISSUER, NGVM_OIDC_CLIENT_ID, NGVM_OIDC_CLIENT_SECRET (masked), NGVM_OIDC_READERS,
 #                            NGVM_OIDC_VALIDATORS, NGVM_OIDC_CA (File)...   sign-in of the analysts with
-#                            the tenant's identity provider; NGVM_ALERTS_HOST: the review page of the
+#                            the tenant's identity provider; NGVM_ALERTS_HOST: the pages, and the review of the
 #                            alerts (NGVM_RUN_MODE=kubernetes) (docs/sign-in.md)
 #   NGVM_GVM_USER, NGVM_GVM_PASSWORD (masked)   OpenVAS (GMP) account, when targets.yaml has
 #                            an openvas section; NGVM_GVM_CA, NGVM_GVM_CERT, NGVM_GVM_KEY

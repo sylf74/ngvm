@@ -214,6 +214,66 @@ spec:
                 name: {{ $name }}-review
                 port:
                   name: http
+{{- if $r.formerHost }}
+{{- /* v0.41.0: the address the pages had before: the links of the mails and the cards already sent. The
+redirection comes before the sign-in, which only accepts the address of today. */}}
+{{- if eq $r.formerHost $r.host }}{{ fail "watch.review.formerHost is the present host: leave it empty" }}{{ end }}
+{{- if not (has $ing.controller (list "traefik" "nginx")) }}{{ fail "watch.review.formerHost needs the ingress controller traefik or nginx" }}{{ end }}
+{{- if eq $ing.controller "traefik" }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ $name }}-review-former
+  labels:
+    {{- include "ngvm-tenant.labels" . | nindent 4 }}
+    app.kubernetes.io/component: review
+spec:
+  redirectRegex:
+    regex: "^https?://[^/]+/(.*)"
+    replacement: {{ printf "https://%s/${1}" $r.host | quote }}
+    permanent: false
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}-review-former
+  labels:
+    {{- include "ngvm-tenant.labels" . | nindent 4 }}
+    app.kubernetes.io/component: review
+  annotations:
+    {{- if eq $ing.controller "nginx" }}
+    nginx.ingress.kubernetes.io/temporal-redirect: {{ printf "https://%s/" $r.host | quote }}   # to Today
+    {{- else }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ printf "%s-%s-review-former@kubernetescrd" .Release.Namespace $name | quote }}
+    {{- end }}
+    {{- if $ing.clusterIssuer }}
+    cert-manager.io/cluster-issuer: {{ $ing.clusterIssuer | quote }}
+    {{- end }}
+spec:
+  {{- if $ing.className }}
+  ingressClassName: {{ $ing.className | quote }}
+  {{- end }}
+  tls:
+    - hosts: [{{ $r.formerHost | quote }}]
+      {{- if $ing.tlsSecret }}
+      secretName: {{ $ing.tlsSecret | quote }}
+      {{- else if $ing.clusterIssuer }}
+      secretName: {{ printf "%s-review-former-tls" $name | quote }}
+      {{- end }}
+  rules:
+    - host: {{ $r.formerHost | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $name }}-review
+                port:
+                  name: http
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment

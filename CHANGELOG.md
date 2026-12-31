@@ -32,12 +32,20 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 - **CVEs published in 24 h are counted apart from those only updated**: about 3,000 "new CVEs" a day were mostly old records changed.
 - **One deployment of a client at a time.** Two pushes close together deployed side by side; the older one could end last and put
   its version back.
+- **A visit starts on Today**, after NGVM's logo drawn for a second (once per browser session, no script, no movement for
+  who asked the system for none). The host alone led to the list of the alerts, which is now at `/alerts`. The link of a
+  mail or of a Teams card still opens its page at once.
+- **The address of the pages is `ngvm-<tenant>.<domain>`** by convention, not `alerts…`: `NGVM_ALERTS_HOST` still sets it, and
+  `NGVM_ALERTS_FORMER_HOST` redirects the address before to it.
+- **The link to the vulnerability intelligence from the pages of the run, the decisions and Today** named no host.
 
 **Upgrade:** `ref` and `NGVM_REF` to `v0.41.0`, the tenant that deploys the shared intelligence service first (the vendor's
 solution and workaround come from it). Update the collectors too: they ask which kernel runs; until then the kernels are
 counted as before. A host updated and restarted loses the findings of its previous kernel at the next run; one updated with
 dnf and not restarted gets those of the kernel still running back. `NGVM_VERDICT_MEMORY`, if it was raised for a large run,
-can be lowered once a run was published.
+can be lowered once a run was published. The new address is optional: a DNS name for `ngvm-<tenant>.<domain>`, then
+`NGVM_ALERTS_HOST` to it and `NGVM_ALERTS_FORMER_HOST` to the one before. The development Keycloak accepts the new address
+by itself; for a company's identity provider, add `https://<new host>/oauth2/callback` to the client's redirect URIs first.
 
 ## v0.40.0 — 2026-12-30
 

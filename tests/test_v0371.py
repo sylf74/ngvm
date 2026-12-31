@@ -198,7 +198,7 @@ def _write(tmp_path: Path, answers: dict) -> str:
 def _own_answers(_a: dict) -> dict[str, str]:
     return {
         "Tenant id": "dock", "Name shown": "Dock", "Path of this tenant": "acme/ngvm/clients/dock",
-        "Host of the review page": "alerts-dock.ngvm.example.org",
+        "Host of the analysts' pages": "alerts-dock.ngvm.example.org",
         "Host of the dev Keycloak": "idp-dock.ngvm.example.org",
         "Accounts, e-mail": "ana@example.org:validators", "How many collectors": "1",
         "Host of the push endpoint": "intake-dock.ngvm.example.org", "Addresses of the collectors": "192.0.2.10/32",
@@ -224,7 +224,7 @@ def test_a_new_tenant_is_asked_its_own_answers_even_with_a_default(tmp_path) -> 
     assert tenant.cmd_from(_write(tmp_path, a), str(tmp_path / "new"), read=_answering(_own_answers(a), asked),
                            write=said.append, discover=False) == 0  # fmt: skip
     questions = "\n".join(asked)
-    for q in ("Name shown", "Host of the review page", "Host of the push endpoint", "Collector 1: short name",
+    for q in ("Name shown", "Host of the analysts' pages", "Host of the push endpoint", "Collector 1: short name",
               "several tenants on this VM", "Collector 1: daily time", "): connectors"):  # fmt: skip
         assert q in questions, q
     # the instance is proposed, with why: the VM serves the tenant exported

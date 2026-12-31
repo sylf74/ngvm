@@ -63,7 +63,8 @@ Check with a member of each group: *Clients* > the client > *Client scopes* > *E
 | `NGVM_OIDC_CA` | Optional: the CA of the provider's certificate, when it is not public | File |
 | `NGVM_OIDC_EGRESS` | Optional: `cidr:port,...` of the provider, when the job cannot resolve its host | Visible |
 | `NGVM_OIDC_IN_CLUSTER` | Optional: `true` when the provider runs in the cluster behind its ingress controller | Visible |
-| `NGVM_ALERTS_HOST` | Host of the review page (with `NGVM_RUN_MODE: kubernetes`) | Visible |
+| `NGVM_ALERTS_HOST` | Host of the analysts' pages (with `NGVM_RUN_MODE: kubernetes`), `ngvm-<tenant>.<domain>` by convention since v0.41.0; the host alone opens **Today** | Visible |
+| `NGVM_ALERTS_FORMER_HOST` | Optional (v0.41.0), after a change of `NGVM_ALERTS_HOST`: the host before, redirected to the new one, so that the links of the mails and Teams cards already sent still open (the same page with Traefik, Today with nginx). Its DNS name must stay; remove the variable a few weeks later | Visible |
 | `NGVM_OIDC_REMEDIATORS` | Groups that may ask for remediation from a dashboard (v0.20.0, with `NGVM_DISPATCH_HOST`, `docs/dispatch.md`); their redirect URI `https://<dispatch host>/oauth2/callback` goes with the others of step 3 | Visible |
 | `NGVM_ALERTS_ALLOW` | Optional: the analysts' networks (CIDR) | Visible |
 

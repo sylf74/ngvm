@@ -349,7 +349,8 @@ watch:
   # validated alerts. Without it, the analysts' mail links to a prefilled GitLab pipeline.
   review:
     enabled: false
-    host: ""            # e.g. alerts-lab.apps.example.org
+    host: ""            # e.g. ngvm-lab.apps.example.org
+    formerHost: ""      # v0.41.0: the address before a change; it redirects to `host` (traefik: the same page)
     proxy:
       image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.5
       cookieHours: 8    # analysts sign in again after

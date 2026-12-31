@@ -38,7 +38,7 @@ from ngvm.service import DATABASE_AWAY, JsonHandler, Problem, TokenSet, moment, 
 from ngvm.service import serve as _serve
 from ngvm.theme import LOGO_PATH, Frame, logo_address, use_zone
 
-from . import exports, guided, pages, pathdraw, pathpages, reportpages, supervision, triagepages
+from . import exports, guided, pages, pathdraw, pathpages, reportpages, splash, supervision, triagepages
 from . import exposure as exposure_page
 
 log = logging.getLogger("verdict.tools")
@@ -877,6 +877,8 @@ class Tools:
         self.audit = audit or AuditLog("tools")
         self.actions = actions  # v0.23.10: the requests prepared by the chat (with the database)
         self.review_url = review_url.rstrip("/")
+        # v0.41.0: the list of the alerts has its own address; the host alone leads to Today
+        self.alerts_url = f"{self.review_url}/alerts" if self.review_url else ""
         self.launcher = launcher  # v0.39.2: the run page leads to the page that starts one
         self.daily_schedule, self.daily_timezone = daily_schedule, daily_timezone
         self.public_url = public_url.rstrip("/")
@@ -1705,7 +1707,7 @@ class Tools:
         who = actor or "analyst (not forwarded)"
         self.audit.write(self.tenant, who, "user" if actor else "token", "page:run", "/run", {})
         data = {**self._progress_data(), "frame": self._frame("run", actor)}
-        return supervision.page(data, self.review_url, self._triage_graph({}), self.launcher)
+        return supervision.page(data, self.alerts_url, self._triage_graph({}), self.launcher)
 
     # -- the triage, decision by decision (v0.28.0) ---------------------------------------------------
     def _triage_graph(self, query: dict[str, str]) -> dict[str, Any]:
@@ -1752,7 +1754,7 @@ class Tools:
         """The bar of a page: the links this tenant has, and who reads."""
         links = {x["name"]: x["url"] for x in self.links}
         return Frame(
-            tenant=self.tenant, current=current, user=actor, lang=lang, intelligence_url=self.review_url,
+            tenant=self.tenant, current=current, user=actor, lang=lang, intelligence_url=self.alerts_url,
             reports_url=links.get("Grafana", ""), chat_url=links.get("Chat", ""), switch=list(switch),
             logo=logo_address(self.logo),
         )  # fmt: skip
@@ -1828,7 +1830,7 @@ class Tools:
         return {
             **data, "tenant": self.tenant, "lang": lang, "client_lang": client, "tz": tz, "timezone": self.timezone,
             "day": dt.datetime.now(tz).date(), "frame": self._frame(current, actor, lang, switch),
-            "urls": {"intelligence": self.review_url, "remediation": self.remediation_url},
+            "urls": {"intelligence": self.alerts_url, "remediation": self.remediation_url},
             "review": guided.href("/review", lang, client),
         }  # fmt: skip
 
@@ -2114,6 +2116,7 @@ def make_handler(tools: Tools) -> type[JsonHandler]:
                 return
             if url.path in PAGE_PATHS:  # v0.26.2, v0.26.3, v0.28.0: the pages
                 ctype, attachment, status = "text/html; charset=utf-8", "", HTTPStatus.OK
+                first = not splash.seen(self.headers.get("Cookie") or "")  # v0.41.0
                 try:
                     query = dict(parse_qsl(url.query))
                     if url.path.startswith("/paths"):  # v0.37.0
@@ -2122,6 +2125,8 @@ def make_handler(tools: Tools) -> type[JsonHandler]:
                         body = tools.page(self._analyst()).encode("utf-8")
                     elif url.path.startswith("/decision"):
                         body = tools.decision_page(self._analyst(), query).encode("utf-8")
+                    elif url.path.startswith("/home") and first:
+                        body = splash.page(query).encode("utf-8")
                     elif url.path.startswith("/home"):
                         body = tools.home_page(self._analyst(), query).encode("utf-8")
                     elif url.path.startswith("/reports"):  # v0.39.1
@@ -2154,6 +2159,8 @@ def make_handler(tools: Tools) -> type[JsonHandler]:
                 self.send_header("Content-Length", str(len(body)))
                 if attachment:
                     self.send_header("Content-Disposition", f'attachment; filename="{attachment}"')
+                if first:
+                    self.send_header("Set-Cookie", splash.SET_COOKIE)
                 self.send_header("Content-Security-Policy", pages.CSP)
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Content-Type-Options", "nosniff")
