@@ -78,6 +78,49 @@ def _md(text: str) -> str:
     return text.replace("**", "").replace("[", "(").replace("]", ")")
 
 
+NEWS = {"new": ("NEW", "good"), "updated": ("UPDATED", "warning")}
+
+
+def _badges(alert: dict[str, Any]) -> dict[str, Any] | None:
+    """v0.41.0: the first line of the card, in coloured blocks: NEW (green) or UPDATED (amber), then what is
+    known of the exploitation, in red: ZERO-DAY, EXPLOITED. None for an alert drafted before."""
+    known = alert.get("exploitation") or {}
+    tags = [NEWS[state]] if (state := (alert.get("news") or {}).get("state")) in NEWS else []
+    tags += [("ZERO-DAY", "attention")] if known.get("zero_day") else []
+    tags += [("EXPLOITED", "attention")] if known.get("exploited") else []
+    if not tags:
+        return None
+    columns = [
+        {"type": "Column", "width": "auto", "style": style,
+         "items": [{"type": "TextBlock", "text": text, "weight": "Bolder", "size": "Medium"}]}
+        for text, style in tags
+    ]  # fmt: skip
+    return {"type": "ColumnSet", "columns": columns}
+
+
+def _exploitation_facts(alert: dict[str, Any]) -> list[dict[str, str]]:
+    """The exploitation in words, GTI's own ratings beside it (analysts only: a licensed source)."""
+    known = alert.get("exploitation") or {}
+    if not known:
+        return []
+    if known.get("exploited"):
+        said = "exploited in the wild" + (", as a zero-day" if known.get("zero_day") else "")
+        said += f", since {known['since']}" if known.get("since") else ""
+        said += f" · in CISA KEV since {known['kev']}" if known.get("kev") else ""
+    else:
+        said = "none confirmed" + (", tagged zero-day" if known.get("zero_day") else "")
+    facts = [{"title": "Exploitation", "value": said}]
+    gti = known.get("gti") or {}
+    names = (("risk", "risk"), ("priority", "priority"), ("exploit", "exploit"))
+    rated = [f"{name} {gti[key]}" for key, name in names if gti.get(key)]
+    change = known.get("gti_change") or {}
+    if change.get("what"):
+        rated.append(f"last change {change.get('on', '')}: {_md(change['what'])}")
+    if rated:
+        facts.append({"title": "GTI", "value": " · ".join(rated)})
+    return facts
+
+
 def card(
     profile: Any,
     alert: dict[str, Any],
@@ -95,6 +138,11 @@ def card(
         {"title": "Why", "value": explain(alert)},  # v0.37.2: the level's reasons and the kind's rule
         {"title": "Tenant", "value": profile.id},
     ]
+    news = alert.get("news") or {}
+    if news.get("state") == "updated":
+        what = "; ".join(news.get("changed") or []) or "nothing on the exploitation: a source revised its sheet"
+        facts.insert(0, {"title": "What is new", "value": what[:400]})
+    facts[0:0] = _exploitation_facts(alert)
     if "products" in alert:  # v0.39.3; absent from an alert drafted before
         shown = alert["products"][:MAX_PRODUCTS]
         lines = [f"{p['name']}: {p['versions'] or 'versions not published'}" for p in shown]
@@ -104,7 +152,10 @@ def card(
     if alert.get("cves"):
         facts.append({"title": "CVE", "value": ", ".join(alert["cves"][:8])})
     if alert.get("published"):
-        facts.append({"title": "Published", "value": str(alert["published"])})
+        # v0.41.0: the day of the CVE apart from the source's: a CVE of 2024 read "Published" today
+        if news.get("published"):
+            facts.append({"title": "CVE published", "value": news["published"]})
+        facts.append({"title": "Source dated" if news else "Published", "value": str(alert["published"])})
     radar = alert.get("radar") or {}
     if radar:
         facts.append({"title": "Magnitude", "value": str(radar.get("score", ""))})
@@ -132,6 +183,9 @@ def card(
         {"type": "TextBlock", "text": f"Posted {posted(zone, now)}", "isSubtle": True, "size": "Small",
          "spacing": "Medium"}
     )  # fmt: skip
+    badges = _badges(alert)
+    if badges:
+        body.insert(0, badges)
     content: dict[str, Any] = {
         "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
         "type": "AdaptiveCard",
@@ -151,12 +205,13 @@ def client_card(profile: Any, alert: dict[str, Any], now: dt.datetime | None = N
     of the alert, without the tenant, the watch level, the review button nor how it was written."""
     payload = card(profile, alert, 1, 1, "", now)
     content = payload["attachments"][0]["content"]
-    head = content["body"][0]
+    blocks = [b for b in content["body"] if b["type"] != "ColumnSet"]  # after the badges (v0.41.0)
+    head, facts_block = blocks[0], blocks[2]
     head["text"] = f"{KIND_NAMES[_kind(alert)].upper()} — {SERVICE}"
-    facts = content["body"][2]["facts"]
-    content["body"][2]["facts"] = [f for f in facts if f["title"] not in ("Level", "Tenant", "Magnitude")]
+    left_out = ("Level", "Tenant", "Magnitude", "GTI")
+    facts_block["facts"] = [f for f in facts_block["facts"] if f["title"] not in left_out]
     if alert.get("client_name"):
-        content["body"][2]["facts"].insert(1, {"title": "For", "value": str(alert["client_name"])})
+        facts_block["facts"].insert(1, {"title": "For", "value": str(alert["client_name"])})
     return payload
 
 
@@ -187,7 +242,11 @@ def digest_card(profile: Any, entries: list[dict[str, Any]], link: str, why: str
     lines = []
     for a in entries[:15]:
         kind = _kind(a)
-        lines.append(f"- **{KIND_NAMES[kind]}** {_md(PREFIX.sub('', str(a.get('title', a.get('id', '')))))[:160]}")
+        tag = NEWS.get((a.get("news") or {}).get("state", ""), ("", ""))[0]
+        mark = f"**{tag}** · " if tag else ""
+        lines.append(
+            f"- {mark}**{KIND_NAMES[kind]}** {_md(PREFIX.sub('', str(a.get('title', a.get('id', '')))))[:160]}"
+        )
     if len(entries) > 15:
         lines.append(f"- … (+{len(entries) - 15})")
     zone = next((a.get("timezone") for a in entries if a.get("timezone")), "UTC")

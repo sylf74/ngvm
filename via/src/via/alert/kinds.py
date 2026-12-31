@@ -172,6 +172,15 @@ def explain(entry: dict[str, Any]) -> str:
     level = str(entry.get("level", ""))
     if level == "urgent":
         said = f"level urgent: {'; '.join(reasons)}" if reasons else "level urgent"
+    elif reasons:  # v0.41.0: said "none of the urgent reasons" of a CVE in KEV
+        if (entry.get("news") or {}).get("state") == "updated":
+            how = "an update on a CVE known before, nothing new on its exploitation"
+        else:
+            score = (entry.get("radar") or {}).get("score")
+            how = (
+                f"magnitude {score}, under the urgent threshold" if score is not None else "not urgent for this client"
+            )
+        said = f"level {level or 'info'} ({how}), though: {'; '.join(reasons)}"
     else:
         none = "none of the urgent reasons (KEV, active exploitation, urgent source, PoC, open asset)"
         said = f"level {level or 'info'}: {none}"

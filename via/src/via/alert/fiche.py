@@ -511,7 +511,10 @@ def sources_of(alert: Alert, lang: str = "en") -> list[dict[str, str]]:
     seen = {e["url"] for e in out}
     if pub and pub.link:
         what = t(lang, "src.publication", source=pub.source or item.source, what=pub.ref or "")
-        out.append({"at": pub.published or item.published, "title": pub.ref or pub.title[:80], "url": pub.link,
+        if alert.radar:  # v0.41.0: the event's number is NGVM's, not the source's
+            what = t(lang, "src.reports", source=pub.source or item.source)
+        out.append({"at": pub.published or item.published,
+                    "title": (pub.title[:80] if alert.radar else "") or pub.ref or pub.title[:80], "url": pub.link,
                     "text": what})  # fmt: skip
         seen.add(pub.link)
         for a in pub.vendor_advisories[:4]:

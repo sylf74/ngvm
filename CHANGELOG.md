@@ -5,6 +5,15 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.41.0 — unreleased
+
+- **The Teams card says how bad an alert is, and whether it is new.** CVE-2024-36971, exploited as a zero-day and in KEV,
+  read "INFO, none of the urgent reasons (KEV...)", published today, for a CVE of 2024 whose references had been revised. The
+  card starts with coloured tags: NEW or UPDATED, ZERO-DAY, EXPLOITED; it says the exploitation and since when, GTI's risk
+  and priority with its last change, what is new, the day of the CVE apart from the source's.
+- **An exploited vulnerability that is news is urgent.** KEV or Google Threat Intelligence alone gave 6 points of the 7 asked;
+  GTI's zero-day tag was not read. The revision of an old CVE by one source stays an information.
+
 ## v0.40.0 — 2026-12-30
 
 - **A CVE a scanner found but without a vulnerability record is no longer left out** (DAT gap analysis, Q12). When its

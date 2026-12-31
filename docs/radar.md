@@ -49,6 +49,10 @@ again when it moves up a level, and once more when it gets its first CVE ids. A 
 on a pre-authentication RCE exploited in the wild is urgent on its own (1 + 3 + 2 + 1 + 1 = 8); a
 flaw that three research sites report is `info` (1 + 4).
 
+Two cases do not follow the points (v0.41.0). An exploitation confirmed by KEV or GTI is `urgent` when it is news:
+the CVE, its entry in KEV or its first exploitation is less than 30 days old (one source alone gave 6). One source
+revising the sheet of an older CVE, with nothing new on its exploitation, is `info` at most, whatever its points.
+
 Each passage logs the events followed and the best scores against the thresholds, so that a passage
 without alerts can be read: `radar: 12 events in 14 days, alert at 4 (urgent 7); best: 3 '…', …`.
 
