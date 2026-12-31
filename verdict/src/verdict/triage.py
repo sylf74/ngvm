@@ -59,6 +59,7 @@ from .explain import policy_snapshot
 from .llm_tasks import assess_ssvc_inputs
 from .policy import Policy, delivery_decision, epss_raises, escalate
 from .rationale import llm_rationale, template_rationale
+from .remedies import gather
 
 
 def scanner_metrics(findings: list[Finding]) -> dict[str, CvssMetric]:
@@ -447,6 +448,7 @@ class Triage:
             | (self.epss_held & missing.keys())
         )
         run.assets = [run_asset(a) for a in sorted(assets.values(), key=lambda a: a.id)]
+        run.remedies = gather(run.rows, records)  # v0.41.0
         phase = time.perf_counter()
         self._llm_rationales(run.rows)
         rationale_seconds = time.perf_counter() - phase

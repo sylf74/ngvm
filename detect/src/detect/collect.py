@@ -41,6 +41,7 @@ import yaml
 from ngvm.io import Detection
 
 from .hostcheck import TargetError, check_host, check_ssh_options, check_user, is_ip
+from .kernel import KERNEL, Running, parse_kernel
 from .openvas import GmpError, OpenvasConfig, parse_gmp_report, run_scan
 from .openvas import connect as gmp_connect
 from .scanners import Target, load_dnf_file, load_trivy_file, merge
@@ -334,7 +335,8 @@ def collect(
             continue
         try:
             loader = load_trivy_file if method == "trivy" else load_dnf_file
-            detection = loader(path, tf.client, target)
+            running = _running_kernel(tf, t, runner, log) if target.kind == "host" else None
+            detection = loader(path, tf.client, target, running=running)
         except (ValueError, KeyError) as exc:
             failed(where, f"unreadable output: {exc}", started, label)
             continue
@@ -344,6 +346,24 @@ def collect(
         by_source.setdefault(method, []).append(detection)
         done(label, detection, started)
     return [merge(ds) for ds in by_source.values()], errors
+
+
+def _running_kernel(tf: TargetsFile, t: HostTarget, runner, log) -> Running | None:  # noqa: ANN001
+    """The kernel the host runs (v0.41.0); a failure leaves every installed kernel counted, as before."""
+    try:
+        proc = runner(ssh_command(tf, t, KERNEL), capture_output=True, text=True, timeout=tf.timeout_seconds)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        log(f"WARN {t.host} [kernel]: {exc}")
+        return None
+    running = parse_kernel(proc.stdout or "") if proc.returncode == 0 else None
+    if running is None:
+        log(f"WARN {t.host} [kernel]: not read (exit {proc.returncode}: {_tail(proc.stderr or '', 200)})")
+    elif running.pending:
+        log(
+            f"WARN {t.host} [kernel]: {running.release} still running, {len(running.pending)} CVEs fixed by the "
+            "kernel installed: restart needed"
+        )
+    return running
 
 
 def _run_to_file(runner, cmd: list[str], path: Path, timeout: int):  # noqa: ANN001, ANN202

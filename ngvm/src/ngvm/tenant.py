@@ -366,7 +366,7 @@ def questionnaire(p: Prompter) -> dict[str, Any]:
           hint="the value of NGVM_K8S_CONTEXT of an existing tenant, e.g. acme/ngvm/k8s:ngvm; "
                "--like <tenant project> proposes it")  # fmt: skip
     p.ask("cluster.domain", "Suffix of the tenant's host names", "apps.example.org", check=is_host,
-          hint="not a domain to own: the end of detect-<tenant>.<suffix>, alerts-<tenant>.<suffix>…, resolved by "
+          hint="not a domain to own: the end of ngvm-<tenant>.<suffix>, intake-<tenant>.<suffix>…, resolved by "
                "the cluster's DNS or /etc/hosts; that of an existing tenant's NGVM_INTAKE_HOST")  # fmt: skip
     classes = p.facts.get("ingress_classes") or []
     found = f"found on the cluster: {', '.join(classes)}" if classes else "kubectl get ingressclass lists them"
@@ -412,7 +412,7 @@ def questionnaire(p: Prompter) -> dict[str, Any]:
 
     p.section("3. Analysts' sign-in")
     domain = p.out["cluster"]["domain"]
-    p.ask("hosts.alerts", "Host of the review page", f"alerts-{tid}.{domain}", check=is_host)
+    p.ask("hosts.alerts", "Host of the analysts' pages", f"ngvm-{tid}.{domain}", check=is_host)
     mode = p.ask("signin.mode", "Identity provider", "dev", choices=["dev", "oidc"])
     if mode == "dev":
         p.ask("hosts.idp", "Host of the dev Keycloak", f"idp-{tid}.{domain}", check=is_host)

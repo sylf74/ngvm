@@ -14,10 +14,10 @@
 #
 #     include:
 #       - project: vulnops/ngvm
-#         ref: v0.40.0
+#         ref: v0.41.0
 #         file: templates/client-pipeline.yml
 #     variables:
-#       NGVM_REF: v0.40.0        # same version as the include
+#       NGVM_REF: v0.41.0        # same version as the include
 #
 # Jobs:
 #   push to the default branch     validate (profile and targets)
@@ -56,7 +56,7 @@
 #                            NGVM_COPILOT_PROXY, NGVM_COPILOT_ALLOW... (docs/copilot.md)
 #   NGVM_OIDC_ISSUER, NGVM_OIDC_CLIENT_ID, NGVM_OIDC_CLIENT_SECRET (masked), NGVM_OIDC_READERS,
 #                            NGVM_OIDC_VALIDATORS, NGVM_OIDC_CA (File)...   sign-in of the analysts with
-#                            the tenant's identity provider; NGVM_ALERTS_HOST: the review page of the
+#                            the tenant's identity provider; NGVM_ALERTS_HOST: the pages, and the review of the
 #                            alerts (NGVM_RUN_MODE=kubernetes) (docs/sign-in.md)
 #   NGVM_GVM_USER, NGVM_GVM_PASSWORD (masked)   OpenVAS (GMP) account, when targets.yaml has
 #                            an openvas section; NGVM_GVM_CA, NGVM_GVM_CERT, NGVM_GVM_KEY
@@ -210,6 +210,9 @@ deploy-k8s:
   image: alpine:3.22
   tags: ["$NGVM_RUNNER_TAG"]
   needs: [validate]
+  # v0.41.0: one deployment of a client at a time. Two pushes close together deployed side by side, and
+  # the older one, ending last, put its version back.
+  resource_group: deploy
   rules:
     - if: $NGVM_JOB == "watch" || $A2VM_JOB == "watch" || $NGVM_JOB == "send" || $A2VM_JOB == "send"
       when: never

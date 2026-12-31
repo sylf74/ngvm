@@ -43,12 +43,25 @@ def _date(value: Any) -> str:
     return str(value or "")
 
 
+def _last_change(history: Any) -> dict[str, str]:
+    """The last entry of GTI's version history: {"on": day, "what": its notes}, {} without any (v0.41.0)."""
+    entries = [e for e in history or [] if isinstance(e, dict) and isinstance(e.get("date"), (int, float))]
+    if not entries:
+        return {}
+    last = max(entries, key=lambda e: e["date"])
+    notes = last.get("version_notes") or []
+    text = "; ".join(str(n) for n in (notes if isinstance(notes, list) else [notes]))
+    return {"on": _date(last["date"]), "what": " ".join(text.split())[:300]}
+
+
 def parse_gti(raw: dict[str, Any]) -> dict[str, Any]:
     """Flat view of a GTI vulnerability object (the `data` envelope or the object itself)."""
     obj = raw.get("data", raw)
     a = obj.get("attributes") or {}
     exploitation = a.get("exploitation") or {}
     rating = a.get("risk_rating") or ""
+    tags = {str(x) for x in a.get("tags") or []}
+    tags |= {str(x.get("value")) for x in a.get("tags_details") or [] if isinstance(x, dict)}
     view: dict[str, Any] = {
         "id": obj.get("id", ""),
         "url": UI_URL.format(id=obj.get("id", "")),
@@ -65,6 +78,11 @@ def parse_gti(raw: dict[str, Any]) -> dict[str, Any]:
         "available_mitigation": list(a.get("available_mitigation") or []),
         "cisa_known_exploited": a.get("cisa_known_exploited") or None,
         "last_modification_date": _date(a.get("last_modification_date")),
+        # v0.41.0: what the console shows first (exploited as a zero-day, in the wild, priority)
+        "zero_day": "was_zero_day" in tags,
+        "in_the_wild": "observed_in_the_wild" in tags,
+        "priority": str(a.get("priority") or "")[:10],
+        "last_change": _last_change(a.get("version_history")),
         # analysts only (licensed prose): never sent to the LLM or to clients
         "executive_summary": (a.get("executive_summary") or "")[:3000],
     }

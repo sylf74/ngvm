@@ -408,7 +408,8 @@ def _read_gti(sources: Sources, src: Source, state: State, now: dt.datetime) -> 
         cves = [view["cve"]] if view.get("cve") else []
         pub = Publication(ref=view["id"], kind="gti", title=view["title"], link=view["url"],
                           published=view.get("last_modification_date", ""), cves=cves, source=src.name)  # fmt: skip
-        facts = {k: view.get(k) for k in ("exploitation_state", "exploit_availability", "risk_rating")}
+        facts = {k: view.get(k) for k in ("exploitation_state", "exploit_availability", "risk_rating", "zero_day")}
+        facts["view"] = {k: v for k, v in view.items() if k != "executive_summary"}  # v0.41.0: never its prose
         out.append(
             Item(f"{src.id}:{view['id']}", src.id, view["title"], cves, pub.published, publication=pub,
                  source=src.name, category=src.category, facts=facts)

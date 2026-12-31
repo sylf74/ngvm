@@ -85,7 +85,8 @@ def _chain(run: dict[str, Any]) -> str:
 def _watch(p: dict[str, Any]) -> str:
     failing = p.get("failing_sources") or []
     rows: list[tuple[str, Any] | None] = [
-        ("New CVEs in 24 h", p.get("new_cves_24h")),
+        ("CVEs published in 24 h", p.get("new_cves_24h")),
+        ("published or updated in 24 h", p.get("changed_cves_24h")),  # v0.41.0: counted apart
         ("of which in KEV", p.get("new_cves_kev")),
         ("of which CVSS ≥ 9", p.get("new_cves_critical")),
         ("Alerts drafted in 24 h", p.get("alerts_last_24h")),
@@ -103,7 +104,7 @@ def _watch(p: dict[str, Any]) -> str:
         extra += f"<p class='note'>{esc(p['state'])}</p>"
     when = []
     if p.get("new_cves_since"):
-        when.append(f"new CVEs since {moment(p['new_cves_since'])} (24 h before this page)")
+        when.append(f"CVEs since {moment(p['new_cves_since'])} (24 h before this page)")
     when.append(f"last passage {moment(p.get('last_passage'))}" if p.get("last_passage") else "no passage yet")
     return _when(" · ".join(when)) + kpi(rows) + extra
 
@@ -183,7 +184,17 @@ def _detection(p: dict[str, Any]) -> str:
         when.append(f"collectors pushed from {moment(as_of['oldest_push'])} to {moment(as_of['newest_push'])}")
     if as_of.get("pushed_after_run"):
         when.append(f"{as_of['pushed_after_run']} push(es) after the run start: in the next run")
+    # v0.41.0: the figures of the run come from the decision service, those of the collectors from detection
+    extra += _missing(p.get("figures_state")) + _missing(p.get("state"))
     return (_when(" · ".join(when)) if when else "") + kpi(rows) + extra
+
+
+NO_RUN = "no run published yet"
+
+
+def _missing(why: Any) -> str:
+    """v0.41.0: why figures are absent (a service that did not answer in time), not "nothing to show"."""
+    return f"<p class='note warn'>{esc('' if why == NO_RUN else 'figures missing: ')}{esc(why)}</p>" if why else ""
 
 
 def _triage(p: dict[str, Any]) -> str:
@@ -207,6 +218,8 @@ def _triage(p: dict[str, Any]) -> str:
     overdue = sla.get("overdue") if isinstance(sla, dict) else None
     if overdue:
         rows.append(("Past the client's SLA", warn(overdue)))
+    if not findings and p.get("state"):
+        return _missing(p["state"])
     as_of = p.get("as_of")
     if as_of is not None and as_of.get("stopped_at"):  # v0.34.1: not this run's decisions
         return _when(_figures_of(as_of)) + kpi(rows)

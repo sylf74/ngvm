@@ -38,7 +38,7 @@ from ngvm.service import DATABASE_AWAY, JsonHandler, Problem, TokenSet, moment, 
 from ngvm.service import serve as _serve
 from ngvm.theme import LOGO_PATH, Frame, logo_address, use_zone
 
-from . import exports, guided, pages, pathdraw, pathpages, reportpages, supervision, triagepages
+from . import exports, guided, pages, pathdraw, pathpages, reportpages, splash, supervision, triagepages
 from . import exposure as exposure_page
 
 log = logging.getLogger("verdict.tools")
@@ -516,7 +516,7 @@ OPERATIONS: list[tuple[str, str, str, list[dict[str, Any]], str]] = [
         "Where the tenant's daily run is (v0.26.2): each step of the chain in the order it runs "
         "(collect, via, detect, assets, triage, inventory, publish, dispatch) with its state (running, "
         "done, partial, failed), how long it took, its exit code, what it wrote and the pod to read its "
-        "log in; then the numbers worth watching for each pillar (watch: new CVEs in 24 hours, those in "
+        "log in; then the numbers worth watching for each pillar (watch: CVEs published in 24 hours, those in "
         "KEV, alerts to review; detection: assets, coverage, collectors late; triage: decisions per "
         "level, what the LLM cost; dispatch: tickets by state), and the services that run beside the "
         "chain. Use it for 'where is the run', 'is the run finished', 'which step failed', 'how far "
@@ -877,6 +877,8 @@ class Tools:
         self.audit = audit or AuditLog("tools")
         self.actions = actions  # v0.23.10: the requests prepared by the chat (with the database)
         self.review_url = review_url.rstrip("/")
+        # v0.41.0: the list of the alerts has its own address; the host alone leads to Today
+        self.alerts_url = f"{self.review_url}/alerts" if self.review_url else ""
         self.launcher = launcher  # v0.39.2: the run page leads to the page that starts one
         self.daily_schedule, self.daily_timezone = daily_schedule, daily_timezone
         self.public_url = public_url.rstrip("/")
@@ -1445,13 +1447,16 @@ class Tools:
 
     def _new_counts(self) -> dict[str, Any]:
         """How many CVEs the shared service saw in the last 24 hours, and how many of them matter:
-        three calls of `limit=1` (the totals), the filtered ones read the records of the period."""
+        calls of `limit=1` (the totals), the filtered ones read the records of the period. v0.41.0: a CVE
+        published in the period is counted apart from one only updated: 3,000 "new CVEs" a day were mostly
+        old ones whose record changed."""
         if self._intel is None:
             return {}
         since = (dt.datetime.now(dt.UTC) - dt.timedelta(hours=24)).isoformat(timespec="seconds")
         out: dict[str, Any] = {}
         for name, params in (
-            ("new_cves_24h", {"since": since, "limit": "1"}),
+            ("new_cves_24h", {"since": since, "limit": "1", "change": "new"}),
+            ("changed_cves_24h", {"since": since, "limit": "1"}),
             ("new_cves_kev", {"since": since, "limit": "1", "kev": "true"}),
             ("new_cves_critical", {"since": since, "limit": "1", "min_cvss": "9"}),
         ):
@@ -1517,6 +1522,8 @@ class Tools:
             {"run": previous.get("run", ""), "state": _chain_state(previous.get("steps") or [])} if previous else {}
         )
         summary, decision, via = got["summary"], got["decision"], got["via"]
+        if summary.get("state", "").endswith("answered 404"):
+            summary = {"state": supervision.NO_RUN}
         detect, intel, tickets = got["detect"], got["intel"], got["tickets"]
         collectors = [  # the field of the detection contract (CollectorStatus): last_received_at (v0.27.3)
             {"collector": c.get("id"), "source": x.get("source"), "last_push": x.get("last_received_at", ""),
@@ -1553,7 +1560,8 @@ class Tools:
                     "coverage": summary.get("coverage") or {},
                     "collectors": len(detect.get("collectors", [])),
                     "late_or_refused": [c for c in collectors if c["stale"] or c["last_error"]],
-                    "state": detect.get("state", ""),
+                    "state": detect.get("state", "") if self._detect is not None else "",
+                    "figures_state": summary.get("state", ""),  # v0.41.0
                     # v0.29.3: when the figures were taken: the run's, and the collectors' pushes
                     "as_of": {
                         "run_started_at": started,
@@ -1699,7 +1707,7 @@ class Tools:
         who = actor or "analyst (not forwarded)"
         self.audit.write(self.tenant, who, "user" if actor else "token", "page:run", "/run", {})
         data = {**self._progress_data(), "frame": self._frame("run", actor)}
-        return supervision.page(data, self.review_url, self._triage_graph({}), self.launcher)
+        return supervision.page(data, self.alerts_url, self._triage_graph({}), self.launcher)
 
     # -- the triage, decision by decision (v0.28.0) ---------------------------------------------------
     def _triage_graph(self, query: dict[str, str]) -> dict[str, Any]:
@@ -1746,7 +1754,7 @@ class Tools:
         """The bar of a page: the links this tenant has, and who reads."""
         links = {x["name"]: x["url"] for x in self.links}
         return Frame(
-            tenant=self.tenant, current=current, user=actor, lang=lang, intelligence_url=self.review_url,
+            tenant=self.tenant, current=current, user=actor, lang=lang, intelligence_url=self.alerts_url,
             reports_url=links.get("Grafana", ""), chat_url=links.get("Chat", ""), switch=list(switch),
             logo=logo_address(self.logo),
         )  # fmt: skip
@@ -1822,7 +1830,7 @@ class Tools:
         return {
             **data, "tenant": self.tenant, "lang": lang, "client_lang": client, "tz": tz, "timezone": self.timezone,
             "day": dt.datetime.now(tz).date(), "frame": self._frame(current, actor, lang, switch),
-            "urls": {"intelligence": self.review_url, "remediation": self.remediation_url},
+            "urls": {"intelligence": self.alerts_url, "remediation": self.remediation_url},
             "review": guided.href("/review", lang, client),
         }  # fmt: skip
 
@@ -2108,6 +2116,7 @@ def make_handler(tools: Tools) -> type[JsonHandler]:
                 return
             if url.path in PAGE_PATHS:  # v0.26.2, v0.26.3, v0.28.0: the pages
                 ctype, attachment, status = "text/html; charset=utf-8", "", HTTPStatus.OK
+                first = not splash.seen(self.headers.get("Cookie") or "")  # v0.41.0
                 try:
                     query = dict(parse_qsl(url.query))
                     if url.path.startswith("/paths"):  # v0.37.0
@@ -2116,6 +2125,8 @@ def make_handler(tools: Tools) -> type[JsonHandler]:
                         body = tools.page(self._analyst()).encode("utf-8")
                     elif url.path.startswith("/decision"):
                         body = tools.decision_page(self._analyst(), query).encode("utf-8")
+                    elif url.path.startswith("/home") and first:
+                        body = splash.page(query).encode("utf-8")
                     elif url.path.startswith("/home"):
                         body = tools.home_page(self._analyst(), query).encode("utf-8")
                     elif url.path.startswith("/reports"):  # v0.39.1
@@ -2148,6 +2159,8 @@ def make_handler(tools: Tools) -> type[JsonHandler]:
                 self.send_header("Content-Length", str(len(body)))
                 if attachment:
                     self.send_header("Content-Disposition", f'attachment; filename="{attachment}"')
+                if first:
+                    self.send_header("Set-Cookie", splash.SET_COOKIE)
                 self.send_header("Content-Security-Policy", pages.CSP)
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Content-Type-Options", "nosniff")

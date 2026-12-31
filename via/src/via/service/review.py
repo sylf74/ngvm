@@ -304,7 +304,7 @@ class Review:
         )
         top = bar(
             Frame(
-                tenant=self.tenant, current=current, user=user, pages=self.pages, intelligence_url="/",
+                tenant=self.tenant, current=current, user=user, pages=self.pages, intelligence_url="/alerts",
                 reports_url=self.reports_url, chat_url=self.chat_url, logo=self.logo,
                 extra=[("applications", "/applications"), ("actions", "/actions")],
             )
@@ -517,8 +517,8 @@ class Review:
             items = [a for a in items if a["status"] == status]
         filters = [("todo", "To process"), *((s, STATUS_TEXT[s].capitalize()) for s in STATUSES), ("all", "All")]
         nav = "".join(
-            f'<a href="/?status={s}">{"<b>" + html.escape(label) + "</b>" if s == status else html.escape(label)}</a>'
-            for s, label in filters
+            f'<a href="/alerts?status={s}">{f"<b>{html.escape(name)}</b>" if s == status else html.escape(name)}</a>'
+            for s, name in filters
         )
         rows = "".join(
             "<tr>"
@@ -825,7 +825,9 @@ def make_handler(review: Review) -> type[BaseHTTPRequestHandler]:
             try:
                 user, validator = review.who(self.headers)
                 parts, query = self._parts()
-                if not parts:
+                if not parts and review.pages and not query:  # v0.41.0: the host alone leads to Today
+                    self._send(HTTPStatus.FOUND, location="/home")
+                elif not parts or parts == ["alerts"]:  # `/?status=…`: the address up to v0.40.0
                     self._send(HTTPStatus.OK, review.list_page(user, query.get("status", "todo")))
                 elif parts == ["actions"]:
                     self._send(HTTPStatus.OK, review.actions_page(user, validator))

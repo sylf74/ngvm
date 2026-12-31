@@ -65,6 +65,9 @@ class VulnRecord:
     packages: list[dict[str, str]] = field(default_factory=list)
     # The CNA that published the record: cveMetadata.assignerShortName (since v0.29.0), e.g. WPScan.
     assigner: str | None = None
+    # The vendor's own words in the CVE record: `solutions` and `workarounds` (since v0.41.0), "" without.
+    solution: str = ""
+    workaround: str = ""
 
     @property
     def in_kev(self) -> bool:
@@ -564,3 +567,5 @@ class TriageRun:
     policy: dict[str, Any] = field(default_factory=dict)
     # v0.39.0: the CVEs whose EPSS raises a TRACK (above the range, or inside it and raised before)
     epss_raised: list[str] = field(default_factory=list)
+    # v0.41.0: what the sources say of each CVE to act on and of its remedy, once per CVE (verdict.remedies)
+    remedies: dict[str, dict[str, Any]] = field(default_factory=dict)

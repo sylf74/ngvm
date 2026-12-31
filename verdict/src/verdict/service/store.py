@@ -15,7 +15,6 @@ The last `keep` runs by generated_at are kept. Writes go to a temporary file ren
 from __future__ import annotations
 
 import datetime as dt
-import gzip
 import hashlib
 import json
 import os
@@ -112,14 +111,13 @@ class RunStore:
     def put(
         self,
         tenant: str,
-        body: bytes,
+        gzipped: bytes,
+        sha: str,
         document: dict[str, Any],
         key: str,
         now: dt.datetime | None = None,
-        gzipped: bytes | None = None,
     ) -> RunReceipt:
         now = now or dt.datetime.now(dt.UTC)
-        sha = hashlib.sha256(body).hexdigest()
         counts = {level: 0 for level in ("ACT", "ATTEND", "TRACK")}
         for row in document["rows"]:
             counts[row["delivery_decision"]] += 1
@@ -138,7 +136,7 @@ class RunStore:
                 counts,
             )
             folder = self.root / tenant / "runs"
-            _atomic(folder / f"{rid}.json.gz", gzipped if gzipped is not None else gzip.compress(body, 6))
+            _atomic(folder / f"{rid}.json.gz", gzipped)
             _atomic(folder / f"{rid}.meta.json", json.dumps(receipt.to_dict()).encode())
             _atomic(self._key_file(tenant, key), rid.encode())
             self._prune(tenant)
@@ -173,7 +171,7 @@ class RunStore:
         path = self.root / tenant / "runs" / f"{rid}.json.gz"
         if not path.exists():
             return None
-        return loads_shared(gzip.decompress(path.read_bytes()))
+        return loads_shared(path.read_bytes(), gzipped=True)
 
     # -- where the daily run is (v0.26.2) ---------------------------------------------------------
     def put_progress(self, tenant: str, entry: dict[str, Any], now: dt.datetime | None = None) -> dict[str, Any]:

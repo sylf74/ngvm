@@ -101,6 +101,8 @@ def write_json(run: TriageRun, path: Path) -> None:
     if run.downgrades:
         data["downgrades"] = run.downgrades
     data["epss_raised"] = run.epss_raised  # v0.39.0: the state of the EPSS range, read by the next run
+    if run.remedies:
+        data["remedies"] = run.remedies
     if run.policy:
         data["policy"] = run.policy  # v0.38.0: the rules the decisions went through
     dump_json(path, data, indent=2)

@@ -262,7 +262,7 @@ def test_each_pillar_says_when_its_figures_were_taken() -> None:
                                              "step": _step_times(steps, ("dispatch",))}},
     }  # fmt: skip
     page = supervision.page({"tenant": "lab", "run": {}, "pillars": pillars, "agents": {}})
-    assert "new CVEs since 2026-11-24 08:20 (24 h before this page) · last passage 2026-11-25 08:10" in page
+    assert "CVEs since 2026-11-24 08:20 (24 h before this page) · last passage 2026-11-25 08:10" in page
     assert "figures of the run of 2026-11-25 05:00" in page
     assert "collectors pushed from 2026-11-22 05:00 to 2026-11-25 06:00" in page
     assert "1 push(es) after the run start: in the next run" in page

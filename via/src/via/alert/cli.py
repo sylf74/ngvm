@@ -40,9 +40,10 @@ from . import autosend, journal, kinds, mailhtml, radar, teams, word
 from .contacts import ContactsError, load_contacts, recipients
 from .feeds import load_catalogue
 from .fiche import _when, build, kind_of
-from .i18n import reason
+from .i18n import reason, t
 from .inventory import Inventory, describe, fetch, load
 from .mail import MailError, message, send
+from .news import exploitation, news
 from .translate import TranslationError, translate
 from .watch import State, discover, gti_passage, relay_down, relevant
 
@@ -293,7 +294,11 @@ def cmd_watch(args: argparse.Namespace) -> int:
                 # client's time zone
                 "published": _when(_published(alert), alert.timezone, "en") if _published(alert) else "",
                 "events": [{k: str(e.get(k) or "") for k in ("when", "text", "title", "url")}
-                           for e in fiche.facts.get("sources") or []],
+                           for e in fiche.facts.get("sources") or []
+                           if e.get("text") != t("en", "src.radar")],  # said of an alert not validated yet
+                # v0.41.0: new or an update, and what is known of the exploitation
+                "news": news(alert),
+                "exploitation": exploitation(alert.records),
                 "timezone": alert.timezone,
                 # v0.39.3: the vendor, the product and the versions, for the card
                 "products": [{"name": p["name"][:120], "versions": p["versions"][:300]}

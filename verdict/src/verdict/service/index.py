@@ -470,6 +470,9 @@ class RunIndex:
         if row is None:
             return None
         out = {"run": self.run, "id": rid, "due_date": due_date(row), **row}
+        known = (self.document.get("remedies") or {}).get(row.get("cve_id"))
+        if known:  # v0.41.0: what the sources say of the CVE and of its remedy
+            out["remedy"] = known
         found = self._find_asset(str(row.get("asset_id") or ""))
         if found is not None and self.inventory.get(found):  # v0.29.3: where each attribute came from
             out["asset_attributes"] = attributes_of(self.inventory[found])

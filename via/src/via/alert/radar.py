@@ -40,6 +40,7 @@ from ngvm.gti import ssvc_exploitation
 from ngvm.models import ClientProfile, VulnRecord
 
 from .certfr import Publication
+from .news import routine
 
 MARKERS = {  # English and French (CERT-FR)
     "in_the_wild": (re.compile(
@@ -190,6 +191,23 @@ def _find(
     return None
 
 
+def _revision(event: dict[str, Any], records: dict[str, VulnRecord], now: dt.datetime) -> bool:
+    """One source alone revised its sheet of CVEs all known for long, nothing new on their exploitation
+    (v0.41.0). Two sources, or an institutional alert (CERT-FR), are news whatever the age of the CVE."""
+    if len({s["source"] for s in event["sources"]}) > 1 or any(
+        "urgent_source" in s["signals"] for s in event["sources"]
+    ):
+        return False
+    recs = [records[c] for c in event["cves"] if c in records]
+    return len(recs) == len(event["cves"]) and routine(recs, now)
+
+
+def _exploited_now(event: dict[str, Any], records: dict[str, VulnRecord], now: dt.datetime) -> bool:
+    """Exploitation confirmed (KEV, GTI) on a CVE published lately, or itself confirmed lately (v0.41.0)."""
+    hit = [r for c in event["cves"] if (r := records.get(c)) and (r.in_kev or ssvc_exploitation(r.gti)[0] == "active")]
+    return any(not routine([r], now) for r in hit)
+
+
 def assess(
     items: list[Any],
     records: dict[str, VulnRecord],
@@ -220,6 +238,9 @@ def assess(
         found = set(markers(_texts(it, recs)))
         if {"kev", "gti_active"} & set(signals):  # KEV or GTI: exploitation known, whatever the texts say
             found.add("in_the_wild")
+        # v0.41.0: GTI tags it, where its title is the CVE's id alone: an exploited zero-day stayed "info"
+        if (it.facts or {}).get("zero_day") or any((r.gti or {}).get("zero_day") for r in recs):
+            found.add("zero_day")
         pub = it.publication
         event["sources"].append({
             "source": it.source or it.origin, "category": it.category, "title": it.title[:300],
@@ -244,6 +265,10 @@ def assess(
     for eid in touched:
         e = events[eid]
         level = _level(e["score"], cfg)
+        if level == "urgent" and _revision(e, records, now):
+            level = "info"  # v0.41.0: the sheet of an old CVE revised by one source is no urgent news
+        elif level == "info" and _exploited_now(e, records, now):
+            level = "urgent"  # v0.41.0: KEV or GTI alone gave 6 of the 7 asked
         if LEVELS.index(level) > LEVELS.index(e["alerted"]):
             out.append((e, "new" if not e["alerted"] else "raised"))
             e["alerted"], e["alerted_cves"] = level, list(e["cves"])
@@ -412,6 +437,10 @@ def alerts(
         records = {r.cve_id: r for r in collection.records}
         for note in collection.notes:
             print(note)
+    for it in items:  # v0.41.0: with NGVM_GTI_SCOPE=radar no CVE is looked up: the search's own view serves
+        for c in it.cves:
+            if c in records and not records[c].gti and it.facts.get("view"):
+                records[c].gti = dict(it.facts["view"])
     cfg = RadarConfig.of(profile)
     found = assess(items, records, state.radar, cfg, now)
     if llm is not None:  # proposals on the events about to be alerted (v0.22.2)

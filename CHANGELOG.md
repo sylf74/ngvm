@@ -5,6 +5,48 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.41.0 — 2026-12-31
+
+- **The Teams card says how bad an alert is, and whether it is new.** CVE-2024-36971, exploited as a zero-day and in KEV,
+  read "INFO, none of the urgent reasons (KEV...)", published today, for a CVE of 2024 whose references had been revised. The
+  card starts with coloured tags: NEW or UPDATED, ZERO-DAY, EXPLOITED; it says the exploitation and since when, GTI's risk
+  and priority with its last change, what is new, the day of the CVE apart from the source's.
+- **An exploited vulnerability that is news is urgent.** KEV or Google Threat Intelligence alone gave 6 points of the 7 asked;
+  GTI's zero-day tag was not read. The revision of an old CVE by one source stays an information.
+- **A decision starts with what the vulnerability is and what to do.** The page gave the CVE's id, then how it was decided; the
+  description was at the bottom and the fix to be looked for elsewhere. Two blocks come first: a few lines on the
+  vulnerability (CISA's words when it is in KEV, the CVE record's otherwise), then the versions to install, the command
+  when the packages say which, the restart a kernel needs, the vendor's solution and workaround, its advisories. NGVM
+  kept neither the solution nor the workaround of the CVE records. Nothing there is written by NGVM or by the LLM.
+  The software concerned on the machine, its version and who saw it are said there too.
+- **A kernel that no longer runs is no longer counted.** Rocky, RHEL, Debian and Ubuntu keep the previous kernels installed;
+  Trivy reads the packages, so a host updated and restarted kept every flaw of the old one, ACT included. The collection
+  asks which kernel runs. The other way round, a host updated with dnf but not restarted looked fixed: its CVEs stay
+  open until the restart, and the collector's journal says "restart needed".
+- **The decision service needs about five times less memory on a large run.** It held the whole text of a run while reading
+  it, and was stopped at 4Gi (`OOMKilled`) on 187,000 findings. It reads the run piece by piece: about 520 MB at the peak instead of
+  2,460 MB on a generated run of 186,000 findings (640 MB of JSON).
+- **"The run" says why figures are missing.** Reading a large run took longer than the page waits (8 s): the block Triage showed
+  "nothing to show yet". The service now reads the latest run ahead, after a push and at its start, and a block without
+  figures gives the reason.
+- **CVEs published in 24 h are counted apart from those only updated**: about 3,000 "new CVEs" a day were mostly old records changed.
+- **One deployment of a client at a time.** Two pushes close together deployed side by side; the older one could end last and put
+  its version back.
+- **A visit starts on Today**, after NGVM's logo drawn for a second (once per browser session, no script, no movement for
+  who asked the system for none). The host alone led to the list of the alerts, which is now at `/alerts`. The link of a
+  mail or of a Teams card still opens its page at once.
+- **The address of the pages is `ngvm-<tenant>.<domain>`** by convention, not `alerts…`: `NGVM_ALERTS_HOST` still sets it, and
+  `NGVM_ALERTS_FORMER_HOST` redirects the address before to it.
+- **The link to the vulnerability intelligence from the pages of the run, the decisions and Today** named no host.
+
+**Upgrade:** `ref` and `NGVM_REF` to `v0.41.0`, the tenant that deploys the shared intelligence service first (the vendor's
+solution and workaround come from it). Update the collectors too: they ask which kernel runs; until then the kernels are
+counted as before. A host updated and restarted loses the findings of its previous kernel at the next run; one updated with
+dnf and not restarted gets those of the kernel still running back. `NGVM_VERDICT_MEMORY`, if it was raised for a large run,
+can be lowered once a run was published. The new address is optional: a DNS name for `ngvm-<tenant>.<domain>`, then
+`NGVM_ALERTS_HOST` to it and `NGVM_ALERTS_FORMER_HOST` to the one before. The development Keycloak accepts the new address
+by itself; for a company's identity provider, add `https://<new host>/oauth2/callback` to the client's redirect URIs first.
+
 ## v0.40.0 — 2026-12-30
 
 - **A CVE a scanner found but without a vulnerability record is no longer left out** (DAT gap analysis, Q12). When its

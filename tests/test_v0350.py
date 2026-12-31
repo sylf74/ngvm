@@ -15,7 +15,7 @@ import yaml
 
 from ngvm import theme
 from verdict.exceptions import load
-from verdict.service import guided, pages
+from verdict.service import guided, pages, splash
 from verdict.service.index import QueryError, RunIndex
 from verdict.service.tools import PAGE_PATHS, serve
 
@@ -234,7 +234,7 @@ def test_every_page_has_the_same_bar() -> None:
              "The run": t.page(WHO)}  # fmt: skip
     for name, page in shown.items():
         assert page.count("<header class='bar'>") == 1 and f"aria-current=page>{name}</a>" in page
-        for url in ("/home", "/run", "https://alerts.example.org", "/reports"):
+        for url in ("/home", "/run", "https://alerts.example.org/alerts", "/reports"):
             assert f"href='{url}'" in page
         assert ">AL</span>" in page and "<script" not in page
     assert theme.initials("") == "" and theme.initials("ada@example.org") == "A"
@@ -251,7 +251,7 @@ def test_the_pages_and_the_typefaces_are_served() -> None:
             assert c.get("/fonts/../tools.py").status_code != 200 and c.get("/fonts/x.woff2").status_code != 200
             page = c.get("/review", params={"cve": "CVE-2026-0001"}, headers={"X-Forwarded-Email": WHO})
             assert page.status_code == 200 and "Reverse proxy" in page.text
-            assert "Three decisions" in c.get("/home/").text
+            assert "Three decisions" in c.get("/home/", headers={"Cookie": splash.SET_COOKIE.split(";")[0]}).text
     finally:
         httpd.shutdown()
         httpd.server_close()

@@ -112,7 +112,7 @@ spec:
             - --detect-token-file=/secrets/detect-read-token
             {{- end }}
             {{- if and .Values.watch.enabled .Values.watch.review.enabled }}
-            - --review-url={{ printf "https://%s" .Values.watch.review.ingress.host }}
+            - --review-url={{ printf "https://%s" .Values.watch.review.host }}
             {{- if .Values.launcher.enabled }}
             - --launcher   # v0.39.2: the run page leads to the page that starts one
             {{- end }}

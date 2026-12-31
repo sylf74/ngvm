@@ -336,7 +336,7 @@ def test_the_page_shows_the_chain_and_the_pillars(tmp_path) -> None:
     assert "class='badge running'" in page and "class='badge partial'" in page
     assert "6 min 52 s" in page  # 412 seconds
     assert "11.9 MB" in page or "11.9 MB" in page.replace("&nbsp;", " ")
-    assert "New CVEs in 24 h" in page and ">412<" in page
+    assert "CVEs published in 24 h" in page and ">412<" in page
     assert "Decisions ACT" in page and "Past the client&#x27;s SLA" not in page  # no SLA overdue here
     assert "kubectl -n ngvm-example-client logs ngvm-lab-daily-29384-abcde -c &lt;step&gt;" in page
     assert "<span class='warn'>88 %</span>" in page  # the shared volume is nearly full

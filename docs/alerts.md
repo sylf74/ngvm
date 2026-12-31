@@ -332,6 +332,11 @@ webhook's address as the masked variable `NGVM_TEAMS_WEBHOOK` (Kubernetes: the k
 of the tenant's secret, put there by the deployment). An Adaptive Card: level, title, CVE ids,
 tenant, a button to the review page or the pipeline (`docs/radar.md` §5).
 
+Since v0.41.0 the card starts with coloured tags: **NEW** (green) or **UPDATED** (amber), then **ZERO-DAY** and
+**EXPLOITED** (red). An alert is an update when an alert on its CVEs was sent before, or when its CVEs are more
+than 30 days old: "What is new" then says what changed, an entry in KEV for instance. "Exploitation" says since
+when, "GTI" the ratings of Google Threat Intelligence and its last change (never in the client's channel).
+
 Since v0.29.3 the card's header says the kind in its colour — Alert red (`Attention`), Hot Topic
 orange (`Warning`), Information blue (`Accent`): Adaptive Cards take named colours only, and Teams'
 theme sets the shade — and the title no longer carries the kind's prefix (an Information read

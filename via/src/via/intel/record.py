@@ -75,6 +75,14 @@ def _affected(container: dict[str, Any], source: str) -> list[AffectedEntry]:
     return out
 
 
+def _said(container: dict[str, Any], key: str, limit: int = 1500) -> str:
+    """The English text of `solutions` or `workarounds`, without its layout."""
+    for d in container.get(key, []) or []:
+        if str(d.get("lang", "en")).lower().startswith("en") and str(d.get("value") or "").strip():
+            return " ".join(str(d["value"]).split())[:limit]
+    return ""
+
+
 def parse_record(record: dict[str, Any]) -> CveFacts:
     meta = record.get("cveMetadata", {})
     containers = record.get("containers", {})
@@ -132,4 +140,6 @@ def parse_record(record: dict[str, Any]) -> CveFacts:
         adp_ssvc=ssvc,
         adp_kev=kev,
         references=references,
+        solution=_said(cna, "solutions"),
+        workaround=_said(cna, "workarounds"),
     )

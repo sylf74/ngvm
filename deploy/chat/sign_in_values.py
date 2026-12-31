@@ -15,7 +15,8 @@ Helm reads as YAML). The issuer's host is resolved here, in the job, for the Net
     NGVM_OIDC_CA                optional, File: CA of the provider's certificate
     NGVM_OIDC_EGRESS            optional: `cidr:port,...` instead of resolving the issuer
     NGVM_OIDC_IN_CLUSTER        optional: true when the provider is reached through the cluster's ingress
-    NGVM_ALERTS_HOST            host of the review page (with NGVM_RUN_MODE=kubernetes)
+    NGVM_ALERTS_HOST            host of the analysts' pages (with NGVM_RUN_MODE=kubernetes)
+    NGVM_ALERTS_FORMER_HOST     the host they had before, redirected to it (v0.41.0)
     NGVM_ALERTS_ALLOW           optional: the analysts' networks (CIDR, comma-separated)
     NGVM_ALERTS_TLS_SECRET      optional; ingress controller, class and issuer as the chat's
 """
@@ -87,6 +88,9 @@ def values(env: dict[str, str], run_mode: str) -> dict:
         for cidr in ingress["allowFrom"]:
             ipaddress.ip_network(cidr, strict=False)
         out["watch"] = {"review": {"enabled": True, "host": host, "ingress": ingress}}
+        former = env.get("NGVM_ALERTS_FORMER_HOST", "").strip().lower()
+        if former and former != host.strip().lower():
+            out["watch"]["review"]["formerHost"] = former
     return out
 
 

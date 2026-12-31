@@ -17,7 +17,6 @@ a run pushed late (older than the newest) is kept and readable, and changes no f
 from __future__ import annotations
 
 import datetime as dt
-import gzip
 import hashlib
 import json
 from typing import Any
@@ -177,14 +176,13 @@ class PgRunStore:
     def put(
         self,
         tenant: str,
-        body: bytes,
+        gzipped: bytes,
+        sha: str,
         document: dict[str, Any],
         key: str,
         now: dt.datetime | None = None,
-        gzipped: bytes | None = None,
     ) -> RunReceipt:
         now = now or dt.datetime.now(dt.UTC)
-        sha = hashlib.sha256(body).hexdigest()
         counts = {level: 0 for level in ("ACT", "ATTEND", "TRACK")}
         for row in document["rows"]:
             counts[row["delivery_decision"]] += 1
@@ -216,7 +214,7 @@ class PgRunStore:
                     parse_time(receipt.generated_at),
                     now,
                     json.dumps(receipt.to_dict()),
-                    gzipped if gzipped is not None else gzip.compress(body, 6),
+                    gzipped,
                 ),
             )
             conn.execute(
@@ -346,7 +344,7 @@ class PgRunStore:
             row = conn.execute(
                 "SELECT document FROM verdict.runs WHERE tenant = %s AND id = %s", (tenant, rid)
             ).fetchone()
-        return loads_shared(gzip.decompress(bytes(row[0]))) if row else None
+        return loads_shared(bytes(row[0]), gzipped=True) if row else None
 
     # -- where the daily run is (v0.26.2) ----------------------------------------------------------
     def put_progress(self, tenant: str, entry: dict[str, Any], now: dt.datetime | None = None) -> dict[str, Any]:
