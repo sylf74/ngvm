@@ -5,6 +5,15 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
+## v0.41.1 — unreleased
+
+- **An alert says what it is about when its source gives the CVE's id alone**: the title of the CVE record, which NGVM did not keep,
+  else the first sentence of its description. The list of the alerts shows the products and their versions. The commits the
+  kernel's CNA gives beside its versions are no longer shown as versions.
+- **The zones no way from the internet leads to** have their own boxes under the map of the exposure, not a line of text.
+- **A flaw of the kernel is named "Linux kernel"** on Today, not "Bpftool", the first of its packages by the alphabet.
+- **A new tenant like another** no longer takes its former address (`NGVM_ALERTS_FORMER_HOST`).
+
 ## v0.41.0 — 2026-12-31
 
 - **The Teams card says how bad an alert is, and whether it is new.** CVE-2024-36971, exploited as a zero-day and in KEV,

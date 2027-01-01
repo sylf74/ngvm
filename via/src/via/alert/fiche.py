@@ -163,8 +163,8 @@ def _qualifier(score: float | None, lang: str = "en") -> str:
 def _versions(entry: AffectedEntry, lang: str = "en") -> str:
     parts = []
     for v in entry.versions:
-        if v.get("status") != "affected":
-            continue
+        if v.get("status") != "affected" or v.get("versionType") == "git":
+            continue  # v0.41.1: the commits the kernel's CNA gives beside the versions say nothing to a reader
         if v.get("lessThan"):
             parts.append(t(lang, "versions.range", start=v.get("version", "0"), end=v["lessThan"]))
         elif v.get("lessThanOrEqual"):
@@ -208,6 +208,20 @@ def affected_products(alert: Alert, lang: str = "en") -> list[dict[str, str]]:
         if f["name"] and (f["name"].lower() not in out or not out[f["name"].lower()]["versions"]):
             out[f["name"].lower()] = f
     return list(out.values())
+
+
+def told(title: str, records: list[VulnRecord]) -> str:
+    """v0.41.1: a title that is only the CVE's id says nothing (Google Threat Intelligence gives those): the
+    title of the CVE record after it, else the first sentence of its description."""
+    if re.sub(r"CVE-\d{4}-\d{4,}|[\s,;:()\[\]-]", "", title):
+        return title
+    for r in records:
+        words = r.title or re.split(r"(?<=[.!?])\s", " ".join(r.description.split()), maxsplit=1)[0]
+        words = re.sub(rf"^{re.escape(r.cve_id)}\W*", "", words).rstrip(".")
+        if words:
+            words = words if len(words) <= TITLE_WORDS else words[:TITLE_WORDS].rsplit(" ", 1)[0] + "…"
+            return f"{title.strip()} {words}"
+    return title
 
 
 def named(title: str, products: list[dict[str, str]]) -> str:
@@ -277,7 +291,7 @@ def build(
     else:
         source = "given"
     kind = kind_of(alert)
-    headline = prose.get("title") or item.title
+    headline = told(prose.get("title") or item.title, recs)
     if alert.marked:  # v0.29.3: the title says what touches the assets, through which publication
         headline = through_title(alert, lang)
     products_named = affected_products(alert, lang)
@@ -413,6 +427,7 @@ def build(
 
 
 # -- v0.29.0: the kind, the CVE and its sources, the delay and its source ----------------------------
+TITLE_WORDS = 140  # characters of the record's title, when the source gave none (v0.41.1)
 TITLE_VERSIONS = 60  # characters of versions in a title (v0.39.3); the sheet has them all
 MAX_SOURCE_CVES = 6  # CVE lines of the sources section; a burst names the rest in the links
 
