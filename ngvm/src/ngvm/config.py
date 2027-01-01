@@ -26,6 +26,7 @@ CERTFR_URL = "https://www.cert.ssi.gouv.fr"
 GTI_URL = "https://www.virustotal.com/api/v3"
 REDHAT_URL = "https://access.redhat.com/hydra/rest/securitydata/cve/{cve_id}.json"
 OSV_URL = "https://api.osv.dev/v1/vulns/{id}"
+NVD_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 
 
 @dataclass
@@ -65,6 +66,10 @@ class SourceSettings:
     redhat_url: str = REDHAT_URL
     osv_url: str = OSV_URL
     packages_cache_hours: float = 12
+    # v0.41.1: every CVE of a product installed beside the distribution's packages, or declared with its
+    # version: the NVD is asked for the product's name, never told who runs it. Empty: not asked.
+    nvd_url: str = NVD_URL
+    nvd_cache_hours: float = 20
     # The shared service unreachable: read the sources directly (default), or fail (v0.23.4: a tenant
     # that must never reach the Internet).
     intel_fallback: bool = True

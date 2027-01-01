@@ -44,6 +44,8 @@ GAPS = ("not-in-cmdb", "retired-but-alive", "not-scannable", "never-scanned", "s
 IN_PRODUCTION = ("not-scannable", "never-scanned", "stale", "partial", "covered")
 RETIRED = ("obsolete", "stock")
 NOT_EXPECTED = (*RETIRED, "implementation")
+# v0.41.1: it compares a list of packages already read; it has not looked at the machine
+COMPARED = ("products",)
 
 
 def _when(value: str) -> datetime | None:
@@ -55,7 +57,7 @@ def _when(value: str) -> datetime | None:
 
 
 def last_scan(asset: Asset) -> datetime | None:
-    dates = [d for d in (_when(v) for v in (asset.scans or {}).values()) if d]
+    dates = [d for d in (_when(v) for k, v in (asset.scans or {}).items() if k not in COMPARED) if d]
     return max(dates) if dates else None
 
 
@@ -64,7 +66,7 @@ def asset_coverage(asset: Asset, policy: CoveragePolicy, at: datetime, with_cmdb
     item = items[0] if items else {}
     cmdb_class = item.get("class") or None
     status = item.get("status") or ("production" if not with_cmdb else "")
-    scans = dict(sorted((asset.scans or {}).items()))
+    scans = {k: v for k, v in sorted((asset.scans or {}).items()) if k not in COMPARED}
     last = last_scan(asset)
     horizon = at - timedelta(days=policy.stale_days)
     recent = {source for source, value in scans.items() if (_when(value) or at) >= horizon}

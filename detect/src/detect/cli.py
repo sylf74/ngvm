@@ -38,8 +38,9 @@ import sys
 from pathlib import Path
 
 from ngvm import __version__ as ngvm_version
+from ngvm import products
 from ngvm.config import describe_llm, load_settings
-from ngvm.io import Detection, legacy_schema, read_records, write_detection
+from ngvm.io import Detection, legacy_schema, read_detection, read_records, write_detection
 from ngvm.llm import LlmClient
 from ngvm.profile import ProfileError, load_profile
 
@@ -69,13 +70,20 @@ def cmd_inventory(args: argparse.Namespace) -> int:
     except ProfileError as exc:
         print(exc, file=sys.stderr)
         return 2
-    requested, records, _ = read_records(args.records)
+    requested, records, errors = read_records(args.records)
     ordered = [records[c] for c in requested if c in records]
     llm = LlmClient(settings.llm) if settings.llm.enabled else None
     try:
         scanner = InventoryScanner(settings, llm)
         for profile in profiles:
             _write(args.out, scanner.scan(profile, ordered))
+            # v0.41.1: the software installed beside the distribution's packages (GitLab, Jenkins, Docker)
+            folder = Path(args.out) / profile.id
+            held = [read_detection(p) for p in sorted(folder.glob("*.json"))] if folder.is_dir() else []
+            found, notes = products.scan(profile.id, held, ordered, products.unread(errors))
+            for note in notes:
+                print(note)
+            _write(args.out, found)
     finally:
         if llm:
             llm.close()

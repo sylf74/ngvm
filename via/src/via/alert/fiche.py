@@ -861,7 +861,7 @@ def _host_row(asset: Any, lang: str) -> tuple[dict[str, str], bool]:
 
 
 _EXPS = {f"exps.{k}" for k in ("external-scan", "declared", "rule", "default", "published", "traffic", "configuration")}
-_SRC = {f"src.{k}" for k in ("trivy", "dnf-updateinfo", "openvas", "external-scan", "inventory")}
+_SRC = {f"src.{k}" for k in ("trivy", "dnf-updateinfo", "openvas", "external-scan", "inventory", "products")}
 ROW_KEYS = ("nom", "zone", "exposition", "version_installee", "version_corrigee", "responsable", "source", "preuve")
 
 

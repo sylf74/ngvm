@@ -215,6 +215,7 @@ class PublishedEndpoint:
     behind: list[str] = field(default_factory=list)
     zone: str | None = None
     description: str = ""
+    guard: str = ""  # v0.41.1: what the endpoint asks for before it lets anyone to the assets behind it
 
     @property
     def host(self) -> str:

@@ -11,8 +11,10 @@ from pathlib import Path
 
 from ngvm.config import describe_gti, describe_intel, describe_relay, gti_lookups, load_settings
 from ngvm.io import detection_files, read_detection, write_records
+from ngvm.products import watched
+from ngvm.profile import load_profile
 
-from .collect import collect, select_cve_ids
+from .collect import collect, product_cve_ids, select_cve_ids
 from .sources import SourceError, Sources
 
 
@@ -42,6 +44,9 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument(
         "--detect",
         help="detect stage output directory: also collect every CVE found by scanners (work/detect)",
+    )
+    c.add_argument(
+        "--profile", help="client profile: also every CVE of the products it declares with their versions (v0.41.1)"
     )
     c.add_argument("--fixtures", help="read sources from a local fixtures directory (no network)")
     c.add_argument("--out", default="work/records.json")
@@ -81,11 +86,19 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 1
+        unread: list[dict[str, str]] = []
         explicit = list(args.cve or []) + (read_cve_file(args.cve_file) if args.cve_file else [])
         if args.detect:
             found = sorted({f.cve_id for p in detection_files(args.detect) for f in read_detection(p).findings})
             print(f"{len(found)} CVE found by scanners in {args.detect}")
             explicit += found
+        if args.detect or args.profile:  # v0.41.1: the past CVEs of the products, not only those of the day
+            profile = load_profile(args.profile) if args.profile else None
+            held = [read_detection(p) for p in detection_files(args.detect)] if args.detect else []
+            past, notes, unread = product_cve_ids(sources, watched(profile, held))
+            for note in notes:
+                print(note)
+            explicit += past
         since = parse_since(args.since) if args.since else None
         warnings: list[str] = []
         cve_ids = select_cve_ids(sources, explicit, since, args.include_updated, warnings)
@@ -102,7 +115,7 @@ def main(argv: list[str] | None = None) -> int:
         sources.close()
     for note in result.notes:
         print(note)
-    path = write_records(args.out, result.records, result.requested, result.errors)
+    path = write_records(args.out, result.records, result.requested, result.errors + unread)
     print(
         f"{len(result.requested)} CVE requested, {len(result.records)} records, {len(result.errors)} errors -> {path}"
     )

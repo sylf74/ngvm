@@ -562,8 +562,20 @@ class RunIndex:
             },
             "raised": dict(sorted(raised.items())),
             "best_move": self._best_move(),
+            "unseen": self._open_unscanned(),
             **_paged(groups, limit, offset),
         }
+
+    def _open_unscanned(self) -> list[str]:
+        """The machines said to be reachable from the internet that no scan looks at, or not lately
+        (v0.41.1): no decision can come from them, and none waiting says nothing of them."""
+        out = []
+        for c in self.coverage_doc.get("assets") or []:
+            entry = self.inventory.get(c["asset"]) or {}
+            known = (entry.get("origins") or {}).get("exposure", "default") != "default"
+            if c["state"] in ("never-scanned", "stale") and entry.get("exposure") == "open" and known:
+                out.append(str(c["name"]))
+        return sorted(out)
 
     def _best_move(self) -> dict[str, Any] | None:
         """The chokepoint of the attack paths on the most paths (v0.32.1); None when the run has none."""

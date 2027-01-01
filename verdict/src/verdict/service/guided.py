@@ -57,6 +57,10 @@ WORDS: dict[str, dict[str, str]] = {
         "run_of": "run of {when}", "no_run": "no run yet",
         "need_one": "One decision needs you today.", "need": "{n} decisions need you today.",
         "need_none": "Nothing waits for your decision.",
+        "need_none_seen": "Nothing waits, on what is scanned.",
+        "unseen": "{n} machines open to the Internet are not scanned: {names}. Their flaws are not on this page.",
+        "unseen_one": "{names} is open to the Internet and not scanned. Its flaws are not on this page.",
+        "via.client-certificate": "client certificate", "via.vpn": "VPN", "via.sso": "single sign-on",
         "need_unknown": "The decisions cannot be read right now.",
         "lead": "Everything else is handled or tracked. Follow the path: we walk you from what the world published to "
                 "the ticket that fixes it.",
@@ -146,6 +150,10 @@ WORDS: dict[str, dict[str, str]] = {
         "run_of": "run de {when}", "no_run": "aucun run pour l'instant",
         "need_one": "Une décision vous attend aujourd'hui.", "need": "{n} décisions vous attendent aujourd'hui.",
         "need_none": "Rien n'attend votre décision.",
+        "need_none_seen": "Rien n'attend, sur ce qui est scanné.",
+        "unseen": "{n} machines ouvertes sur Internet ne sont pas scannées : {names}. Leurs failles ne sont pas ici.",
+        "unseen_one": "{names} est ouverte sur Internet et n'est pas scannée. Ses failles ne sont pas ici.",
+        "via.client-certificate": "certificat client", "via.vpn": "VPN", "via.sso": "authentification unique",
         "need_unknown": "Les décisions ne peuvent pas être lues pour l'instant.",
         "lead": "Tout le reste est traité ou suivi. Suivez le parcours : de ce qui vient d'être publié jusqu'au ticket "
                 "qui corrige.",
@@ -676,7 +684,7 @@ def today_page(d: dict[str, Any]) -> str:
     if not d["queue"]:
         title = word(lang, "need_unknown")
     elif n == 0:
-        title = word(lang, "need_none")
+        title = word(lang, "need_none_seen" if d["queue"].get("unseen") else "need_none")
     else:
         title = word(lang, "need_one") if n == 1 else word(
             lang, "need", n=NUMBERS[lang][n] if n < len(NUMBERS[lang]) else number(lang, n))  # fmt: skip
@@ -694,6 +702,10 @@ def today_page(d: dict[str, Any]) -> str:
         if stopped and d["queue"]
         else ""
     )
+    unseen = d["queue"].get("unseen") or []
+    if unseen:
+        said = word(lang, "unseen" if len(unseen) > 1 else "unseen_one", n=len(unseen), names=_some(unseen, lang))
+        warning += f"<p class='policy' style='margin:0'>{esc(said)}</p>"
     body = (
         f"<section class='hero'><div><p class='eyebrow'>{esc(eyebrow)}</p><h1>{esc(title)}</h1>"
         f"<p class='lead'>{esc(lead)}</p></div>{start}</section>{warning}{_path(d)}"
@@ -738,7 +750,8 @@ def _reach(a: dict[str, Any], lang: str, client: str) -> str:
         parts = []
         for i, st in enumerate(steps):
             label = esc(st.get("label") or st.get("node") or "")
-            via = f"<small>{esc(st['via'])}</small>" if i and st.get("via") else ""
+            via = WORDS[lang].get(f"via.{st.get('via')}", st.get("via") or "")
+            via = f"<small>{esc(via)}</small>" if i and via else ""
             parts.append(f"{via}<span class='st{' last' if i == len(steps) - 1 else ''}'>{label}</span>")
         chain = f"<div class='chain' aria-label='{esc(word(lang, 'reached'))}'>{'<i>→</i>'.join(parts)}</div>"
     elif a.get("exposure"):

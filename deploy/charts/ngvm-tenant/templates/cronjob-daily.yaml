@@ -91,7 +91,7 @@ if [ "${NGVM_RUN_FROM:-}" = detect ]; then echo "Not run: the last collection is
 {{- define "ngvm-tenant.step.via" -}}
 {{ include "ngvm-tenant.reused" . }}
 {{ include "ngvm-tenant.settings" . }}
-via collect --settings "$SETTINGS" --detect /data/work/detect --out /data/work/records.json --since "$NGVM_SINCE"
+via collect --settings "$SETTINGS" --detect /data/work/detect --profile /config/client.yaml --out /data/work/records.json --since "$NGVM_SINCE"
 {{- end -}}
 
 {{- define "ngvm-tenant.step.detect" -}}

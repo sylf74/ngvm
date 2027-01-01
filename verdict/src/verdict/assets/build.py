@@ -236,6 +236,18 @@ def _asset_id(kind: str, group: list[AssetObservation], ids: dict) -> str:
     return f"host:{key}"
 
 
+# v0.41.1: what stands in front of an asset published with a `guard`, in words
+GUARDS = {"client-certificate": "client certificate", "vpn": "VPN", "sso": "single sign-on"}
+
+
+def guarded(profile: ClientProfile, names: set[str]) -> PublishedEndpoint | None:
+    """The `published` entry that lets these names be reached only past its guard; none when another
+    entry publishes them without one."""
+    behind = [p for p in profile.published if {b.lower() for b in p.behind} & names]
+    direct = any(not p.guard for p in behind) or any(p.asset.lower() in names for p in profile.published)
+    return None if direct or not behind else behind[0]
+
+
 def _attributes(
     profile: ClientProfile,
     group: list[AssetObservation],
@@ -246,6 +258,7 @@ def _attributes(
     zones: Zones | None = None,
 ) -> dict[str, Attribute]:
     out: dict[str, Attribute] = {}
+    names = {n for o in group for n in _names(o)}
     defaults = {**WORST_CASE, **profile.defaults}
     for name in ATTRIBUTES:
         declared = next((o for o in group if o.kind == "declared" and name in o.attributes), None)
@@ -269,6 +282,9 @@ def _attributes(
         acr = _acr(profile, group) if name == "mission_prevalence" else None
         if acr:  # v0.31.0: Tenable's ACR through the profile's thresholds
             out[name] = acr
+            continue
+        if name == "exposure" and (entry := guarded(profile, names)):  # v0.41.1
+            out[name] = Attribute("controlled", "published", f"behind {entry.endpoint}, {GUARDS[entry.guard]}")
             continue
         origin = "client default" if name in profile.defaults else "worst case"
         out[name] = Attribute(defaults[name], "default", origin)
@@ -435,7 +451,7 @@ def build_inventory(
                 continue
             if entry.zone:
                 published_zone.setdefault(root, entry.zone)
-            behind = {b.lower() for b in entry.behind}
+            behind = set() if entry.guard else {b.lower() for b in entry.behind}
             for other, names in group_names.items():
                 if other != root and names & behind:
                     reached.setdefault(other, f"behind {entry.endpoint}, seen from the internet")

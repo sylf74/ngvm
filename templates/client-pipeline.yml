@@ -717,7 +717,7 @@ via:
       ARGS=""
       for c in ${TRIAGE_CVES:-}; do ARGS="$ARGS --cve $c"; done
       if [ -z "$ARGS" ]; then ARGS="--since ${TRIAGE_SINCE:-26h}"; fi
-      via collect --settings "$SETTINGS" --detect work/detect --out work/records.json $ARGS
+      via collect --settings "$SETTINGS" --detect work/detect --profile "$NGVM_PROFILE" --out work/records.json $ARGS
 
 detect:
   extends: .data

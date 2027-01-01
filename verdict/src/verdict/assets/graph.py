@@ -678,18 +678,18 @@ def said_by(source: str) -> bool:
     return source.startswith("flows/") or source in ("published", "rule", "declared", "cmdb")
 
 
-def _published_as(profile: ClientProfile, asset: Asset) -> tuple[str, str] | None:
-    """(endpoint, name of the asset in front, "" when it is this one) of the `published` entry that names
-    this asset, itself or under `behind`."""
+def _published_as(profile: ClientProfile, asset: Asset, guard: bool = False) -> tuple[str, str, str] | None:
+    """(endpoint, name of the asset in front, "" when it is this one, guard) of the `published` entry that
+    names this asset, itself or under `behind`; with `guard`, only an entry that checks who comes."""
     ids = asset.identifiers
     names = {str(n).lower() for n in (asset.id, asset.name, ids.get("hostname"), ids.get("fqdn")) if n}
     names |= {n.split(".", 1)[0] for n in names if not n.replace(".", "").isdigit()}
-    for p in profile.published:
+    for p in profile.published if not guard else []:
         if p.asset.lower() in names:
-            return p.endpoint, ""
+            return p.endpoint, "", ""
     for p in profile.published:
-        if any(b.lower() in names for b in p.behind):
-            return p.endpoint, p.asset
+        if bool(p.guard) == guard and any(b.lower() in names for b in p.behind):
+            return p.endpoint, p.asset, p.guard
     return None
 
 
@@ -701,10 +701,10 @@ def _supporting_path(
     that would say another value is not drawn; [] when nothing known leads to the asset."""
     zone = a.attributes.get("zone")
     zid = f"zone:{zone.value}" if zone is not None else ""
-    if value == "open":
-        entry = _published_as(profile, a)
+    if value in ("open", "controlled"):
+        entry = _published_as(profile, a, guard=value == "controlled")
         if entry is not None:
-            endpoint, front = entry
+            endpoint, front, guard = entry
             way = [_step(graph, INTERNET), {"node": f"endpoint:{endpoint}", "kind": "endpoint", "label": endpoint,
                                             "via": "publishes", "source": "published"}]  # fmt: skip
             if front:
@@ -715,7 +715,8 @@ def _supporting_path(
                 )
                 step = {"node": f"declared:{front}", "kind": "declared", "label": front}
                 way.append({**(_step(graph, node.id) if node else step), "via": "publishes", "source": "published"})
-            return [*way, _step(graph, a.id, "routes_to" if front else "publishes", "published")]
+            return [*way, _step(graph, a.id, guard or ("routes_to" if front else "publishes"), "published")]
+    if value == "open":
         if zone is not None and _open_zone(zones, zone):
             return [
                 _step(graph, INTERNET),

@@ -5,8 +5,18 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 `NGVM_REF` in its `.gitlab-ci.yml`; `A2VM_REF` before v0.25.0). Design and reasons: the HLD roadmap (`docs/hld/00-product-strategy.md`
 §11) and the LLDs. A release adds its entry here in the same merge request (CLAUDE.md, Releasing).
 
-## v0.41.1 — unreleased
+## v0.41.1 — 2027-01-01
 
+- **The software installed beside the distribution's packages is checked.** A GitLab several critical releases late was on a
+  scanned host and in no finding: it comes from its publisher's repository, no advisory of the distribution names it, and a run
+  compared the declared products with the CVEs of the day only. GitLab, GitLab Runner, Jenkins, Docker, containerd,
+  Elasticsearch and Kibana are now recognised in the list of packages, without declaring anything. Their whole history of
+  CVEs is asked of the NVD, as is that of each product the profile declares with its versions; the version ranges of the CVE
+  records decide. A history that cannot be read closes no finding. Not seen: a flaw of a library shipped inside the product,
+  when the CVE record names the library alone (ExifTool or Git in GitLab).
+- **Today names the machines open to the internet that nobody scans**, instead of saying only that nothing waits.
+- **A client certificate in front of an asset is drawn on the way to it.** `guard: client-certificate` (or `vpn`, `sso`) on a
+  `published` entry: the assets of its `behind` are controlled, not open, and the path shows what stops a visitor.
 - **An alert says what it is about when its source gives the CVE's id alone**: the title of the CVE record, which NGVM did not keep,
   else the first sentence of its description. A product named like its vendor (SQLite, Linux) was wrongly taken as already in the
   title, so it was not added. The list of the alerts shows the products and their versions. The commits the
@@ -14,6 +24,10 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 - **The zones no way from the internet leads to** have their own boxes under the map of the exposure, not a line of text.
 - **A flaw of the kernel is named "Linux kernel"** on Today, not "Bpftool", the first of its packages by the alphabet.
 - **A new tenant like another** no longer takes its former address (`NGVM_ALERTS_FORMER_HOST`).
+
+**Upgrade**: the shared service of pillar 1 first, when there is one. Behind a relay of the sources, add `services.nvd.nist.gov` to
+the relay's `hosts` and to `NGVM_RELAY_HOSTS`; until then the run warns and goes on. The products are compared by a whole run,
+not by "Recompute". The first run takes a few minutes more, the time to read the past CVE records once.
 
 ## v0.41.0 — 2026-12-31
 
