@@ -149,6 +149,41 @@ paths:
         "400": {$ref: "#/components/responses/Problem"}
         "401": {$ref: "#/components/responses/Problem"}
         "502": {$ref: "#/components/responses/Problem"}
+  /v1/products:
+    post:
+      tags: [tenants]
+      operationId: listProductCves
+      summary: >-
+        The CVEs, whatever their age, that affect the versions of a product (v0.41.1), the newest first;
+        the product is not kept, nor who asked
+      security:
+        - readToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [product, versions]
+              properties:
+                vendor: {type: string}
+                product: {type: string}
+                cpe: {type: string}
+                versions: {type: array, maxItems: 200, items: {type: string}}
+                vendor_aliases: {type: array, maxItems: 200, items: {type: string}}
+                product_aliases: {type: array, maxItems: 200, items: {type: string}}
+      responses:
+        "200":
+          description: The CVE ids, and the notes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cves: {type: array, items: {type: string}}
+                  notes: {type: array, items: {type: string}}
+        "400": {$ref: "#/components/responses/Problem"}
+        "502": {$ref: "#/components/responses/Problem"}
   /v1/technologies:
     post:
       tags: [tenants]

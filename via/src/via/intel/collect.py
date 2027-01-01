@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ngvm.config import gti_lookups
-from ngvm.models import REJECTED, VulnRecord
+from ngvm.models import REJECTED, DeclaredAsset, VulnRecord
+from ngvm.products import UNREAD, label, verdicts
 
 from .gti import enrich
 from .packages import SOURCES as PACKAGE_SOURCES
@@ -65,6 +66,75 @@ def select_cve_ids(
                 if cve not in ids:
                     ids.append(cve)
     return ids
+
+
+def product_cve_ids(
+    sources: Sources, products: list[DeclaredAsset], transport: Any = None
+) -> tuple[list[str], list[str], list[dict[str, str]]]:
+    """(the CVEs, whatever their age, that affect the versions of `products`; notes; errors), from the
+    shared service when there is one (v0.41.1). A product whose CVEs cannot be read loses only its own,
+    and the errors name it, so that its findings are not taken for fixed."""
+    ids: dict[str, None] = {}
+    notes: list[str] = []
+    errors: list[dict[str, str]] = []
+    client = None
+    if products and sources.settings.intel_url and not sources.fixtures:
+        try:
+            client = IntelClient.from_settings(sources.settings, transport)
+        except IntelError as exc:
+            notes.append(f"WARN products: {exc}")
+    try:
+        for asset in products:
+            name, why = label(asset.vendor, asset.product), ""
+            if client is not None:
+                try:
+                    found, said = client.product(asset)
+                    ids.update(dict.fromkeys(found))
+                    notes += said
+                    continue
+                except IntelError as exc:
+                    why = str(exc)
+            if client is None or sources.settings.intel_fallback:
+                try:
+                    found, said = product_cves(sources, asset)
+                    ids.update(dict.fromkeys(found))
+                    notes += said
+                    continue
+                except (SourceError, ValueError, TypeError) as exc:
+                    why = f"{why}; {exc}" if why else str(exc)
+            notes.append(f"WARN products: the past CVEs of {name} not read: {why}")
+            errors.append({"cve": UNREAD + name, "error": why})
+    finally:
+        if client is not None:
+            client.close()
+    return list(ids), notes, errors
+
+
+def product_cves(sources: Sources, asset: DeclaredAsset) -> tuple[list[str], list[str]]:
+    """The CVEs of one product that affect its versions, the newest first, read from the sources: the NVD
+    lists them, the CVE records decide. SourceError when the list, or a part of the records, is not read."""
+    known, note = sources.product_cves(asset.product, asset.cpe or "")
+    failed: list[str] = []
+
+    def status(cve: str) -> str:
+        try:
+            raw = sources.cve_record(cve)
+        except SourceError:
+            failed.append(cve)
+            return ""
+        found = {s for _, s, _ in verdicts(parse_record(raw), asset)} if raw else set()
+        return "affected" if "affected" in found else "unknown" if "unknown" in found else ""
+
+    with ThreadPoolExecutor(max_workers=max(1, sources.settings.fetch_workers)) as pool:
+        answers = list(pool.map(status, known))
+    if failed:
+        raise SourceError(f"{len(failed)} of its {len(known)} CVE records not read, the first {sorted(failed)[0]}")
+    ids = [c for c, s in zip(known, answers, strict=True) if s == "affected"]
+    undecided = answers.count("unknown")
+    name = label(asset.vendor, asset.product)
+    line = f"products: {name} {', '.join(asset.versions)}: {len(ids)} CVEs, of {len(known)} read"
+    line += f", {undecided} without a usable version" if undecided else ""
+    return ids, [line] + ([f"WARN products: {name}: {note}"] if note else [])
 
 
 def _fetch(sources: Sources, cve_id: str) -> tuple[dict[str, Any] | None, Exception | None]:

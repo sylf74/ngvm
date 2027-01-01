@@ -43,6 +43,10 @@ CVE_ID = re.compile(r"^CVE-(\d{4})-(\d{4,})$")
 TRANSIENT = frozenset({500, 502, 503, 504})
 RETRY_WAITS = (2.0, 8.0)  # seconds before the second and the third try
 EPSS_LAST = "epss-last.json"  # the last score known of each CVE, in the cache
+NVD_PAGE = 2000  # CVEs per answer, the most the NVD gives
+NVD_MOST = 4000  # CVEs read for one product at most, the newest
+NVD_LAST_DAYS = 30  # an answer kept this long serves when the NVD is down
+NVD_PAUSE = 6.5  # seconds between two questions
 EPSS_LAST_DAYS = 30  # an older score says nothing any more
 EPSS_GIVE_UP = 3  # questions in a row without an answer: EPSS is down, the others are not asked
 
@@ -281,6 +285,7 @@ class Sources:
         self.cache_full = ""  # why the cache keeps nothing more in this run ("" when it does)
         self.epss_dates: dict[str, str] = {}  # cve -> day of its EPSS score (since v0.15.2)
         self.epss_note = ""  # why some EPSS scores are the last ones known, or absent (v0.35.1)
+        self._nvd_last = -NVD_PAUSE  # when the NVD was asked last
         self._down: set[str] = set()  # hosts that failed every try: one try each until they answer
 
     # -- plumbing ---------------------------------------------------------------------------
@@ -406,6 +411,57 @@ class Sources:
                     if item["cveId"] not in ids:
                         ids.append(item["cveId"])
         return ids
+
+    def product_cves(self, product: str, cpe: str = "") -> tuple[list[str], str]:
+        """Every CVE the NVD gives for a product, the newest first, and a note when some are left out
+        (v0.41.1). Asked twice: by the CPE, and by the product's name, for the CVEs the NVD has not given a
+        CPE yet. The names it finds too widely are harmless: the CVE records decide afterwards."""
+        if self.fixtures:
+            return list((self._fixture("nvd-products.json") or {}).get(product, [])), ""
+        if not self.settings.nvd_url:
+            return [], ""
+        asked = [{"virtualMatchString": cpe}] if cpe else []
+        asked += [{"keywordSearch": product}] if product else []
+        found: dict[str, str] = {}
+        left, old = 0, False
+        for params in asked:
+            start = 0
+            while True:
+                url, query = self.settings.nvd_url, {**params, "resultsPerPage": NVD_PAGE, "startIndex": start}
+                key = url + "?" + json.dumps(query, sort_keys=True)
+                if not self._cached(key, self.settings.nvd_cache_hours):
+                    self._nvd_pause()
+                try:
+                    data = self._get_json(url, self.settings.nvd_cache_hours, query, retries_429=3) or {}
+                except SourceError:
+                    # the last answer, whatever its age: without it every finding of the product would close
+                    if not self._cached(key, NVD_LAST_DAYS * 24):
+                        raise
+                    data = json.loads(self._cache_path(key).read_text(encoding="utf-8"))
+                    old = True
+                for v in data.get("vulnerabilities") or []:
+                    c = v.get("cve") or {}
+                    if CVE_ID.match(str(c.get("id"))) and c.get("vulnStatus") != "Rejected":
+                        found[c["id"]] = str(c.get("published") or "")
+                total = int(data.get("totalResults") or 0)
+                if start == 0 and total > NVD_MOST:  # the NVD gives the oldest first
+                    left = max(left, total - NVD_MOST)
+                    start = total - NVD_MOST
+                else:
+                    start += NVD_PAGE
+                if start >= total:
+                    break
+        ids = sorted(found, key=lambda c: (found[c], c), reverse=True)
+        said = [f"{left} older CVEs of {product} not read"] if left > 0 else []
+        said += ["the NVD does not answer, its last answer is used"] if old else []
+        return ids, "; ".join(said)
+
+    def _nvd_pause(self) -> None:
+        """The NVD answers five questions in 30 seconds without a key."""
+        wait = self._nvd_last + NVD_PAUSE - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        self._nvd_last = time.monotonic()
 
     def delta_entries(self, max_age_hours: float = 0.15) -> list[tuple[str, str, str]]:
         """Every change of cvelistV5's deltaLog (about 30 days): (CVE id, new or updated, when

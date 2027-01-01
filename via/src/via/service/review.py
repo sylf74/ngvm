@@ -526,6 +526,7 @@ class Review:
             f'<td><span class="badge {"urgent" if a.get("level") == "urgent" else ""}">'
             f"{html.escape(a.get('level', ''))}</span></td>"
             f'<td><a href="/alerts/{quote(a["id"], safe="")}">{html.escape(a.get("title", a["id"]))}</a></td>'
+            f"<td>{_products(a)}</td>"
             f"<td>{html.escape(', '.join((a.get('cves') or [])[:4]))}</td>"
             f'<td><span class="badge {a["status"]}">{STATUS_TEXT[a["status"]]}</span>'
             f"{' · enriched' if a.get('edited') else ''}</td>"
@@ -533,7 +534,8 @@ class Review:
             for a in items[:300]
         )
         table = (
-            '<table class="list"><tr><th>Date</th><th>Level</th><th>Alert</th><th>CVE</th><th>Status</th></tr>'
+            '<table class="list"><tr><th>Date</th><th>Level</th><th>Alert</th>'
+            "<th>Product and versions</th><th>CVE</th><th>Status</th></tr>"
             f"{rows}</table>"
             if rows
             else '<p class="note">No alert.</p>'
@@ -724,6 +726,16 @@ def written_by(prose: str) -> str:
     head, _, rest = str(prose).partition(" ")
     name = {"llm": "the LLM", "template": "the template", "given": "the reference"}.get(head, head)
     return f"{name} {rest}".strip()
+
+
+def _products(a: dict[str, Any]) -> str:
+    """v0.41.1: what an alert is about, in the list; an alert drafted before v0.39.3 does not hold it."""
+    found = [p for p in a.get("products") or [] if p.get("name")]
+    lines = [
+        f"<b>{html.escape(p['name'])}</b>" + (f"<br>{html.escape(p['versions'][:80])}" if p.get("versions") else "")
+        for p in found[:2]
+    ]
+    return "<br>".join(lines) + (f"<br>+{len(found) - 2}" if len(found) > 2 else "")
 
 
 def _run_date(run: str) -> str:

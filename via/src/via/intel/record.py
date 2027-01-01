@@ -142,4 +142,5 @@ def parse_record(record: dict[str, Any]) -> CveFacts:
         references=references,
         solution=_said(cna, "solutions"),
         workaround=_said(cna, "workarounds"),
+        title=" ".join(str(cna.get("title") or "").split())[:300],
     )

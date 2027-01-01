@@ -693,6 +693,7 @@ paths:
                     description: "cves (each at its highest decision) and findings per level, risk_accepted"
                   raised: {type: object, description: "findings raised, per rule of the policy", additionalProperties: {type: integer}}
                   best_move: {type: [object, "null"], description: "the asset on the most attack paths: asset, name, paths, targets, must_pass"}
+                  unseen: {type: array, items: {type: string}, description: "the machines open to the internet that no scan looks at, or not lately (since v0.41.1)"}
                   total: {type: integer}
                   offset: {type: integer}
                   limit: {type: integer}
@@ -915,7 +916,7 @@ components:
             properties:
               source: {type: string}
               target: {type: string}
-              via: {type: string, description: "What was crossed to enter the target: flow, reaches, listens, member_of, publishes, routes_to"}
+              via: {type: string, description: "What was crossed to enter the target: flow, reaches, listens, member_of, publishes, routes_to, or the guard of a published endpoint (client-certificate, vpn, sso; since v0.41.1)"}
               evidence: {type: string, description: "What saw it: a scanner, a declared flow"}
               seen: {type: string}
               assets: {type: integer}

@@ -35,10 +35,11 @@ from urllib.parse import parse_qsl, urlsplit
 
 from ngvm import osvdb
 from ngvm.config import Settings, gti_lookups
+from ngvm.models import DeclaredAsset
 from ngvm.service import JsonHandler, Problem, TokenSet, moment, unexpected
 from ngvm.service import serve as _serve
 
-from .collect import collect_direct
+from .collect import collect_direct, product_cves
 from .gti import discovered
 from .sources import (
     CVE_ID,
@@ -63,6 +64,7 @@ LOCK_WAIT = 3.0  # seconds new_records waits for a collection in progress before
 MAX_CVES = 5000
 MAX_GROUPED = 6000  # v0.29.0: records read at most to group or filter the new CVEs of a period
 MAX_TECH = 5000
+MAX_VERSIONS = 200  # v0.41.1: versions of a product asked for at once
 TEXT = 300  # characters of a technology field or a title
 KINDS = ("radar", "gti")
 VOLUME_ALERT_PERCENT = 85  # the volume's use above which the status and the log say it (v0.26.0)
@@ -159,6 +161,7 @@ class IntelService:
         self.store = store
         self.settings = settings
         self.max_bytes = max_bytes
+        self.products_lock = threading.Lock()  # v0.41.1: one reader of the NVD at a time
         self.collect_lock = threading.Lock()  # one collection at a time: one cache, one GTI quota
         self._new_cache: dict[tuple, tuple[float, dict[str, Any]]] = {}  # v0.28.2: new_records' answers
         self.cache: dict[str, int] = {}  # files and bytes of the cache at its last purge
@@ -402,6 +405,32 @@ class IntelService:
             out["notes"] = notes
         return out
 
+    def products(self, token: str | None, body: dict[str, Any]) -> dict[str, Any]:
+        """v0.41.1: the CVEs, whatever their age, that affect the versions of a product. Nothing is kept."""
+        self._require(token, "read")
+        asked = {k: _clean(body.get(k)) for k in ("vendor", "product", "cpe")}
+        lists: dict[str, list[str]] = {}
+        for k in ("versions", "vendor_aliases", "product_aliases"):
+            value = body.get(k) or []
+            if not isinstance(value, list) or len(value) > MAX_VERSIONS:
+                raise Problem(HTTPStatus.BAD_REQUEST, f"{k}: a list of at most {MAX_VERSIONS}")
+            lists[k] = [_clean(v) for v in value if _clean(v)]
+        if not asked["product"] or not lists["versions"]:
+            raise Problem(HTTPStatus.BAD_REQUEST, "product and versions expected")
+        asset = DeclaredAsset(
+            asked["product"], "", asked["vendor"], asked["product"], cpe=asked["cpe"] or None, **lists
+        )
+        # not under collect_lock: the pauses the NVD asks for would hold the records of every tenant
+        with self.products_lock:
+            sources = self._sources()
+            try:
+                cves, notes = product_cves(sources, asset)
+            except (SourceError, ValueError, TypeError) as exc:
+                raise Problem(HTTPStatus.BAD_GATEWAY, str(exc)) from exc
+            finally:
+                sources.close()
+        return {"cves": cves, "notes": notes}
+
     def technologies(self, token: str | None, body: dict[str, Any]) -> dict[str, Any]:
         self._require(token, "read")
         items = body.get("items") or []
@@ -600,6 +629,7 @@ def make_handler(service: IntelService) -> type[JsonHandler]:
             path = urlsplit(self.path).path
             try:
                 routes = {"/v1/records": service.records, "/v1/technologies": service.technologies,
+                          "/v1/products": service.products,
                           "/v1/radar/events": service.publish}  # fmt: skip
                 if path not in routes:
                     raise Problem(HTTPStatus.NOT_FOUND, "no such route")

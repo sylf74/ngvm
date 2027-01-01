@@ -183,6 +183,28 @@ def svg(data: dict[str, Any]) -> str:
     )
 
 
+def _aside(apart: list[dict[str, Any]], level: str) -> str:
+    """v0.41.1: the zones no way from the internet leads to, as boxes under the map: a line of text said
+    it, and a zone that had just been declared was thought missing."""
+    if not apart:
+        return ""
+    look = (
+        "display:inline-block;margin:0 10px 10px 0;padding:10px 16px;border:1px dashed #6B4A8C;border-radius:8px;"
+        "background:#fff;color:#1A1D1D;text-decoration:none"
+    )
+    boxes = "".join(
+        f"<a style='{look}' href='/exposure?zone={quote(a['zone'], safe='')}#assets'><b>{esc(a['zone'])}</b><br>"
+        f"<span class='note'>{esc(a['findings'])} {level} · {esc(a['assets'])} asset{'' if a['assets'] == 1 else 's'}"
+        "</span></a>"
+        for a in apart[:12]
+    )
+    more = f"<p class='note'>and {len(apart) - 12} others</p>" if len(apart) > 12 else ""
+    return (
+        "<h3>Not reached from the internet</h3><p class='note'>No flow seen or declared leads to these zones, even "
+        f"through another one. A way in that nobody declared, a VPN for instance, would not show.</p>{boxes}{more}"
+    )
+
+
 def block(data: dict[str, Any]) -> str:
     """The map with what it says and what it does not."""
     if not data:
@@ -190,17 +212,14 @@ def block(data: dict[str, Any]) -> str:
     level = esc(data.get("level", "ACT"))
     drawn = svg(data)
     notes = []
-    apart = [a for a in data.get("not_reached") or [] if a["assets"]]
-    if apart:
-        named = ", ".join(f"{esc(a['zone'])} ({esc(a['findings'])} {level})" for a in apart[:6])
-        notes.append(f"No way from the internet known to: {named}{' and others' if len(apart) > 6 else ''}.")
+    aside = _aside([a for a in data.get("not_reached") or [] if a["assets"]], level)
     lost = data.get("no_zone") or {}
     if lost.get("assets"):
         notes.append(
             f"{esc(lost['assets'])} asset(s) with {esc(lost.get('findings', 0))} {level} "
             "are in no known zone, so not on this map."
         )
-    told = f"<p class='note'>{' '.join(notes)}</p>" if notes else ""
+    told = aside + (f"<p class='note'>{' '.join(notes)}</p>" if notes else "")
     title = "<h2>From the internet, zone by zone</h2>"
     if not drawn:
         return (

@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 
 from ngvm.config import env
-from ngvm.models import VulnRecord
+from ngvm.models import DeclaredAsset, VulnRecord
 
 # A request of 2 000 CVE ids with the package advisories took more than 120 s on a cold cache: the
 # watch gave up, read every source itself (about 9 minutes), ran out of time, and the service
@@ -120,6 +120,15 @@ class IntelClient:
             errors += list(data.get("errors") or [])
             notes += [str(n) for n in data.get("notes") or []]
         return records, errors, notes
+
+    def product(self, asset: DeclaredAsset) -> tuple[list[str], list[str]]:
+        """The CVEs, whatever their age, that affect the versions of a product, and the notes (v0.41.1)."""
+        body = {
+            "vendor": asset.vendor, "product": asset.product, "cpe": asset.cpe or "", "versions": asset.versions,
+            "vendor_aliases": asset.vendor_aliases, "product_aliases": asset.product_aliases,
+        }  # fmt: skip
+        data = self._call("POST", "/v1/products", json=body)
+        return [str(c) for c in data.get("cves") or []], [str(n) for n in data.get("notes") or []]
 
     def technologies(self, items: list[dict[str, str]]) -> int:
         """Send the technologies a tenant watches; the number the service keeps in all."""

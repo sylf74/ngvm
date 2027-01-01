@@ -224,6 +224,8 @@ def test_words_for_the_days_left_and_the_subject() -> None:
     say = guided.subject
     assert say({"vendor": "linux", "product": "linux_kernel"}) == "Linux kernel"
     assert say({"vendor": "acme", "product": "mailer"}) == "Acme mailer"
+    assert say({"fixes": ["bpftool 7.5.0-1.el10", "kernel 6.12.0-1.el10"]}) == "Linux kernel"
+    assert say({"fixes": ["perf 6.12.0-1.el10"]}) == "Linux kernel" and say({"fixes": ["perfkit 1-1"]}) == "Perfkit"
     assert say({"fixes": ["openssl 3.0.2-1"]}) == "Openssl" and say({"cve": "CVE-2026-1"}) == "CVE-2026-1"
 
 

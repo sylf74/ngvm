@@ -304,6 +304,10 @@
             },
             "description": "Assets reached through it (declared ids, host names or FQDNs)."
           },
+          "guard": {
+            "enum": ["client-certificate", "vpn", "sso"],
+            "description": "Since v0.41.1: what the endpoint checks before it forwards anything to the assets of `behind` (client-certificate: mutual TLS). They are then not open but controlled, and the way to them is drawn with the guard on it. Only for a check made in front of the asset, never for its own sign-in page: a flaw reached without an account passes it."
+          },
           "zone": {
             "$ref": "#/$defs/zone"
           },

@@ -117,3 +117,13 @@ def test_the_former_address_comes_from_a_variable() -> None:
     assert "formerHost" not in of()
     assert of(NGVM_ALERTS_FORMER_HOST="alerts-lab.example.org")["formerHost"] == "alerts-lab.example.org"
     assert "formerHost" not in of(NGVM_ALERTS_FORMER_HOST="ngvm-lab.example.org")
+
+
+def test_a_new_tenant_never_takes_the_former_address_of_the_one_it_is_like() -> None:
+    from ngvm.tenant import OWN_ANSWERS, _drop
+
+    extra = {"NGVM_ALERTS_FORMER_HOST": {"value": "alerts-lab.example.org"}, "NGVM_WATCH_MEMORY": {"value": "3Gi"}}
+    data = {"extra_variables": extra}
+    for path in OWN_ANSWERS:
+        _drop(data, path)
+    assert data["extra_variables"] == {"NGVM_WATCH_MEMORY": {"value": "3Gi"}}

@@ -1678,6 +1678,7 @@ def _merge(base: dict[str, Any], over: dict[str, Any]) -> dict[str, Any]:
 OWN_ANSWERS = (
     "tenant.id", "tenant.name", "gitlab.project", "hosts", "collectors", "intake.allow", "signin.dev_users",
     "watch.recipients", "dispatch.organization", "source_files",
+    "extra_variables.NGVM_ALERTS_FORMER_HOST",  # the address another tenant had: two would answer on it
 )  # fmt: skip
 
 
