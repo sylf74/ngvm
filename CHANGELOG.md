@@ -8,7 +8,8 @@ analyst and, under **Upgrade**, what a tenant must do when it moves to that tag 
 ## v0.41.1 — unreleased
 
 - **An alert says what it is about when its source gives the CVE's id alone**: the title of the CVE record, which NGVM did not keep,
-  else the first sentence of its description. The list of the alerts shows the products and their versions. The commits the
+  else the first sentence of its description. A product named like its vendor (SQLite, Linux) was wrongly taken as already in the
+  title, so it was not added. The list of the alerts shows the products and their versions. The commits the
   kernel's CNA gives beside its versions are no longer shown as versions.
 - **The zones no way from the internet leads to** have their own boxes under the map of the exposure, not a line of text.
 - **A flaw of the kernel is named "Linux kernel"** on Today, not "Bpftool", the first of its packages by the alphabet.

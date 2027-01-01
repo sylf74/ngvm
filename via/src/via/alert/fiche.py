@@ -236,7 +236,9 @@ def named(title: str, products: list[dict[str, str]]) -> str:
             vendor not in UNKNOWN_VENDORS and re.search(rf"\b{re.escape(vendor)}\b", said)
         ):
             return title
-        if vendor and p["name"].lower().removeprefix(vendor).strip() in said:
+        # v0.41.1: nothing is left of "SQLite" by SQLite, nor of "Linux" by Linux, and "" is in any title.
+        product = p["name"].lower().removeprefix(vendor).strip()
+        if vendor and product and product in said:
             return title
     first = products[0]
     versions = first["versions"]

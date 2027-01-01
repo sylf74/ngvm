@@ -47,3 +47,12 @@ def test_the_list_names_the_products_and_their_versions() -> None:
     cell = review._products(a)
     assert "Gate &lt;b&gt;" in cell and "0 to 3.5" in cell and "+1" in cell
     assert review._products({}) == ""
+
+
+def test_a_product_named_like_its_vendor_is_put_in_front() -> None:
+    linux = [{"vendor": "Linux", "name": "Linux", "versions": "7.2"}]
+    assert fiche.named(CVE, linux) == f"Linux 7.2 — {CVE}"
+    assert fiche.named("io_uring: fix accounting", linux) == "Linux 7.2 — io_uring: fix accounting"
+    assert fiche.named("A flaw in the Linux kernel", linux) == "A flaw in the Linux kernel"
+    gate = [{"vendor": "Example", "name": "Example Gate", "versions": ""}]
+    assert fiche.named("Gate bypass", gate) == "Gate bypass"
